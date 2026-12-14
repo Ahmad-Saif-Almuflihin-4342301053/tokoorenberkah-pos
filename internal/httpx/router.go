@@ -103,9 +103,10 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/auth/providers", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]bool{
+			writeJSON(w, http.StatusOK, map[string]any{
 				"saas_mode":      cfg.SaasMode,
 				"google_enabled": oauthClient.Enabled(),
+				"features":       cfg.FeatureGates,
 			})
 		})
 
@@ -296,7 +297,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 			})
 
 			authed.Route("/settings", func(sr chi.Router) {
-				sr.With(StaffAccessMiddleware(deps.Auth)).Get("/", func(w http.ResponseWriter, r *http.Request) {
+				sr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 					p, _ := PrincipalFromContext(r.Context())
 					settings, err := deps.Auth.GetTenantSettings(r.Context(), p.TenantID)
 					if err != nil {
@@ -416,7 +417,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 			// Catalog routes
 			if deps.Catalog != nil {
 				authed.Route("/products", func(pr chi.Router) {
-					pr.With(StaffAccessMiddleware(deps.Auth)).Get("/", func(w http.ResponseWriter, r *http.Request) {
+					pr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						etag, err := deps.Catalog.ProductsETag(r.Context(), p.TenantID, p.Role)
 						if err != nil {
@@ -576,7 +577,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 			// Customer routes
 			if deps.Customers != nil {
 				authed.Route("/customers", func(cr chi.Router) {
-					cr.With(StaffAccessMiddleware(deps.Auth)).Get("/", func(w http.ResponseWriter, r *http.Request) {
+					cr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						list, err := deps.Customers.ListCustomers(r.Context(), p.TenantID)
 						if err != nil {
@@ -586,7 +587,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, map[string]any{"customers": list})
 					})
 
-					cr.With(StaffAccessMiddleware(deps.Auth)).Post("/", func(w http.ResponseWriter, r *http.Request) {
+					cr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						var body customers.CreateCustomerInput
 						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
@@ -629,7 +630,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 
 			if deps.Orders != nil {
 				authed.Route("/orders", func(or chi.Router) {
-					or.With(StaffAccessMiddleware(deps.Auth)).Get("/", func(w http.ResponseWriter, r *http.Request) {
+					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 						etag, err := deps.Orders.OrdersETag(r.Context(), p.TenantID, p.Role, statusFilter)
@@ -651,7 +652,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, map[string]any{"orders": list})
 					})
 
-					or.With(StaffAccessMiddleware(deps.Auth)).Post("/", func(w http.ResponseWriter, r *http.Request) {
+					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 						var body orders.CreateOrderInput
@@ -671,7 +672,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, statusCode, res)
 					})
 
-					or.With(StaffAccessMiddleware(deps.Auth)).Patch("/{id}/confirm", func(w http.ResponseWriter, r *http.Request) {
+					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Patch("/{id}/confirm", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						orderID, err := db.ParseUUID(chi.URLParam(r, "id"))
 						if err != nil {
@@ -706,7 +707,11 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, map[string]any{"order": approved})
 					})
 
-					or.With(StaffAccessMiddleware(deps.Auth)).Get("/{id}/qris", func(w http.ResponseWriter, r *http.Request) {
+					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/{id}/qris", func(w http.ResponseWriter, r *http.Request) {
+						if !cfg.FeatureGates.QRISDynamic {
+							writeError(w, http.StatusForbidden, "feature_disabled", "QRIS dinamis belum diaktifkan di server ini.")
+							return
+						}
 						p, _ := PrincipalFromContext(r.Context())
 						orderID, err := db.ParseUUID(chi.URLParam(r, "id"))
 						if err != nil {
@@ -721,7 +726,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, res)
 					})
 
-					or.With(StaffAccessMiddleware(deps.Auth)).Post("/{id}/installments", func(w http.ResponseWriter, r *http.Request) {
+					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/{id}/installments", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						orderID, err := db.ParseUUID(chi.URLParam(r, "id"))
 						if err != nil {
@@ -765,7 +770,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 
 			if deps.Shifts != nil {
 				authed.Route("/shifts", func(sr chi.Router) {
-					sr.With(StaffAccessMiddleware(deps.Auth)).Get("/", func(w http.ResponseWriter, r *http.Request) {
+					sr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						res, err := deps.Shifts.ListShifts(r.Context(), p.TenantID, p.Role)
 						if err != nil {
@@ -775,7 +780,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, res)
 					})
 
-					sr.With(StaffAccessMiddleware(deps.Auth)).Post("/open", func(w http.ResponseWriter, r *http.Request) {
+					sr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/open", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						var body shifts.OpenShiftInput
 						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
@@ -790,7 +795,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusCreated, map[string]any{"shift": created})
 					})
 
-					sr.With(StaffAccessMiddleware(deps.Auth)).Post("/{id}/cash-movements", func(w http.ResponseWriter, r *http.Request) {
+					sr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/{id}/cash-movements", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						shiftID, err := db.ParseUUID(chi.URLParam(r, "id"))
 						if err != nil {
@@ -810,7 +815,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusCreated, map[string]any{"shift": updated})
 					})
 
-					sr.With(StaffAccessMiddleware(deps.Auth)).Post("/{id}/close", func(w http.ResponseWriter, r *http.Request) {
+					sr.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Post("/{id}/close", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						shiftID, err := db.ParseUUID(chi.URLParam(r, "id"))
 						if err != nil {
