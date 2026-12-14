@@ -153,11 +153,18 @@ func TestHealthzAndEmbeddedUI(t *testing.T) {
 		t.Fatalf("unexpected /healthz response: %d %s", recHealth.Code, recHealth.Body.String())
 	}
 
-	// Embedded prototype UI
+	// Embedded prototype UI served at the clean root URL
 	recUI := httptest.NewRecorder()
-	router.ServeHTTP(recUI, httptest.NewRequest(http.MethodGet, "/prototype.html", nil))
+	router.ServeHTTP(recUI, httptest.NewRequest(http.MethodGet, "/", nil))
 	if recUI.Code != http.StatusOK || !strings.Contains(recUI.Body.String(), "Toko Oren Berkah") {
-		t.Fatalf("expected embedded prototype.html 200 OK, got %d", recUI.Code)
+		t.Fatalf("expected embedded UI 200 OK at /, got %d", recUI.Code)
+	}
+
+	// Raw prototype.html / index.html URLs redirect to the clean root, keeping the query string
+	recRedirect := httptest.NewRecorder()
+	router.ServeHTTP(recRedirect, httptest.NewRequest(http.MethodGet, "/prototype.html?mode=api", nil))
+	if recRedirect.Code != http.StatusFound || recRedirect.Header().Get("Location") != "/?mode=api" {
+		t.Fatalf("expected 302 /prototype.html?mode=api -> /?mode=api, got code=%d loc=%q", recRedirect.Code, recRedirect.Header().Get("Location"))
 	}
 
 	// Unauthenticated /api/v1/auth/me must return 401
@@ -168,11 +175,11 @@ func TestHealthzAndEmbeddedUI(t *testing.T) {
 	}
 
 	// Gzip compression works for embedded UI when Accept-Encoding: gzip is sent
-	reqGz := httptest.NewRequest(http.MethodGet, "/prototype.html", nil)
+	reqGz := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqGz.Header.Set("Accept-Encoding", "gzip")
 	recGz := httptest.NewRecorder()
 	router.ServeHTTP(recGz, reqGz)
 	if recGz.Code != http.StatusOK || recGz.Header().Get("Content-Encoding") != "gzip" {
-		t.Fatalf("expected gzip-encoded 200 for /prototype.html, got code=%d enc=%q", recGz.Code, recGz.Header().Get("Content-Encoding"))
+		t.Fatalf("expected gzip-encoded 200 for /, got code=%d enc=%q", recGz.Code, recGz.Header().Get("Content-Encoding"))
 	}
 }

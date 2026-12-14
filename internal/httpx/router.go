@@ -172,7 +172,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 				return
 			}
 			auth.SetSessionCookie(w, res.RawToken, res.ExpiresAt, cfg.IsProduction() || r.TLS != nil)
-			http.Redirect(w, r, "/prototype.html?mode=api", http.StatusFound)
+			http.Redirect(w, r, "/?mode=api", http.StatusFound)
 		})
 
 		api.Get("/auth/staff-roster", func(w http.ResponseWriter, r *http.Request) {
@@ -899,7 +899,16 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 		fileServer := http.FileServerFS(deps.StaticFS)
 		r.Handle("/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
-			case r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html"):
+			case r.URL.Path == "/":
+				w.Header().Set("Cache-Control", "no-store, max-age=0")
+				http.ServeFileFS(w, r, deps.StaticFS, "prototype.html")
+			case r.URL.Path == "/prototype.html" || r.URL.Path == "/index.html":
+				target := "/"
+				if r.URL.RawQuery != "" {
+					target += "?" + r.URL.RawQuery
+				}
+				http.Redirect(w, r, target, http.StatusFound)
+			case strings.HasSuffix(r.URL.Path, ".html"):
 				w.Header().Set("Cache-Control", "no-store, max-age=0")
 				fileServer.ServeHTTP(w, r)
 			case strings.HasPrefix(r.URL.Path, "/static/js/vendor/"):
