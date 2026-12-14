@@ -2251,6 +2251,7 @@ function createTourController(app) {
     } else if (found.id === 'barang-pencarian' || found.id === 'owner-tambah-stok' || found.id === 'owner-revisi-hpp' || found.id === 'owner-writeoff-arsip') {
       app.stockSearchQuery = '';
       app.stockStatusFilter = 'ALL';
+      app.auditFilter = 'ALL';
       app.rackFilter = 'ALL';
       app.catalogViewMode = 'list';
     } else if (found.id === 'laci-kas-lengkap') {
@@ -2322,6 +2323,7 @@ export function createPosApp() {
     activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'laporan'
     orderFilter: 'PENDING',
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
+    auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)
     rackFilter: 'ALL',
     catalogViewMode: 'list', // 'list' | 'grid'
     catalogPageSize: 50,
@@ -2427,6 +2429,7 @@ export function createPosApp() {
       this.activeTab = 'barang';
       this.stockSearchQuery = cur.name;
       this.stockStatusFilter = 'ALL';
+      this.auditFilter = 'ALL';
       this.rackFilter = 'ALL';
     },
 
@@ -2585,6 +2588,7 @@ export function createPosApp() {
       cost_price: '',
       retail_price: '',
       stock: '',
+      system_stock: '',
       source: 'pos_quick_edit',
       saving: false,
       error: '',
@@ -2776,6 +2780,7 @@ export function createPosApp() {
       this.$watch('printerPaperMm', () => this.saveState());
       this.$watch('stockSearchQuery', () => { this.catalogPageSize = 50; });
       this.$watch('stockStatusFilter', () => { this.catalogPageSize = 50; });
+      this.$watch('auditFilter', () => { this.catalogPageSize = 50; });
       this.$watch('rackFilter', () => { this.catalogPageSize = 50; });
       this.$watch('showArchivedProducts', () => { this.catalogPageSize = 50; });
       this.$watch('orderFilter', () => { this.ordersPageSize = 50; });
@@ -2880,6 +2885,7 @@ export function createPosApp() {
       this.activeTab = 'beranda';
       this.orderFilter = 'PENDING';
       this.stockStatusFilter = 'ALL';
+      this.auditFilter = 'ALL';
       this.rackFilter = 'ALL';
       this.catalogViewMode = 'list';
       this.showArchivedProducts = false;
@@ -3030,6 +3036,7 @@ export function createPosApp() {
           if (settingsRes.store_name) this.store.name = settingsRes.store_name;
           if (settingsRes.store_address !== undefined) this.store.address = settingsRes.store_address;
           if (settingsRes.store_phone !== undefined) this.store.phone = settingsRes.store_phone;
+          this.store.enableAuditGate = settingsRes.enable_audit_gate === true;
         }
         if (reportRes && typeof reportRes === 'object') {
           this.apiReportSummary = reportRes;
@@ -3706,6 +3713,8 @@ export function createPosApp() {
           const d = productNearestExpiryDays(p);
           if (d === null || d > 30) return false;
         }
+        if (this.auditFilter === 'PENDING' && !this.isUnaudited(p)) return false;
+        if (this.auditFilter === 'DONE' && this.isUnaudited(p)) return false;
         const rackOk = this.rackFilter === 'ALL' || p.rack === this.rackFilter;
         if (!rackOk) return false;
         if (!q) return true;
@@ -4447,6 +4456,7 @@ export function createPosApp() {
       const { product, selectedUnit, qty } = match;
       if (!product) return;
       if (
+        this.store.enableAuditGate === true &&
         this.holdForQuickCheck(product, 'pos_quick_edit', () => {
           const fresh = this.products.find((p) => String(p.id) === String(product.id));
           if (fresh && !this.isUnaudited(fresh)) this.addMatchToCart({ product: fresh, selectedUnit, qty });
@@ -6202,6 +6212,17 @@ export function createPosApp() {
       );
     },
 
+    // Margin live untuk Cek Cepat: netral sampai HPP & harga jual terisi,
+    // merah bila harga jual <= HPP.
+    get quickCheckMargin() {
+      const retail = parseRupiahInput(this.quickCheck.retail_price);
+      const cost = parseRupiahInput(this.quickCheck.cost_price);
+      if (!(retail > 0) || !(cost > 0)) {
+        return { amount: 0, ready: false, warning: false };
+      }
+      return { amount: retail - cost, ready: true, warning: retail <= cost };
+    },
+
     // Tahan alur bila barang belum dicek; setelah Cek Cepat tersimpan, lanjutkan
     // alur yang tertahan lewat continueFn. Mengembalikan true jika alur tertahan.
     holdForQuickCheck(product, source, continueFn) {
@@ -6229,6 +6250,7 @@ export function createPosApp() {
         cost_price: formatRupiahInput(Math.round(Number(product.cost_price ?? 0))),
         retail_price: formatRupiahInput(Math.round(Number(unit.retail_price ?? 0))),
         stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
+        system_stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
         source,
         saving: false,
         error: '',
