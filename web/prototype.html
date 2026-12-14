@@ -1404,6 +1404,14 @@
                   <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] lg:inline" x-text="filteredProducts.length + ' barang'"></span>
                 </div>
 
+                <!-- Filter Opname: Semua | Belum Dicek | Sudah Dicek -->
+                <div data-tour="audit-filters" class="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
+                  <span class="shrink-0 self-center pr-1 text-[11px] font-medium text-[var(--text-muted)]">Opname:</span>
+                  <button type="button" @click="auditFilter = 'ALL'" :class="auditFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Semua</button>
+                  <button type="button" @click="auditFilter = 'PENDING'" :class="auditFilter === 'PENDING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Belum Dicek</button>
+                  <button type="button" @click="auditFilter = 'DONE'" :class="auditFilter === 'DONE' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Sudah Dicek</button>
+                </div>
+
                 <!-- Rack Filters -->
                 <div class="no-scrollbar flex gap-2 overflow-x-auto pb-1 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
                   <template x-for="rk in rackList" :key="rk">
@@ -1445,6 +1453,9 @@
                       </template>
                       <template x-if="role === 'OWNER'">
                         <button type="button" data-tour="edit-product-hpp" @click="openEditProductDialog(activeProductDetail)" class="min-h-[34px] rounded-full bg-[#9FE870] px-3.5 text-xs font-bold text-[#163300]">Edit Barang</button>
+                      </template>
+                      <template x-if="canQuickCheck()">
+                        <button type="button" @click="openQuickCheckDialog(activeProductDetail, 'catalog_quick_check')" :class="isUnaudited(activeProductDetail) ? 'bg-[#9FE870] text-[#163300] hover:bg-[#8FE05E]' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)] hover:opacity-80'" class="min-h-[34px] rounded-full px-3.5 text-xs font-bold" x-text="isUnaudited(activeProductDetail) ? 'Cek Cepat' : 'Opname Ulang'"></button>
                       </template>
                       <button type="button" @click="activeProductDetail = null" class="min-h-[34px] px-2 text-xs font-semibold text-[var(--text-muted)]">Tutup</button>
                     </div>
@@ -1553,6 +1564,9 @@
                             </div>
                             <span class="shrink-0 text-[var(--text-muted)] lg:hidden" aria-hidden="true">›</span>
                           </button>
+                          <template x-if="isUnaudited(p) && canQuickCheck()">
+                            <button type="button" @click="openQuickCheckDialog(p, 'catalog_quick_check')" class="min-h-[32px] shrink-0 self-center rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[10px] font-bold text-[var(--status-pending)] active:scale-[0.97] lg:hidden">Cek Cepat</button>
+                          </template>
                         </div>
 
                         <!-- Desktop Columns: Rak | Harga Jual | Stok | Status -->
@@ -1593,6 +1607,9 @@
                               </template>
                               <template x-if="role === 'OWNER'">
                                 <button type="button" data-tour="edit-product-hpp" @click="openEditProductDialog(p)" class="min-h-[34px] rounded-full bg-[#9FE870] px-3.5 text-xs font-bold text-[#163300] hover:bg-[#8FE05E]">Edit Barang</button>
+                              </template>
+                              <template x-if="canQuickCheck()">
+                                <button type="button" @click="openQuickCheckDialog(p, 'catalog_quick_check')" :class="isUnaudited(p) ? 'bg-[#9FE870] text-[#163300] hover:bg-[#8FE05E]' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)] hover:opacity-80'" class="min-h-[34px] rounded-full px-3.5 text-xs font-bold" x-text="isUnaudited(p) ? 'Cek Cepat' : 'Opname Ulang'"></button>
                               </template>
                               <button type="button" @click="activeProductDetail = null" class="min-h-[34px] px-2 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">Tutup</button>
                             </div>
@@ -4655,7 +4672,7 @@
           </div>
           <div>
             <label for="si-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga / ' + (stockInSelectedUnit?.unit || 'Satuan')"></label>
-            <input id="si-cost" x-model="stockInForm.unit_buy_price" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
+            <input id="si-cost" x-model="stockInForm.unit_buy_price" @input="formatMoneyInput(stockInForm, 'unit_buy_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
           </div>
         </div>
         <div data-tour="stockin-conversion-box" class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-3.5 py-2.5 text-xs">
@@ -4664,7 +4681,7 @@
         </div>
         <div data-tour="stockin-sell-price">
           <label for="si-sell" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual Terbaru / ' + stockInConversionPreview.baseUnit + ' (opsional)'"></label>
-          <input id="si-sell" x-model="stockInForm.sell_price" type="text" inputmode="numeric" placeholder="Kosong = tetap pakai harga jual sekarang" class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
+          <input id="si-sell" x-model="stockInForm.sell_price" @input="formatMoneyInput(stockInForm, 'sell_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tetap pakai harga jual sekarang" class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
         </div>
         <template x-if="stockInSelectedProduct?.track_expiry">
           <div class="grid grid-cols-2 gap-2.5">
@@ -4690,7 +4707,7 @@
       <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div class="min-w-0">
           <h1 id="quickcheck-title" class="truncate text-base font-bold">Cek Cepat Barang</h1>
-          <p class="truncate text-xs text-[var(--text-muted)]" x-text="quickCheck.product_name + ' · belum dicek, lengkapi dulu untuk melanjutkan.'"></p>
+          <p class="truncate text-xs text-[var(--text-muted)]" x-text="quickCheck.product_name + ' · lengkapi HPP, harga jual & stok fisik.'"></p>
         </div>
         <button type="button" @click="closeQuickCheckDialog()" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
@@ -4702,9 +4719,17 @@
         <div>
           <label for="qc-retail" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual / ' + (quickCheck.unit_label || 'satuan') + ' *'"></label>
           <input id="qc-retail" x-model="quickCheck.retail_price" @input="quickCheck.retail_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
+          <div class="mt-1.5 rounded-xl bg-[var(--canvas-subtle)] px-3.5 py-2 text-[11px] font-semibold tabular-nums">
+            <template x-if="!quickCheckMargin.ready">
+              <p class="text-[var(--text-muted)]">Isi HPP &amp; harga jual untuk melihat estimasi laba per satuan.</p>
+            </template>
+            <template x-if="quickCheckMargin.ready">
+              <p :class="quickCheckMargin.warning ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Estimasi Laba: ' + formatRp(quickCheckMargin.amount) + ' / ' + (quickCheck.unit_label || 'satuan') + (quickCheckMargin.warning ? ' — harga jual ≤ HPP, cek lagi!' : '')"></p>
+            </template>
+          </div>
         </div>
         <div>
-          <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Saat Ini (' + (quickCheck.base_unit || 'PCS') + ') *'"></label>
+          <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Fisik Saat Ini (Sistem: ' + (quickCheck.system_stock || '0') + ' ' + (quickCheck.base_unit || 'PCS') + ') *'"></label>
           <input id="qc-stock" x-model="quickCheck.stock" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
         </div>
         <template x-if="quickCheck.error">
