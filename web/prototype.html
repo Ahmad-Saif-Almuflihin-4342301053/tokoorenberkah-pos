@@ -899,7 +899,7 @@
                   <label for="tx-list-search" class="visually-hidden">Cari nota, pelanggan, barang, atau kasir</label>
                   <input
                     id="tx-list-search"
-                    x-model="txSearchQuery"
+                    x-model.debounce.250ms="txSearchQuery"
                     type="search"
                     autocorrect="off"
                     autocapitalize="none"
@@ -1360,7 +1360,7 @@
                   <input
                     id="stok-search"
                     data-tour="stock-search-input"
-                    x-model="stockSearchQuery"
+                    x-model.debounce.250ms="stockSearchQuery"
                     type="search"
                     autocorrect="off"
                     autocapitalize="none"
@@ -1853,7 +1853,7 @@
 
                   <template x-if="activeReportKey === 'receivables'">
                     <ul class="divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)]">
-                      <template x-for="o in ownerDashboard.unpaid" :key="'dk-rep-unp-' + o.id">
+                      <template x-for="o in ownerDashboard.unpaid.slice(0, 30)" :key="'dk-rep-unp-' + o.id">
                         <li class="flex items-center justify-between gap-3 py-3 text-sm">
                           <div class="min-w-0">
                             <div class="font-semibold text-[var(--text-primary)]" x-text="orderDisplayTitle(o) + ' · ' + o.order_number"></div>
@@ -1873,7 +1873,7 @@
                       <div>
                         <h3 class="text-xs font-bold tracking-wide text-[var(--text-muted)] uppercase">Mendekati Kadaluarsa</h3>
                         <ul class="mt-2 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                          <template x-for="b in ownerDashboard.expiringList" :key="'dk-rep-exp-' + b.batch_code">
+                          <template x-for="b in ownerDashboard.expiringList.slice(0, 30)" :key="'dk-rep-exp-' + b.batch_code">
                             <li class="flex justify-between py-2.5 pl-3 text-sm" :style="'border-left: 3px solid ' + (b.days_left <= 7 ? 'var(--status-unpaid)' : 'var(--status-pending)')">
                               <div><div class="font-semibold" x-text="b.name"></div><div class="text-xs text-[var(--text-muted)]" x-text="b.rack + ' · Exp ' + b.expiry_date"></div></div>
                               <div class="text-right"><strong class="text-xs" :class="b.days_left <= 7 ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-pending)]'" x-text="b.days_left < 0 ? 'EXPIRED ' + Math.abs(b.days_left) + 'h' : 'H-' + b.days_left"></strong><div class="text-xs text-[var(--text-muted)]" x-text="b.remaining_qty + ' ' + b.unit"></div></div>
@@ -1884,7 +1884,7 @@
                       <div>
                         <h3 class="text-xs font-bold tracking-wide text-[var(--text-muted)] uppercase">Stok Menipis</h3>
                         <ul class="mt-2 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                          <template x-for="p in ownerDashboard.lowStockList" :key="'dk-rep-low-' + p.id">
+                          <template x-for="p in ownerDashboard.lowStockList.slice(0, 30)" :key="'dk-rep-low-' + p.id">
                             <li class="flex justify-between py-2.5 text-sm">
                               <div><div class="font-semibold" x-text="p.name"></div><div class="text-xs text-[var(--text-muted)]" x-text="p.rack + ' · Min ' + p.min_stock + ' ' + p.base_unit"></div></div>
                               <strong class="tabular-nums text-[var(--status-unpaid)]" x-text="p.stock + ' ' + p.base_unit"></strong>
@@ -1897,7 +1897,7 @@
 
                   <template x-if="activeReportKey === 'voids'">
                     <ul class="divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)]">
-                      <template x-for="o in ownerDashboard.voided" :key="'dk-rep-v-' + o.id">
+                      <template x-for="o in ownerDashboard.voided.slice(0, 30)" :key="'dk-rep-v-' + o.id">
                         <li class="py-3 text-sm">
                           <div class="flex justify-between"><span class="font-mono text-xs font-bold" x-text="formatShortDate(o.voided_at) + ' ' + formatTimeHms(o.voided_at) + ' · ' + o.order_number"></span><strong class="tabular-nums" x-text="formatRp(o.grand_total)"></strong></div>
                           <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="o.voided_by + ': &quot;' + o.void_reason + '&quot;'"></div>
@@ -1930,7 +1930,7 @@
                     <div class="space-y-3">
                       <div class="flex flex-wrap items-center justify-between gap-3">
                         <input
-                          x-model="reportSearchQuery"
+                          x-model.debounce.250ms="reportSearchQuery"
                           type="search"
                           placeholder="Cari dari seluruh SKU (mis. mika, segitiga, A1)..."
                           class="min-h-[42px] w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-bg)] px-3.5 text-xs text-[var(--text-primary)]">
@@ -2391,14 +2391,14 @@
                     <input
                       id="pelanggan-search"
                       type="search"
-                      x-model="customerSearchQuery"
+                      x-model.debounce.250ms="customerSearchQuery"
                       placeholder="Cari nama pelanggan (mis. SPPG)..."
                       aria-label="Cari pelanggan"
                       class="min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-subtle)]">
                   </div>
 
                   <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                    <template x-for="c in visibleEditableCustomers" :key="'cust-row-' + c.id">
+                    <template x-for="c in visibleEditableCustomers.slice(0, 30)" :key="'cust-row-' + c.id">
                       <button
                         type="button"
                         @click="selectEditCustomer(c.id); mobileCustomerEditorOpen = true"
@@ -2541,7 +2541,7 @@
                               <input
                                 id="cm-prod-search"
                                 type="search"
-                                x-model="customerProductSearchQuery"
+                                x-model.debounce.250ms="customerProductSearchQuery"
                                 @focus="customerProductDropdownOpen = true"
                                 @input="customerProductDropdownOpen = true"
                                 @keydown.escape="customerProductDropdownOpen = false"
@@ -2846,8 +2846,8 @@
                             id="kasir-search-desktop"
                             data-tour="tx-search-input"
                             x-ref="desktopSearchInput"
-                            x-model="searchQuery"
-                            @keydown.enter.prevent="submitSearch($event)"
+                            x-model.debounce.150ms="searchQuery"
+                            @keydown.enter.prevent="searchQuery = $event.target.value; submitSearch($event)"
                             @keydown.escape="searchQuery = ''"
                             type="search"
                             autocorrect="off"
@@ -3404,8 +3404,8 @@
                   id="kasir-search"
                   data-tour="tx-search-input"
                   x-ref="searchInput"
-                  x-model="searchQuery"
-                  @keydown.enter.prevent="submitSearch($event)"
+                  x-model.debounce.150ms="searchQuery"
+                  @keydown.enter.prevent="searchQuery = $event.target.value; submitSearch($event)"
                   @keydown.escape="searchQuery = ''"
                   type="search"
                   autocorrect="off"
@@ -4924,7 +4924,7 @@
       <div class="overflow-y-auto px-5 py-3">
         <template x-if="activeReportKey === 'receivables'">
           <ul class="divide-y divide-[var(--border-subtle)]">
-            <template x-for="o in ownerDashboard.unpaid" :key="o.id">
+            <template x-for="o in ownerDashboard.unpaid.slice(0, 30)" :key="o.id">
               <li class="flex items-center justify-between gap-3 py-3 text-sm">
                 <div class="min-w-0">
                   <div class="font-semibold" x-text="orderDisplayTitle(o) + ' · ' + o.order_number"></div>
@@ -4944,7 +4944,7 @@
             <div>
               <h2 class="text-xs font-bold tracking-wide text-[var(--text-muted)] uppercase">Mendekati Kadaluarsa</h2>
               <ul class="mt-1 divide-y divide-[var(--border-subtle)]">
-                <template x-for="b in ownerDashboard.expiringList" :key="b.batch_code">
+                <template x-for="b in ownerDashboard.expiringList.slice(0, 30)" :key="b.batch_code">
                   <li class="flex justify-between py-2.5 pl-3 text-sm" :style="'border-left: 3px solid ' + (b.days_left <= 7 ? 'var(--status-unpaid)' : 'var(--status-pending)')">
                     <div><div class="font-semibold" x-text="b.name"></div><div class="text-xs text-[var(--text-muted)]" x-text="b.rack + ' · Exp ' + b.expiry_date"></div></div>
                     <div class="text-right"><strong class="text-xs" :class="b.days_left <= 7 ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-pending)]'" x-text="b.days_left < 0 ? 'EXPIRED ' + Math.abs(b.days_left) + 'h' : 'H-' + b.days_left"></strong><div class="text-xs text-[var(--text-muted)]" x-text="b.remaining_qty + ' ' + b.unit"></div></div>
@@ -4955,7 +4955,7 @@
             <div>
               <h2 class="text-xs font-bold tracking-wide text-[var(--text-muted)] uppercase">Stok Menipis</h2>
               <ul class="mt-1 divide-y divide-[var(--border-subtle)]">
-                <template x-for="p in ownerDashboard.lowStockList" :key="p.id">
+                <template x-for="p in ownerDashboard.lowStockList.slice(0, 30)" :key="p.id">
                   <li class="flex justify-between py-2.5 text-sm">
                     <div><div class="font-semibold" x-text="p.name"></div><div class="text-xs text-[var(--text-muted)]" x-text="p.rack + ' · Min ' + p.min_stock + ' ' + p.base_unit"></div></div>
                     <strong class="tabular-nums text-[var(--status-unpaid)]" x-text="p.stock + ' ' + p.base_unit"></strong>
@@ -4968,7 +4968,7 @@
 
         <template x-if="activeReportKey === 'voids'">
           <ul class="divide-y divide-[var(--border-subtle)]">
-            <template x-for="o in ownerDashboard.voided" :key="o.id">
+            <template x-for="o in ownerDashboard.voided.slice(0, 30)" :key="o.id">
               <li class="py-3 text-sm">
                 <div class="flex justify-between"><span class="font-mono text-xs font-bold" x-text="formatShortDate(o.voided_at) + ' ' + formatTimeHms(o.voided_at) + ' · ' + o.order_number"></span><strong class="tabular-nums" x-text="formatRp(o.grand_total)"></strong></div>
                 <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="o.voided_by + ': &quot;' + o.void_reason + '&quot;'"></div>
@@ -5004,7 +5004,7 @@
               <label for="rep-search" class="visually-hidden">Cari barang dalam laporan</label>
               <input
                 id="rep-search"
-                x-model="reportSearchQuery"
+                x-model.debounce.250ms="reportSearchQuery"
                 type="search"
                 placeholder="Cari dari seluruh SKU (mis. mika, segitiga, A1)..."
                 class="min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-bg)] px-3.5 text-xs text-[var(--text-primary)]">
