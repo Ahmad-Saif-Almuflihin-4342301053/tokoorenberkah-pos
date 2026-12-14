@@ -791,6 +791,22 @@ function parseRupiahInput(val) {
 }
 
 /**
+ * Normalisasi nomor HP/WA ke digit saja dengan awalan 0 (08xx), supaya
+ * pencarian "0812..." tetap cocok walau nomor tersimpan sebagai "62812...".
+ */
+function normalizePhoneDigits(val) {
+  return String(val ?? '').replace(/[^0-9]/g, '').replace(/^62/, '0');
+}
+
+/** Cek nomor HP terhadap kata kunci pencarian, toleran format 08 vs 628. */
+function phoneMatches(phone, query) {
+  const p = normalizePhoneDigits(phone);
+  const q = normalizePhoneDigits(query);
+  if (!p || !q) return false;
+  return p.includes(q) || p.replace(/^0/, '').includes(q.replace(/^0/, ''));
+}
+
+/**
  * Tampilan nominal rupiah dengan pemisah ribuan titik (".").
  * Ekstraksi digitnya sama dengan parseRupiahInput, sehingga nilai terformat
  * ("12.500") selalu bisa diparse balik menjadi angka bersih (12500).
@@ -2326,6 +2342,8 @@ export function createPosApp() {
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
     auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)
     rackFilter: 'ALL',
+    rackQuery: '',
+    rackComboOpen: false,
     catalogFilterOpen: false,
     catalogViewMode: 'list', // 'list' | 'grid'
     catalogPageSize: 50,
@@ -2456,6 +2474,9 @@ export function createPosApp() {
 
     // Kasir state
     selectedCustomerId: 1,
+    customerComboQuery: '',
+    customerComboOpen: false,
+    customerComboOpenMobile: false,
     queueLabel: '',
     cart: [],
     // Owner: Customer & Custom Pricing full page (opened from Sidebar/Drawer)
@@ -2568,6 +2589,8 @@ export function createPosApp() {
     },
 
     // Owner: Stock-in modal (with multi-unit conversion!)
+    stockInProductQuery: '',
+    stockInProductOpen: false,
     stockInForm: {
       product_id: '',
       unit_name: '',
@@ -2785,6 +2808,10 @@ export function createPosApp() {
       this.$watch('stockStatusFilter', () => { this.catalogPageSize = 50; });
       this.$watch('auditFilter', () => { this.catalogPageSize = 50; });
       this.$watch('rackFilter', () => { this.catalogPageSize = 50; });
+      // Combobox: saat panel tertutup, teks input kembali menampilkan pilihan aktif.
+      this.$watch('rackFilter', () => { if (!this.rackComboOpen) this.rackQuery = this.rackFilterLabel; });
+      this.$watch('activeCustomer', (c) => { if (!this.customerComboOpen && !this.customerComboOpenMobile) this.customerComboQuery = this.customerComboLabel(c); });
+      this.$watch('stockInSelectedProduct', () => { if (!this.stockInProductOpen) this.stockInProductQuery = this.stockInProductLabel; });
       this.$watch('showArchivedProducts', () => { this.catalogPageSize = 50; });
       this.$watch('orderFilter', () => { this.ordersPageSize = 50; });
       this.$watch('txSearchQuery', () => { this.ordersPageSize = 50; });
@@ -3759,6 +3786,32 @@ export function createPosApp() {
       return ['ALL', ...Array.from(set)];
     },
 
+    get rackFilterLabel() {
+      return this.rackFilter === 'ALL' ? 'Semua Rak' : this.rackFilter;
+    },
+
+    get filteredRackList() {
+      const q = String(this.rackQuery || '').trim().toLowerCase();
+      if (!q) return this.rackList;
+      return this.rackList.filter((rk) => (rk === 'ALL' ? 'semua rak' : String(rk).toLowerCase()).includes(q));
+    },
+
+    openRackCombo() {
+      if (this.rackComboOpen) return;
+      this.rackQuery = '';
+      this.rackComboOpen = true;
+    },
+
+    closeRackCombo() {
+      this.rackComboOpen = false;
+      this.rackQuery = this.rackFilterLabel;
+    },
+
+    selectRackFromCombo(rk) {
+      this.rackFilter = rk;
+      this.closeRackCombo();
+    },
+
     get activeCatalogFilterCount() {
       let n = 0;
       if (this.stockStatusFilter !== 'ALL') n += 1;
@@ -4430,6 +4483,41 @@ export function createPosApp() {
     },
 
     // --- Cart & Quick-Type Actions ---
+    customerComboLabel(c) {
+      if (!c) return '';
+      if (this.isDefaultCustomer(c)) return c.name;
+      const badge = this.customerPricingBadge(c);
+      return badge === 'Normal' ? c.name : `${c.name} · ${badge}`;
+    },
+
+    get filteredCustomerOptions() {
+      const q = String(this.customerComboQuery || '').trim().toLowerCase();
+      const match = (c) => !q
+        || String(c.name || '').toLowerCase().includes(q)
+        || phoneMatches(c.phone_wa, q);
+      const list = this.customers.filter(match);
+      return [...list.filter((c) => this.isDefaultCustomer(c)), ...list.filter((c) => !this.isDefaultCustomer(c))];
+    },
+
+    openCustomerCombo(which = 'desktop') {
+      const isMobile = which === 'mobile';
+      if (isMobile ? this.customerComboOpenMobile : this.customerComboOpen) return;
+      this.customerComboQuery = '';
+      if (isMobile) this.customerComboOpenMobile = true;
+      else this.customerComboOpen = true;
+    },
+
+    closeCustomerCombo(which = 'both') {
+      if (which !== 'mobile') this.customerComboOpen = false;
+      if (which !== 'desktop') this.customerComboOpenMobile = false;
+      this.customerComboQuery = this.customerComboLabel(this.activeCustomer);
+    },
+
+    selectCustomerFromCombo(customerId) {
+      this.onCustomerSelect(customerId);
+      this.closeCustomerCombo();
+    },
+
     onCustomerSelect(customerId) {
       const found = this.customers.find((c) => String(c.id) === String(customerId));
       this.selectedCustomerId = found ? found.id : customerId;
@@ -4593,7 +4681,7 @@ export function createPosApp() {
       const q = String(this.customerSearchQuery || '').trim().toLowerCase();
       return this.customers
         .filter((c) => !this.isDefaultCustomer(c))
-        .filter((c) => !q || String(c.name || '').toLowerCase().includes(q) || String(c.phone_wa || '').includes(q));
+        .filter((c) => !q || String(c.name || '').toLowerCase().includes(q) || phoneMatches(c.phone_wa, q));
     },
 
     get visibleEditableCustomers() {
@@ -6063,6 +6151,7 @@ export function createPosApp() {
       }
       const defaultUnit = target?.units?.[0]?.unit || target?.base_unit || 'PCS';
       const defaultConv = target?.units?.[0]?.conversion || 1;
+      this.stockInProductOpen = false;
       this.stockInForm = {
         product_id: target.id,
         unit_name: defaultUnit,
@@ -6078,6 +6167,37 @@ export function createPosApp() {
 
     get stockInSelectedProduct() {
       return this.products.find((p) => String(p.id) === String(this.stockInForm.product_id)) || null;
+    },
+
+    get stockInProductLabel() {
+      const prod = this.stockInSelectedProduct;
+      return prod ? `${prod.name} (${prod.rack})` : '';
+    },
+
+    get filteredStockInProducts() {
+      const q = String(this.stockInProductQuery || '').trim().toLowerCase();
+      const list = q
+        ? this.products.filter((p) => `${p.name || ''} ${p.alias || ''} ${p.rack || ''}`.toLowerCase().includes(q))
+        : this.products;
+      // Batasi 20 baris agar tidak me-render ribuan node sekaligus.
+      return list.slice(0, 20);
+    },
+
+    openStockInProductCombo() {
+      if (this.stockInProductOpen) return;
+      this.stockInProductQuery = '';
+      this.stockInProductOpen = true;
+    },
+
+    closeStockInProductCombo() {
+      this.stockInProductOpen = false;
+      this.stockInProductQuery = this.stockInProductLabel;
+    },
+
+    selectStockInProduct(productId) {
+      this.stockInForm.product_id = productId;
+      this.onStockInProductChange();
+      this.closeStockInProductCombo();
     },
 
     get stockInSelectedUnit() {
