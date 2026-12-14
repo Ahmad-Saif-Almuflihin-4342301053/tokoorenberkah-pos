@@ -356,9 +356,9 @@ export const TUTORIAL_MISSIONS = Object.freeze([
       },
       {
         mode: 'info',
-        selector: '[data-tour="stock-filters"]',
+        selector: '[data-tour="catalog-filter-toggle"]',
         title: 'Filter Prioritas & Lokasi Rak',
-        body: 'Gunakan Hampir Expired atau Stok Menipis untuk cek barang kritis, dan filter Rak untuk opname per etalase.',
+        body: 'Ketuk Filter untuk membuka Status Stok (Hampir Expired / Stok Menipis), Status Opname, dan Lokasi Rak.',
       },
       {
         mode: 'click',
@@ -556,9 +556,9 @@ export const TUTORIAL_MISSIONS = Object.freeze([
       },
       {
         mode: 'click',
-        selector: '[data-tour="filter-expiring"]',
+        selector: '[data-tour="catalog-filter-toggle"]',
         title: 'Saring Barang Hampir Expired',
-        body: 'Ketuk Hampir Expired agar barang ber-batch langsung tampil di urutan teratas.',
+        body: 'Ketuk Filter lalu pilih Hampir Expired agar barang ber-batch langsung tampil di urutan teratas.',
       },
       {
         mode: 'click',
@@ -2253,6 +2253,7 @@ function createTourController(app) {
       app.stockStatusFilter = 'ALL';
       app.auditFilter = 'ALL';
       app.rackFilter = 'ALL';
+      app.catalogFilterOpen = false;
       app.catalogViewMode = 'list';
     } else if (found.id === 'laci-kas-lengkap') {
       if (!app.shift || app.shift.status !== 'OPEN') {
@@ -2325,6 +2326,7 @@ export function createPosApp() {
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
     auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)
     rackFilter: 'ALL',
+    catalogFilterOpen: false,
     catalogViewMode: 'list', // 'list' | 'grid'
     catalogPageSize: 50,
     ordersPageSize: 50,
@@ -2431,6 +2433,7 @@ export function createPosApp() {
       this.stockStatusFilter = 'ALL';
       this.auditFilter = 'ALL';
       this.rackFilter = 'ALL';
+      this.catalogFilterOpen = false;
     },
 
     tidyGachaMarkDone() {
@@ -2887,6 +2890,7 @@ export function createPosApp() {
       this.stockStatusFilter = 'ALL';
       this.auditFilter = 'ALL';
       this.rackFilter = 'ALL';
+      this.catalogFilterOpen = false;
       this.catalogViewMode = 'list';
       this.showArchivedProducts = false;
       this.selectedCustomerId = 1;
@@ -3753,6 +3757,15 @@ export function createPosApp() {
     get rackList() {
       const set = new Set(this.products.filter((p) => p.is_active !== false).map((p) => p.rack).filter(Boolean));
       return ['ALL', ...Array.from(set)];
+    },
+
+    get activeCatalogFilterCount() {
+      let n = 0;
+      if (this.stockStatusFilter !== 'ALL') n += 1;
+      if (this.auditFilter !== 'ALL') n += 1;
+      if (this.rackFilter !== 'ALL') n += 1;
+      if (this.showArchivedProducts) n += 1;
+      return n;
     },
 
     get filteredOrders() {
