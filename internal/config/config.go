@@ -6,79 +6,102 @@ import (
 	"strings"
 )
 
+// FeatureGates toggles non-core capabilities. Every gate defaults to false
+// (fail-open) so core POS flows never depend on an unimplemented feature.
+type FeatureGates struct {
+	QRISDynamic   bool `json:"qris_dynamic"`
+	Geofencing    bool `json:"geofencing"`
+	TelegramAlert bool `json:"telegram_alert"`
+	AuditGate     bool `json:"audit_gate"`
+	BatchExpiry   bool `json:"batch_expiry"`
+}
+
 // Config holds runtime settings loaded from environment variables.
 type Config struct {
-	Port            string
-	AppEnv          string
-	DatabaseURL     string
-	SaasMode        bool
-	TrialDays       int
+	Port               string
+	AppEnv             string
+	DatabaseURL        string
+	SaasMode           bool
+	TrialDays          int
 	StorageDriver      string
 	LocalStorageDir    string
 	AllowedOrigins     []string
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
+	FeatureGates       FeatureGates
 }
 
 // Load reads configuration from environment variables with safe development defaults.
 func Load() Config {
-	port := strings.TrimSpace(os.Getenv("PORT"))
-	if port == "" {
-		port = "8080"
-	}
-
-	appEnv := strings.TrimSpace(os.Getenv("APP_ENV"))
-	if appEnv == "" {
-		appEnv = "development"
-	}
-
-	saasMode := true
-	if raw := strings.TrimSpace(os.Getenv("SAAS_MODE")); raw != "" {
-		if b, err := strconv.ParseBool(raw); err == nil {
-			saasMode = b
-		}
-	}
-
-	trialDays := 14
-	if raw := strings.TrimSpace(os.Getenv("TRIAL_DAYS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			trialDays = n
-		}
-	}
-
-	storageDriver := strings.TrimSpace(os.Getenv("STORAGE_DRIVER"))
-	if storageDriver == "" {
-		storageDriver = "local"
-	}
-
-	localStorageDir := strings.TrimSpace(os.Getenv("LOCAL_STORAGE_DIR"))
-	if localStorageDir == "" {
-		localStorageDir = "storage/public"
-	}
-
-	var origins []string
-	if raw := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" {
-				origins = append(origins, trimmed)
-			}
-		}
-	}
-
 	return Config{
-		Port:            port,
-		AppEnv:          appEnv,
-		DatabaseURL:     strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		SaasMode:        saasMode,
-		TrialDays:       trialDays,
-		StorageDriver:      storageDriver,
-		LocalStorageDir:    localStorageDir,
-		AllowedOrigins:     origins,
+		Port:               envOrDefault("PORT", "8080"),
+		AppEnv:             envOrDefault("APP_ENV", "development"),
+		DatabaseURL:        strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		SaasMode:           envBool("SAAS_MODE", true),
+		TrialDays:          envPositiveInt("TRIAL_DAYS", 14),
+		StorageDriver:      envOrDefault("STORAGE_DRIVER", "local"),
+		LocalStorageDir:    envOrDefault("LOCAL_STORAGE_DIR", "storage/public"),
+		AllowedOrigins:     splitOrigins(os.Getenv("ALLOWED_ORIGINS")),
 		GoogleClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 		GoogleClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
 		GoogleRedirectURL:  strings.TrimSpace(os.Getenv("GOOGLE_REDIRECT_URL")),
+		FeatureGates:       loadFeatureGates(),
 	}
+}
+
+// loadFeatureGates reads non-core feature toggles; missing/invalid values stay false.
+func loadFeatureGates() FeatureGates {
+	return FeatureGates{
+		QRISDynamic:   envBool("FEATURE_QRIS_DYNAMIC"),
+		Geofencing:    envBool("FEATURE_GEOFENCING"),
+		TelegramAlert: envBool("FEATURE_TELEGRAM_ALERT"),
+		AuditGate:     envBool("FEATURE_AUDIT_GATE"),
+		BatchExpiry:   envBool("FEATURE_BATCH_EXPIRY"),
+	}
+}
+
+// envOrDefault returns the trimmed env value, or def when unset/empty.
+func envOrDefault(key, def string) string {
+	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+		return raw
+	}
+	return def
+}
+
+// envBool parses a boolean env var, falling back to the first default (false if omitted).
+func envBool(key string, def ...bool) bool {
+	fallback := false
+	if len(def) > 0 {
+		fallback = def[0]
+	}
+	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			return b
+		}
+	}
+	return fallback
+}
+
+// envPositiveInt parses a positive integer env var, falling back to def.
+func envPositiveInt(key string, def int) int {
+	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			return n
+		}
+	}
+	return def
+}
+
+// splitOrigins parses a comma-separated origin allowlist, dropping empty entries.
+func splitOrigins(raw string) []string {
+	var origins []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			origins = append(origins, trimmed)
+		}
+	}
+	return origins
 }
 
 // GoogleEnabled reports whether Google OAuth credentials are configured.

@@ -80,7 +80,7 @@ func TestStaffAccessMiddlewareCloud(t *testing.T) {
 			StaffAccessPolicy: "WIFI_ONLY",
 			AllowedWifiIp:     "203.0.113.10",
 		},
-	})(okHandler)
+	}, config.FeatureGates{Geofencing: true})(okHandler)
 
 	// Spoofed left-hand IP must still be rejected when rightmost IP != AllowedWifiIp
 	reqSpoof := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
@@ -120,7 +120,7 @@ func TestStaffAccessMiddlewareCloud(t *testing.T) {
 			StoreLng:             106.816666,
 			StoreGpsRadiusMeters: 50,
 		},
-	})(okHandler)
+	}, config.FeatureGates{Geofencing: true})(okHandler)
 
 	reqNear := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
 	reqNear.Header.Set("X-Client-Lat", "-6.200100")

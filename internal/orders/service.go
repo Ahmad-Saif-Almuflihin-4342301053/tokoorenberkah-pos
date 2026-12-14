@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/auth"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/config"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db/sqlc"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/qris"
@@ -151,15 +152,21 @@ type QRISResponse struct {
 
 // Service manages atomic checkout, FEFO deduction, hybrid approvals, and order queries.
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	features config.FeatureGates
 }
 
-// NewService constructs an orders Service.
-func NewService(pool *pgxpool.Pool) *Service {
+// NewService constructs an orders Service. Optional feature gates default to off (fail-open).
+func NewService(pool *pgxpool.Pool, gates ...config.FeatureGates) *Service {
+	var fg config.FeatureGates
+	if len(gates) > 0 {
+		fg = gates[0]
+	}
 	return &Service{
-		pool:    pool,
-		queries: sqlc.New(pool),
+		pool:     pool,
+		queries:  sqlc.New(pool),
+		features: fg,
 	}
 }
 
@@ -213,7 +220,7 @@ func (s *Service) CreateOrder(ctx context.Context, p auth.Principal, idempotency
 		return CreateOrderResponse{}, err
 	}
 
-	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items)
+	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate)
 	if err != nil {
 		return CreateOrderResponse{}, err
 	}
@@ -358,7 +365,7 @@ func (s *Service) ConfirmPendingOrder(ctx context.Context, p auth.Principal, ord
 	if err != nil {
 		return nil, err
 	}
-	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items)
+	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,7 +1037,7 @@ func loadCustomerContext(ctx context.Context, q *sqlc.Queries, tenantID pgtype.U
 	return custRow.ID, custRow, customPrices, nil
 }
 
-func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, items []CreateOrderItemInput) (map[string]sqlc.Product, map[string][]sqlc.ProductUnit, error) {
+func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, items []CreateOrderItemInput, enforceAudit bool) (map[string]sqlc.Product, map[string][]sqlc.ProductUnit, error) {
 	uniqueIDs := make([]string, 0, len(items))
 	seen := make(map[string]struct{})
 	for _, it := range items {
@@ -1068,7 +1075,8 @@ func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.U
 		unitsMap[pidStr] = units
 		// Cegah checkout/konfirmasi QR & POS untuk barang yang belum dicek
 		// (is_audited=false) supaya transaksi tertahan sampai Cek Cepat selesai.
-		if !prod.IsAudited {
+		// Hanya aktif bila gate AuditGate dinyalakan (default off = fail-open).
+		if enforceAudit && !prod.IsAudited {
 			return nil, nil, fmt.Errorf("%w: %s", ErrProductNotAudited, prod.Name)
 		}
 	}

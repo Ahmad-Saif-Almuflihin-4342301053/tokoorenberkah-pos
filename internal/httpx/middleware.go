@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/auth"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/config"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db/sqlc"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -119,9 +120,15 @@ func CSRFOriginMiddleware(allowedOrigins []string) func(http.Handler) http.Handl
 }
 
 // StaffAccessMiddleware enforces store Wi-Fi IP and/or GPS radius rules for STAFF. OWNER and MANAGER always bypass.
-func StaffAccessMiddleware(settingsFetcher SettingsFetcher) func(http.Handler) http.Handler {
+// When the Geofencing feature gate is off (default), the middleware is a no-op (fail-open).
+func StaffAccessMiddleware(settingsFetcher SettingsFetcher, gates ...config.FeatureGates) func(http.Handler) http.Handler {
+	enabled := len(gates) > 0 && gates[0].Geofencing
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !enabled {
+				next.ServeHTTP(w, r)
+				return
+			}
 			p, ok := PrincipalFromContext(r.Context())
 			if !ok {
 				writeError(w, http.StatusUnauthorized, "unauthorized", "Autentikasi diperlukan.")

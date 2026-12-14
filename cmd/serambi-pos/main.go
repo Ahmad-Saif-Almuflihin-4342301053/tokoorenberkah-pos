@@ -78,7 +78,7 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	authSvc := auth.NewService(pool, cfg.TrialDays)
 	catalogSvc := catalog.NewService(pool, localStore)
 	customerSvc := customers.NewService(pool)
-	orderSvc := orders.NewService(pool)
+	orderSvc := orders.NewService(pool, cfg.FeatureGates)
 	shiftSvc := shifts.NewService(pool)
 	reportSvc := reports.NewService(pool)
 
