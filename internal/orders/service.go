@@ -33,6 +33,8 @@ var (
 	ErrForbidden              = errors.New("aksi ini hanya diizinkan untuk Owner/Manager")
 	ErrQrisNotConfigured      = errors.New("QRIS statis toko belum didaftarkan oleh Owner di Pengaturan")
 	ErrProductNotAudited      = errors.New("barang belum dicek (Cek Cepat Barang) — transaksi ditahan sampai Owner/Kasir menyelesaikan cek")
+	ErrProductArchived        = errors.New("barang sudah diarsipkan dan tidak dapat dijual")
+	ErrCustomerIdentityNeeded = errors.New("transaksi hutang wajib memilih pelanggan bernama dengan nomor HP valid (min. 10 digit)")
 )
 
 // CreateOrderItemInput represents one cart line sent by the client.
@@ -219,8 +221,11 @@ func (s *Service) CreateOrder(ctx context.Context, p auth.Principal, idempotency
 	if err != nil {
 		return CreateOrderResponse{}, err
 	}
+	if err := validateDebtCustomer(payState, custRow); err != nil {
+		return CreateOrderResponse{}, err
+	}
 
-	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate)
+	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate, true)
 	if err != nil {
 		return CreateOrderResponse{}, err
 	}
@@ -365,7 +370,11 @@ func (s *Service) ConfirmPendingOrder(ctx context.Context, p auth.Principal, ord
 	if err != nil {
 		return nil, err
 	}
-	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate)
+	if err := validateDebtCustomer(payState, custRow); err != nil {
+		return nil, err
+	}
+	// Nota PENDING yang dibuat sebelum barang diarsipkan tetap boleh dikonfirmasi.
+	lockedProds, unitsMap, err := lockAndLoadProducts(ctx, q, p.TenantID, in.Items, s.features.AuditGate, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1002,6 +1011,25 @@ func applyCashApprovalLimit(isMgmt bool, payState *paymentOutcome, grandTotal in
 	}
 }
 
+// validateDebtCustomer menegakkan AUD-15: transaksi hutang (UNPAID/DP) hanya boleh
+// untuk pelanggan bernama yang punya nomor HP valid (min. 10 digit).
+func validateDebtCustomer(pay paymentOutcome, c sqlc.Customer) error {
+	if pay.finalStatus != "UNPAID" {
+		return nil
+	}
+	name := strings.TrimSpace(c.Name)
+	phoneDigits := 0
+	for _, r := range c.PhoneWa {
+		if r >= '0' && r <= '9' {
+			phoneDigits++
+		}
+	}
+	if c.IsDefault || name == "" || name == "Pembeli Umum" || phoneDigits < 10 {
+		return ErrCustomerIdentityNeeded
+	}
+	return nil
+}
+
 func loadCustomerContext(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, rawCustID string) (pgtype.UUID, sqlc.Customer, map[string]int64, error) {
 	customPrices := make(map[string]int64)
 	var custRow sqlc.Customer
@@ -1020,7 +1048,7 @@ func loadCustomerContext(ctx context.Context, q *sqlc.Queries, tenantID pgtype.U
 		if err == nil && len(list) > 0 {
 			custRow = list[0]
 		} else {
-			custRow = sqlc.Customer{Name: "Pembeli Umum", DefaultTier: "RETAIL"}
+			custRow = sqlc.Customer{Name: "Pembeli Umum", DefaultTier: "RETAIL", IsDefault: true}
 		}
 	}
 
@@ -1037,7 +1065,7 @@ func loadCustomerContext(ctx context.Context, q *sqlc.Queries, tenantID pgtype.U
 	return custRow.ID, custRow, customPrices, nil
 }
 
-func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, items []CreateOrderItemInput, enforceAudit bool) (map[string]sqlc.Product, map[string][]sqlc.ProductUnit, error) {
+func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, items []CreateOrderItemInput, enforceAudit, enforceActive bool) (map[string]sqlc.Product, map[string][]sqlc.ProductUnit, error) {
 	uniqueIDs := make([]string, 0, len(items))
 	seen := make(map[string]struct{})
 	for _, it := range items {
@@ -1056,31 +1084,45 @@ func lockAndLoadProducts(ctx context.Context, q *sqlc.Queries, tenantID pgtype.U
 	locked := make(map[string]sqlc.Product, len(uniqueIDs))
 	unitsMap := make(map[string][]sqlc.ProductUnit, len(uniqueIDs))
 	for _, pidStr := range uniqueIDs {
-		pid, _ := db.ParseUUID(pidStr)
-		prod, err := q.LockProductByID(ctx, sqlc.LockProductByIDParams{ID: pid, TenantID: tenantID})
+		prod, units, err := lockProductWithUnits(ctx, q, tenantID, pidStr, enforceAudit, enforceActive)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, nil, fmt.Errorf("%w: barang tidak ditemukan", ErrInvalidInput)
-			}
-			return nil, nil, fmt.Errorf("lock product %s: %w", pidStr, err)
-		}
-		units, err := q.ListProductUnitsByProduct(ctx, sqlc.ListProductUnitsByProductParams{
-			TenantID:  tenantID,
-			ProductID: pid,
-		})
-		if err != nil {
-			return nil, nil, fmt.Errorf("load product units: %w", err)
+			return nil, nil, err
 		}
 		locked[pidStr] = prod
 		unitsMap[pidStr] = units
-		// Cegah checkout/konfirmasi QR & POS untuk barang yang belum dicek
-		// (is_audited=false) supaya transaksi tertahan sampai Cek Cepat selesai.
-		// Hanya aktif bila gate AuditGate dinyalakan (default off = fail-open).
-		if enforceAudit && !prod.IsAudited {
-			return nil, nil, fmt.Errorf("%w: %s", ErrProductNotAudited, prod.Name)
-		}
 	}
 	return locked, unitsMap, nil
+}
+
+// lockProductWithUnits mengunci satu produk beserta unitnya lalu menegakkan
+// invarian stok: AUD-14 (barang arsip) dan Cek Cepat (barang belum dicek).
+func lockProductWithUnits(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, pidStr string, enforceAudit, enforceActive bool) (sqlc.Product, []sqlc.ProductUnit, error) {
+	pid, _ := db.ParseUUID(pidStr)
+	prod, err := q.LockProductByID(ctx, sqlc.LockProductByIDParams{ID: pid, TenantID: tenantID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.Product{}, nil, fmt.Errorf("%w: barang tidak ditemukan", ErrInvalidInput)
+		}
+		return sqlc.Product{}, nil, fmt.Errorf("lock product %s: %w", pidStr, err)
+	}
+	// AUD-14: barang arsip tidak boleh masuk order penjualan baru.
+	if enforceActive && !prod.IsActive {
+		return sqlc.Product{}, nil, fmt.Errorf("%w: %s", ErrProductArchived, prod.Name)
+	}
+	units, err := q.ListProductUnitsByProduct(ctx, sqlc.ListProductUnitsByProductParams{
+		TenantID:  tenantID,
+		ProductID: pid,
+	})
+	if err != nil {
+		return sqlc.Product{}, nil, fmt.Errorf("load product units: %w", err)
+	}
+	// Cegah checkout/konfirmasi QR & POS untuk barang yang belum dicek
+	// (is_audited=false) supaya transaksi tertahan sampai Cek Cepat selesai.
+	// Hanya aktif bila gate AuditGate dinyalakan (default off = fail-open).
+	if enforceAudit && !prod.IsAudited {
+		return sqlc.Product{}, nil, fmt.Errorf("%w: %s", ErrProductNotAudited, prod.Name)
+	}
+	return prod, units, nil
 }
 
 type computedOrderItem struct {

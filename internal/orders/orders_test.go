@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/auth"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/catalog"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/qris"
@@ -24,6 +25,7 @@ type testEnv struct {
 	pool    *pgxpool.Pool
 	authSvc *auth.Service
 	catSvc  *catalog.Service
+	custSvc *customers.Service
 	ordSvc  *orders.Service
 }
 
@@ -53,6 +55,7 @@ func openOrderTestEnv(t *testing.T) testEnv {
 		pool:    pool,
 		authSvc: auth.NewService(pool, 14),
 		catSvc:  catalog.NewService(pool, store),
+		custSvc: customers.NewService(pool),
 		ordSvc:  orders.NewService(pool),
 	}
 }
@@ -424,11 +427,21 @@ func TestInstallmentsAndVoidOrder(t *testing.T) {
 	// Seed product with 10 base stock across 2 FEFO batches (4 + 6), price 5.000
 	prod := seedFEFOProduct(t, env, owner.Principal, "Gula Pasir", 5000, 4, 6)
 
+	// Hutang (UNPAID/DP) wajib memakai pelanggan bernama dengan nomor HP valid.
+	cust, err := env.custSvc.CreateCustomer(ctx, owner.Principal.TenantID, customers.CreateCustomerInput{
+		Name:    "Ibu Siti",
+		PhoneWA: "0812-3456-7890",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer: %v", err)
+	}
+
 	// 1. Create UNPAID order for 6 pcs = 30.000, DP 10.000 CASH (consumes 4 from B-EARLY + 2 from B-LATE)
 	created, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-voidinst-1", orders.CreateOrderInput{
-		PayMethod: "UNPAID",
-		DPAmount:  10000,
-		DPMethod:  "CASH",
+		PayMethod:  "UNPAID",
+		CustomerID: cust.ID,
+		DPAmount:   10000,
+		DPMethod:   "CASH",
 		Items: []orders.CreateOrderItemInput{
 			{ProductID: prod.ID, Unit: "pcs", Qty: 6},
 		},
@@ -512,5 +525,120 @@ func TestInstallmentsAndVoidOrder(t *testing.T) {
 	// Double-void rejected
 	if _, err := env.ordSvc.VoidOrder(ctx, owner.Principal, ordID, "Void kedua"); !errors.Is(err, orders.ErrInvalidOrderState) {
 		t.Fatalf("expected ErrInvalidOrderState on double void, got %v", err)
+	}
+}
+
+func TestOrderRejectsArchivedProduct(t *testing.T) {
+	env := openOrderTestEnv(t)
+	ctx := context.Background()
+	owner, staff := setupTenantAndStaff(t, env, "archived")
+
+	prod := seedFEFOProduct(t, env, owner.Principal, "Kopi Bubuk", 4000, 5, 0)
+	prodID, err := db.ParseUUID(prod.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID: %v", err)
+	}
+	if _, err := env.pool.Exec(ctx, "UPDATE products SET is_active = false WHERE id = $1", prodID); err != nil {
+		t.Fatalf("archive product: %v", err)
+	}
+
+	_, err = env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-archived-1", orders.CreateOrderInput{
+		PayMethod:    "CASH",
+		CashReceived: 4000,
+		Items:        []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "pcs", Qty: 1}},
+	})
+	if !errors.Is(err, orders.ErrProductArchived) {
+		t.Fatalf("expected ErrProductArchived on new order, got %v", err)
+	}
+}
+
+func TestUnpaidRequiresCustomerIdentity(t *testing.T) {
+	env := openOrderTestEnv(t)
+	ctx := context.Background()
+	owner, staff := setupTenantAndStaff(t, env, "debtcust")
+
+	prod := seedFEFOProduct(t, env, owner.Principal, "Teh Celup", 10000, 10, 0)
+	item := []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "pcs", Qty: 1}}
+
+	// (a) UNPAID tanpa pelanggan sama sekali -> ditolak.
+	if _, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-debt-1", orders.CreateOrderInput{
+		PayMethod: "UNPAID",
+		Items:     item,
+	}); !errors.Is(err, orders.ErrCustomerIdentityNeeded) {
+		t.Fatalf("expected ErrCustomerIdentityNeeded without customer, got %v", err)
+	}
+
+	// (b) Pelanggan default walau diberi nomor HP -> tetap ditolak.
+	all, err := env.custSvc.ListCustomers(ctx, owner.Principal.TenantID)
+	if err != nil {
+		t.Fatalf("ListCustomers: %v", err)
+	}
+	var defaultCust customers.CustomerDTO
+	for _, c := range all {
+		if c.IsDefault {
+			defaultCust = c
+			break
+		}
+	}
+	if defaultCust.ID == "" {
+		t.Fatalf("expected seeded default customer")
+	}
+	defaultID, err := db.ParseUUID(defaultCust.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID(default): %v", err)
+	}
+	if _, err := env.custSvc.UpdateCustomer(ctx, owner.Principal.TenantID, defaultID, customers.UpdateCustomerInput{
+		Name:        defaultCust.Name,
+		PhoneWA:     "081200000000",
+		DefaultTier: defaultCust.DefaultTier,
+		Type:        defaultCust.Type,
+	}); err != nil {
+		t.Fatalf("UpdateCustomer(default): %v", err)
+	}
+	if _, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-debt-2", orders.CreateOrderInput{
+		PayMethod:  "UNPAID",
+		CustomerID: defaultCust.ID,
+		Items:      item,
+	}); !errors.Is(err, orders.ErrCustomerIdentityNeeded) {
+		t.Fatalf("expected ErrCustomerIdentityNeeded for default customer, got %v", err)
+	}
+
+	// (c) UNPAID tanpa HP valid -> ditolak.
+	noPhone, err := env.custSvc.CreateCustomer(ctx, owner.Principal.TenantID, customers.CreateCustomerInput{
+		Name:    "Bapak Tanpa HP",
+		PhoneWA: "0812",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer(noPhone): %v", err)
+	}
+	if _, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-debt-3", orders.CreateOrderInput{
+		PayMethod:  "UNPAID",
+		CustomerID: noPhone.ID,
+		Items:      item,
+	}); !errors.Is(err, orders.ErrCustomerIdentityNeeded) {
+		t.Fatalf("expected ErrCustomerIdentityNeeded for invalid phone, got %v", err)
+	}
+
+	// (d) UNPAID dengan pelanggan bernama + HP valid (10+ digit) -> lolos.
+	valid, err := env.custSvc.CreateCustomer(ctx, owner.Principal.TenantID, customers.CreateCustomerInput{
+		Name:    "Bapak Budi",
+		PhoneWA: "0812-3456-7890",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer(valid): %v", err)
+	}
+	created, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-debt-4", orders.CreateOrderInput{
+		PayMethod:  "UNPAID",
+		CustomerID: valid.ID,
+		DPAmount:   5000,
+		DPMethod:   "CASH",
+		Items:      item,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder UNPAID with valid customer: %v", err)
+	}
+	view := created.Order.(orders.OrderPublicView)
+	if view.Status != "UNPAID" {
+		t.Fatalf("expected UNPAID order, got %s", view.Status)
 	}
 }
