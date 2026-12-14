@@ -1377,6 +1377,90 @@
                     <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3M8 22h8"/></svg>
                   </button>
                 </div>
+                <div class="relative shrink-0" @click.outside="catalogFilterOpen = false" @keydown.escape.window="catalogFilterOpen = false">
+                  <button
+                    type="button"
+                    data-tour="catalog-filter-toggle"
+                    @click="catalogFilterOpen = !catalogFilterOpen"
+                    :aria-expanded="catalogFilterOpen"
+                    aria-haspopup="true"
+                    aria-controls="catalog-filter-panel"
+                    :class="activeCatalogFilterCount > 0 ? 'border-[#163300] bg-[#163300] text-white' : 'border-[var(--border-subtle)] bg-[var(--canvas-surface)] text-[var(--text-primary)]'"
+                    class="flex min-h-[46px] items-center gap-1.5 rounded-2xl border px-3 text-xs font-bold active:scale-[0.98]">
+                    <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>
+                    <span>Filter<span x-show="activeCatalogFilterCount > 0" x-text="' (' + activeCatalogFilterCount + ')'"></span></span>
+                  </button>
+
+                  <div
+                    id="catalog-filter-panel"
+                    x-show="catalogFilterOpen"
+                    x-cloak
+                    class="absolute right-0 z-30 mt-2 w-64 space-y-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] p-3 shadow-lg">
+                    <div class="space-y-1.5">
+                      <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Status Stok</div>
+                      <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+                        <button type="button" @click="stockStatusFilter = 'ALL'" :class="stockStatusFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Semua</button>
+                        <button type="button" data-tour="filter-expiring" @click="stockStatusFilter = 'EXPIRING'" :class="stockStatusFilter === 'EXPIRING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Hampir Expired (<span x-text="stockStatusCounts.expiring"></span>)</button>
+                        <button type="button" @click="stockStatusFilter = 'LOW_STOCK'" :class="stockStatusFilter === 'LOW_STOCK' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Stok Menipis (<span x-text="stockStatusCounts.lowStock"></span>)</button>
+                      </div>
+                    </div>
+
+                    <div data-tour="audit-filters" class="space-y-1.5">
+                      <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Status Opname</div>
+                      <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+                        <button type="button" @click="auditFilter = 'ALL'" :class="auditFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Semua</button>
+                        <button type="button" @click="auditFilter = 'PENDING'" :class="auditFilter === 'PENDING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Belum Dicek</button>
+                        <button type="button" @click="auditFilter = 'DONE'" :class="auditFilter === 'DONE' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Sudah Dicek</button>
+                      </div>
+                    </div>
+
+                    <div class="relative space-y-1.5" @click.outside="closeRackCombo()">
+                      <label for="catalog-rack-filter" class="block text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Lokasi Rak</label>
+                      <input
+                        id="catalog-rack-filter"
+                        type="text"
+                        x-model="rackQuery"
+                        @focus="openRackCombo()"
+                        @input="rackComboOpen = true"
+                        @keydown.escape="closeRackCombo()"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-controls="catalog-rack-options"
+                        :aria-expanded="rackComboOpen ? 'true' : 'false'"
+                        placeholder="Cari rak..."
+                        class="min-h-[36px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 text-xs font-semibold text-[var(--text-body)] placeholder:text-[var(--text-subtle)]">
+                      <template x-if="rackComboOpen">
+                        <div id="catalog-rack-options" role="listbox" class="absolute right-0 left-0 z-30 max-h-56 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                          <template x-for="rk in filteredRackList" :key="'catalog-rack-' + rk">
+                            <button
+                              type="button"
+                              role="option"
+                              :aria-selected="rackFilter === rk ? 'true' : 'false'"
+                              @click="selectRackFromCombo(rk)"
+                              class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-[var(--text-body)] transition hover:bg-[var(--canvas-subtle)]">
+                              <span class="truncate" x-text="rk === 'ALL' ? 'Semua Rak' : rk"></span>
+                              <span class="shrink-0 text-[var(--text-muted)]" x-show="rackFilter === rk" aria-hidden="true">✓</span>
+                            </button>
+                          </template>
+                          <template x-if="filteredRackList.length === 0">
+                            <div class="px-3 py-3 text-center text-xs text-[var(--text-muted)]">Rak tidak ditemukan.</div>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+
+                    <template x-if="role === 'OWNER' && archivedCount > 0">
+                      <button
+                        type="button"
+                        @click="showArchivedProducts = !showArchivedProducts"
+                        :class="showArchivedProducts ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
+                        class="min-h-[32px] w-full rounded-full px-2.5 text-xs font-semibold"
+                        x-text="'Diarsipkan (' + archivedCount + ')'">
+                      </button>
+                    </template>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   data-tour="toggle-grid"
@@ -1393,38 +1477,36 @@
                 </button>
               </div>
 
-              <!-- Priority Status Filters & Rack Filters (Wrap cleanly on desktop + counter) -->
-              <div class="space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div data-tour="stock-filters" class="no-scrollbar flex gap-2 overflow-x-auto pb-0.5 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
-                    <button type="button" @click="stockStatusFilter = 'ALL'" :class="stockStatusFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Semua (<span x-text="stockStatusCounts.all"></span>)</button>
-                    <button type="button" data-tour="filter-expiring" @click="stockStatusFilter = 'EXPIRING'" :class="stockStatusFilter === 'EXPIRING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Hampir Expired (<span x-text="stockStatusCounts.expiring"></span>)</button>
-                    <button type="button" @click="stockStatusFilter = 'LOW_STOCK'" :class="stockStatusFilter === 'LOW_STOCK' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Stok Menipis (<span x-text="stockStatusCounts.lowStock"></span>)</button>
-                  </div>
-                  <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] lg:inline" x-text="filteredProducts.length + ' barang'"></span>
-                </div>
-
-                <!-- Rack Filters -->
-                <div class="no-scrollbar flex gap-2 overflow-x-auto pb-1 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
-                  <template x-for="rk in rackList" :key="rk">
-                    <button
-                      type="button"
-                      @click="rackFilter = rk"
-                      :class="rackFilter === rk ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'"
-                      class="min-h-[36px] shrink-0 rounded-full px-3.5"
-                      x-text="rk === 'ALL' ? 'Semua Rak' : rk">
+              <!-- Chip filter aktif (hanya tampil bila ada filter non-default) -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" x-show="activeCatalogFilterCount > 0">
+                  <template x-if="stockStatusFilter !== 'ALL'">
+                    <button type="button" @click="stockStatusFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="stockStatusFilter === 'EXPIRING' ? 'Hampir Expired' : 'Stok Menipis'"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
                     </button>
                   </template>
-                  <template x-if="role === 'OWNER' && archivedCount > 0">
-                    <button
-                      type="button"
-                      @click="showArchivedProducts = !showArchivedProducts"
-                      :class="showArchivedProducts ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
-                      class="min-h-[36px] shrink-0 rounded-full px-3.5"
-                      x-text="'Diarsipkan (' + archivedCount + ')'">
+                  <template x-if="auditFilter !== 'ALL'">
+                    <button type="button" @click="auditFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="auditFilter === 'PENDING' ? 'Opname: Belum Dicek' : 'Opname: Sudah Dicek'"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
                     </button>
                   </template>
+                  <template x-if="rackFilter !== 'ALL'">
+                    <button type="button" @click="rackFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="'Rak: ' + rackFilter"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
+                    </button>
+                  </template>
+                  <template x-if="showArchivedProducts">
+                    <button type="button" @click="showArchivedProducts = false" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span>Diarsipkan</span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
+                    </button>
+                  </template>
+                  <button type="button" @click="stockStatusFilter = 'ALL'; auditFilter = 'ALL'; rackFilter = 'ALL'; showArchivedProducts = false" class="min-h-[30px] px-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">Reset semua</button>
                 </div>
+                <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] lg:inline" x-text="filteredProducts.length + ' barang'"></span>
               </div>
 
               <template x-if="filteredProducts.length === 0">
@@ -1445,6 +1527,9 @@
                       </template>
                       <template x-if="role === 'OWNER'">
                         <button type="button" data-tour="edit-product-hpp" @click="openEditProductDialog(activeProductDetail)" class="min-h-[34px] rounded-full bg-[#9FE870] px-3.5 text-xs font-bold text-[#163300]">Edit Barang</button>
+                      </template>
+                      <template x-if="canQuickCheck()">
+                        <button type="button" @click="openQuickCheckDialog(activeProductDetail, 'catalog_quick_check')" :class="isUnaudited(activeProductDetail) ? 'bg-[#9FE870] text-[#163300] hover:bg-[#8FE05E]' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)] hover:opacity-80'" class="min-h-[34px] rounded-full px-3.5 text-xs font-bold" x-text="isUnaudited(activeProductDetail) ? 'Cek Cepat' : 'Opname Ulang'"></button>
                       </template>
                       <button type="button" @click="activeProductDetail = null" class="min-h-[34px] px-2 text-xs font-semibold text-[var(--text-muted)]">Tutup</button>
                     </div>
@@ -1553,6 +1638,9 @@
                             </div>
                             <span class="shrink-0 text-[var(--text-muted)] lg:hidden" aria-hidden="true">›</span>
                           </button>
+                          <template x-if="isUnaudited(p) && canQuickCheck()">
+                            <button type="button" @click="openQuickCheckDialog(p, 'catalog_quick_check')" class="min-h-[32px] shrink-0 self-center rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[10px] font-bold text-[var(--status-pending)] active:scale-[0.97] lg:hidden">Cek Cepat</button>
+                          </template>
                         </div>
 
                         <!-- Desktop Columns: Rak | Harga Jual | Stok | Status -->
@@ -1563,6 +1651,9 @@
                         </button>
                         <button type="button" @click="selectProduct(p)" :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="hidden cursor-pointer text-right text-xs font-extrabold tabular-nums lg:col-span-2 lg:block" x-text="formatStockBreakdown(p)"></button>
                         <div class="hidden items-center justify-end gap-1 lg:col-span-1 lg:flex">
+                          <template x-if="canQuickCheck()">
+                            <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" class="mr-1 min-h-[28px] shrink-0 whitespace-nowrap rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[10px] font-bold text-[var(--status-pending)] active:scale-[0.97]" x-text="isUnaudited(p) ? 'Cek Cepat' : 'Opname'"></button>
+                          </template>
                           <template x-if="p.is_active === false">
                             <span class="text-[11px] font-semibold text-[var(--text-muted)]">Arsip</span>
                           </template>
@@ -1593,6 +1684,9 @@
                               </template>
                               <template x-if="role === 'OWNER'">
                                 <button type="button" data-tour="edit-product-hpp" @click="openEditProductDialog(p)" class="min-h-[34px] rounded-full bg-[#9FE870] px-3.5 text-xs font-bold text-[#163300] hover:bg-[#8FE05E]">Edit Barang</button>
+                              </template>
+                              <template x-if="canQuickCheck()">
+                                <button type="button" @click="openQuickCheckDialog(p, 'catalog_quick_check')" :class="isUnaudited(p) ? 'bg-[#9FE870] text-[#163300] hover:bg-[#8FE05E]' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)] hover:opacity-80'" class="min-h-[34px] rounded-full px-3.5 text-xs font-bold" x-text="isUnaudited(p) ? 'Cek Cepat' : 'Opname Ulang'"></button>
                               </template>
                               <button type="button" @click="activeProductDetail = null" class="min-h-[34px] px-2 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">Tutup</button>
                             </div>
@@ -3028,16 +3122,42 @@
                 <div class="space-y-4 border-t border-[var(--border-subtle)] pt-5 lg:sticky lg:top-6 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-[var(--border-subtle)] lg:pt-0 lg:pl-6">
                   <!-- Customer & Queue -->
                   <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
-                    <div data-tour="tx-customer-select">
+                    <div data-tour="tx-customer-select" class="relative" @click.outside="closeCustomerCombo('desktop')">
                       <label for="kasir-customer-desktop" class="block text-xs font-medium text-[var(--text-muted)]">Pelanggan</label>
                       <div class="mt-1 flex gap-1.5">
-                        <select id="kasir-customer-desktop" :value="selectedCustomerId" @change="onCustomerSelect($event.target.value)" class="min-h-[40px] min-w-0 flex-1 rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-semibold">
-                          <template x-for="c in customers" :key="'dk-cust-' + c.id">
-                            <option :value="c.id" x-text="c.id === 1 ? c.name : (customerPricingBadge(c) === 'Normal' ? c.name : c.name + ' · ' + customerPricingBadge(c))"></option>
-                          </template>
-                        </select>
+                        <input
+                          id="kasir-customer-desktop"
+                          type="text"
+                          x-model="customerComboQuery"
+                          @focus="openCustomerCombo()"
+                          @input="customerComboOpen = true"
+                          @keydown.escape="closeCustomerCombo('desktop')"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-controls="kasir-customer-desktop-options"
+                          :aria-expanded="customerComboOpen ? 'true' : 'false'"
+                          placeholder="Cari nama / no. HP..."
+                          class="min-h-[40px] min-w-0 flex-1 rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-semibold">
                         <button type="button" @click="openDialog('customerDialog')" class="min-h-[40px] shrink-0 rounded-xl bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">+ Baru</button>
                       </div>
+                      <template x-if="customerComboOpen">
+                        <div id="kasir-customer-desktop-options" role="listbox" class="absolute right-0 left-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                          <template x-for="c in filteredCustomerOptions" :key="'dk-cust-' + c.id">
+                            <button
+                              type="button"
+                              role="option"
+                              :aria-selected="String(selectedCustomerId) === String(c.id) ? 'true' : 'false'"
+                              @click="selectCustomerFromCombo(c.id)"
+                              class="flex w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
+                              <span class="w-full truncate font-semibold text-[var(--text-primary)]" x-text="c.name"></span>
+                              <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
+                            </button>
+                          </template>
+                          <template x-if="filteredCustomerOptions.length === 0">
+                            <div class="px-3.5 py-3 text-center text-xs text-[var(--text-muted)]">Pelanggan tidak ditemukan.</div>
+                          </template>
+                        </div>
+                      </template>
                     </div>
                     <div>
                       <label for="queue-label-desktop" class="block text-xs font-medium text-[var(--text-muted)]">Nama singkat (antrean)</label>
@@ -3420,16 +3540,42 @@
                 </ul>
 
                 <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <div data-tour="tx-customer-select">
+                  <div data-tour="tx-customer-select" class="relative" @click.outside="closeCustomerCombo('mobile')">
                     <label for="kasir-customer" class="block text-xs font-medium text-[var(--text-muted)]">Pelanggan</label>
                     <div class="mt-1 flex gap-1.5">
-                      <select id="kasir-customer" :value="selectedCustomerId" @change="onCustomerSelect($event.target.value)" class="min-h-[42px] min-w-0 flex-1 rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-semibold">
-                        <template x-for="c in customers" :key="c.id">
-                          <option :value="c.id" x-text="c.id === 1 ? c.name : (customerPricingBadge(c) === 'Normal' ? c.name : c.name + ' · ' + customerPricingBadge(c))"></option>
-                        </template>
-                      </select>
+                      <input
+                        id="kasir-customer"
+                        type="text"
+                        x-model="customerComboQuery"
+                        @focus="openCustomerCombo('mobile')"
+                        @input="customerComboOpenMobile = true"
+                        @keydown.escape="closeCustomerCombo('mobile')"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-controls="kasir-customer-options"
+                        :aria-expanded="customerComboOpenMobile ? 'true' : 'false'"
+                        placeholder="Cari nama / no. HP..."
+                        class="min-h-[42px] min-w-0 flex-1 rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-semibold">
                       <button type="button" @click="openDialog('customerDialog')" class="min-h-[42px] shrink-0 rounded-xl bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">+ Baru</button>
                     </div>
+                    <template x-if="customerComboOpenMobile">
+                      <div id="kasir-customer-options" role="listbox" class="absolute right-0 left-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                        <template x-for="c in filteredCustomerOptions" :key="'mb-cust-' + c.id">
+                          <button
+                            type="button"
+                            role="option"
+                            :aria-selected="String(selectedCustomerId) === String(c.id) ? 'true' : 'false'"
+                            @click="selectCustomerFromCombo(c.id)"
+                            class="flex w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
+                            <span class="w-full truncate font-semibold text-[var(--text-primary)]" x-text="c.name"></span>
+                            <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
+                          </button>
+                        </template>
+                        <template x-if="filteredCustomerOptions.length === 0">
+                          <div class="px-3.5 py-3 text-center text-xs text-[var(--text-muted)]">Pelanggan tidak ditemukan.</div>
+                        </template>
+                      </div>
+                    </template>
                   </div>
                   <div>
                     <label for="queue-label" class="block text-xs font-medium text-[var(--text-muted)]">Nama singkat (untuk antrean)</label>
@@ -4632,13 +4778,41 @@
         <button type="button" @click="closeDialog('stockInDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
       <form data-tour="stockin-form-body" @submit.prevent="submitStockIn()" class="space-y-3 overflow-y-auto p-5">
-        <div>
+        <div class="relative" @click.outside="closeStockInProductCombo()">
           <label for="si-prod" class="block text-xs font-medium text-[var(--text-muted)]">Barang</label>
-          <select id="si-prod" x-model="stockInForm.product_id" @change="onStockInProductChange()" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold">
-            <template x-for="p in products" :key="p.id">
-              <option :value="p.id" x-text="p.name + ' (' + p.rack + ')'"></option>
-            </template>
-          </select>
+          <input
+            id="si-prod"
+            type="text"
+            x-model="stockInProductQuery"
+            @focus="openStockInProductCombo()"
+            @input="stockInProductOpen = true"
+            @keydown.escape="closeStockInProductCombo()"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls="si-prod-options"
+            :aria-expanded="stockInProductOpen ? 'true' : 'false'"
+            placeholder="Cari barang / rak..."
+            class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold">
+          <template x-if="stockInProductOpen">
+            <div id="si-prod-options" role="listbox" class="absolute right-0 left-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+              <template x-for="p in filteredStockInProducts" :key="'si-p-' + p.id">
+                <button
+                  type="button"
+                  role="option"
+                  :aria-selected="String(stockInForm.product_id) === String(p.id) ? 'true' : 'false'"
+                  @click="selectStockInProduct(p.id)"
+                  class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
+                  <span class="min-w-0">
+                    <span class="block truncate font-semibold text-[var(--text-primary)]" x-text="p.name"></span>
+                    <span class="block truncate text-[10px] text-[var(--text-muted)]" x-text="'Rak ' + p.rack + (p.alias ? ' · ' + p.alias : '')"></span>
+                  </span>
+                </button>
+              </template>
+              <template x-if="filteredStockInProducts.length === 0">
+                <div class="px-3.5 py-3 text-center text-xs text-[var(--text-muted)]">Barang tidak ditemukan.</div>
+              </template>
+            </div>
+          </template>
         </div>
         <div class="grid grid-cols-3 gap-2">
           <div>
@@ -4655,7 +4829,7 @@
           </div>
           <div>
             <label for="si-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga / ' + (stockInSelectedUnit?.unit || 'Satuan')"></label>
-            <input id="si-cost" x-model="stockInForm.unit_buy_price" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
+            <input id="si-cost" x-model="stockInForm.unit_buy_price" @input="formatMoneyInput(stockInForm, 'unit_buy_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
           </div>
         </div>
         <div data-tour="stockin-conversion-box" class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-3.5 py-2.5 text-xs">
@@ -4664,7 +4838,7 @@
         </div>
         <div data-tour="stockin-sell-price">
           <label for="si-sell" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual Terbaru / ' + stockInConversionPreview.baseUnit + ' (opsional)'"></label>
-          <input id="si-sell" x-model="stockInForm.sell_price" type="text" inputmode="numeric" placeholder="Kosong = tetap pakai harga jual sekarang" class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
+          <input id="si-sell" x-model="stockInForm.sell_price" @input="formatMoneyInput(stockInForm, 'sell_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tetap pakai harga jual sekarang" class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums">
         </div>
         <template x-if="stockInSelectedProduct?.track_expiry">
           <div class="grid grid-cols-2 gap-2.5">
@@ -4690,7 +4864,7 @@
       <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div class="min-w-0">
           <h1 id="quickcheck-title" class="truncate text-base font-bold">Cek Cepat Barang</h1>
-          <p class="truncate text-xs text-[var(--text-muted)]" x-text="quickCheck.product_name + ' · belum dicek, lengkapi dulu untuk melanjutkan.'"></p>
+          <p class="truncate text-xs text-[var(--text-muted)]" x-text="quickCheck.product_name + ' · lengkapi HPP, harga jual & stok fisik.'"></p>
         </div>
         <button type="button" @click="closeQuickCheckDialog()" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
@@ -4702,9 +4876,17 @@
         <div>
           <label for="qc-retail" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual / ' + (quickCheck.unit_label || 'satuan') + ' *'"></label>
           <input id="qc-retail" x-model="quickCheck.retail_price" @input="quickCheck.retail_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
+          <div class="mt-1.5 rounded-xl bg-[var(--canvas-subtle)] px-3.5 py-2 text-[11px] font-semibold tabular-nums">
+            <template x-if="!quickCheckMargin.ready">
+              <p class="text-[var(--text-muted)]">Isi HPP &amp; harga jual untuk melihat estimasi laba per satuan.</p>
+            </template>
+            <template x-if="quickCheckMargin.ready">
+              <p :class="quickCheckMargin.warning ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Estimasi Laba: ' + formatRp(quickCheckMargin.amount) + ' / ' + (quickCheck.unit_label || 'satuan') + (quickCheckMargin.warning ? ' — harga jual ≤ HPP, cek lagi!' : '')"></p>
+            </template>
+          </div>
         </div>
         <div>
-          <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Saat Ini (' + (quickCheck.base_unit || 'PCS') + ') *'"></label>
+          <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Fisik Saat Ini (Sistem: ' + (quickCheck.system_stock || '0') + ' ' + (quickCheck.base_unit || 'PCS') + ') *'"></label>
           <input id="qc-stock" x-model="quickCheck.stock" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
         </div>
         <template x-if="quickCheck.error">
