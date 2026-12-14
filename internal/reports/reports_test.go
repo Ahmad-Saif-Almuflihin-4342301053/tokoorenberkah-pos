@@ -12,6 +12,7 @@ import (
 
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/auth"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/catalog"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/qris"
@@ -20,7 +21,7 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/storage"
 )
 
-func openReportsTestEnv(t *testing.T) (*auth.Service, *catalog.Service, *orders.Service, *shifts.Service, *reports.Service) {
+func openReportsTestEnv(t *testing.T) (*auth.Service, *catalog.Service, *orders.Service, *shifts.Service, *reports.Service, *customers.Service) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -42,11 +43,11 @@ func openReportsTestEnv(t *testing.T) (*auth.Service, *catalog.Service, *orders.
 	if err != nil {
 		t.Fatalf("NewLocalStore: %v", err)
 	}
-	return auth.NewService(pool, 14), catalog.NewService(pool, store), orders.NewService(pool), shifts.NewService(pool), reports.NewService(pool)
+	return auth.NewService(pool, 14), catalog.NewService(pool, store), orders.NewService(pool), shifts.NewService(pool), reports.NewService(pool), customers.NewService(pool)
 }
 
 func TestReportSummaryCSVAndSettings(t *testing.T) {
-	authSvc, catSvc, ordSvc, shiftSvc, repSvc := openReportsTestEnv(t)
+	authSvc, catSvc, ordSvc, shiftSvc, repSvc, custSvc := openReportsTestEnv(t)
 	ctx := context.Background()
 	suffix := time.Now().UnixNano()
 
@@ -145,11 +146,19 @@ func TestReportSummaryCSVAndSettings(t *testing.T) {
 	}
 
 	// Order 2: UNPAID 1 kg Gula = 15.000, DP 5.000 QRIS -> receivable 10.000
+	debtCust, err := custSvc.CreateCustomer(ctx, owner.Principal.TenantID, customers.CreateCustomerInput{
+		Name:    "Ibu Laporan",
+		PhoneWA: "081234567890",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer UNPAID: %v", err)
+	}
 	if _, err := ordSvc.CreateOrder(ctx, owner.Principal, "rep-ord-2", orders.CreateOrderInput{
-		PayMethod: "UNPAID",
-		DPAmount:  5000,
-		DPMethod:  "QRIS",
-		Items:     []orders.CreateOrderItemInput{{ProductID: prodB.ID, Unit: "kg", Qty: 1}},
+		PayMethod:  "UNPAID",
+		CustomerID: debtCust.ID,
+		DPAmount:   5000,
+		DPMethod:   "QRIS",
+		Items:      []orders.CreateOrderItemInput{{ProductID: prodB.ID, Unit: "kg", Qty: 1}},
 	}); err != nil {
 		t.Fatalf("CreateOrder 2: %v", err)
 	}
