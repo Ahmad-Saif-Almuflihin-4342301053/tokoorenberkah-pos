@@ -358,7 +358,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
         mode: 'info',
         selector: '[data-tour="catalog-filter-toggle"]',
         title: 'Filter Prioritas & Lokasi Rak',
-        body: 'Ketuk Filter untuk membuka Status Stok (Hampir Expired / Stok Menipis), Status Opname, dan Lokasi Rak.',
+        body: 'Ketuk Filter untuk membuka Status Stok (Hampir Expired / Stok Menipis), Status Cek, dan Lokasi Rak.',
       },
       {
         mode: 'click',
@@ -2619,6 +2619,9 @@ export function createPosApp() {
       base_unit: '',
       unit_name: '',
       unit_label: '',
+      units: [],
+      rack: '',
+      is_active: true,
       cost_price: '',
       retail_price: '',
       stock: '',
@@ -4634,6 +4637,18 @@ export function createPosApp() {
       this.cart = [...this.cart];
     },
 
+    // Koreksi cepat item keranjang Kasir tanpa meninggalkan layar transaksi:
+    // buka modal Cek Cepat Barang yang sama (HPP, harga jual, stok, rak, arsip).
+    openCartItemQuickEdit(item) {
+      if (!item) return;
+      const prod = this.products.find((p) => String(p.id) === String(item.product_id));
+      if (!prod) {
+        this.pushToast('Barang tidak ditemukan di katalog.');
+        return;
+      }
+      this.openQuickCheckDialog(prod, 'pos_cart_quick_edit');
+    },
+
     sellableBatchesFor(productId) {
       const prod = this.products.find((p) => p.id === productId);
       if (!prod || !Array.isArray(prod.batches) || prod.batches.length === 0) return [];
@@ -6382,6 +6397,26 @@ export function createPosApp() {
       return { amount: retail - cost, ready: true, warning: retail <= cost };
     },
 
+    // Saran rak untuk datalist Cek Cepat (rak yang sudah dipakai barang aktif).
+    get quickCheckRackOptions() {
+      return (this.rackList || []).filter((rk) => rk && rk !== 'ALL');
+    },
+
+    // Ganti satuan Cek Cepat: hanya satuan terdaftar yang menimpa harga jual,
+    // agar harga jual tidak pindah ke satuan lain saat user masih mengetik.
+    pickQuickCheckUnit(name) {
+      const key = String(name ?? '').trim().toUpperCase();
+      if (!key) return;
+      const unit = (this.quickCheck.units || []).find(
+        (u) => String(u.unit ?? '').trim().toUpperCase() === key
+      );
+      if (!unit) return;
+      const conv = Number(unit.conversion) || 1;
+      this.quickCheck.unit_name = unit.unit;
+      this.quickCheck.unit_label = conv > 1 ? `${unit.unit} (${conv})` : unit.unit;
+      this.quickCheck.retail_price = formatRupiahValue(unit.retail_price ?? 0);
+    },
+
     // Tahan alur bila barang belum dicek; setelah Cek Cepat tersimpan, lanjutkan
     // alur yang tertahan lewat continueFn. Mengembalikan true jika alur tertahan.
     holdForQuickCheck(product, source, continueFn) {
@@ -6406,6 +6441,9 @@ export function createPosApp() {
         base_unit: product.base_unit || 'PCS',
         unit_name: unit.unit,
         unit_label: Number(unit.conversion) > 1 ? `${unit.unit} (${unit.conversion})` : unit.unit,
+        units: Array.isArray(product.units) ? product.units : [],
+        rack: product.rack || '',
+        is_active: product.is_active !== false,
         cost_price: formatRupiahValue(product.cost_price ?? 0),
         retail_price: formatRupiahValue(unit.retail_price ?? 0),
         stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
@@ -6448,12 +6486,22 @@ export function createPosApp() {
       try {
         const updated = await apiClient.quickEditProduct(
           prod.id,
-          { unit_name: f.unit_name, cost_price: cost, retail_price: retail, stock },
+          {
+            unit_name: f.unit_name,
+            cost_price: cost,
+            retail_price: retail,
+            stock,
+            rack: String(f.rack ?? '').trim(),
+            is_active: f.is_active !== false,
+          },
           f.source
         );
         this.products = this.products.map((x) => (String(x.id) === String(updated.id) ? updated : x));
         if (this.activeProductDetail && String(this.activeProductDetail.id) === String(updated.id)) {
           this.activeProductDetail = updated;
+        }
+        if (updated.is_active === false) {
+          this.cart = this.cart.filter((item) => String(item.product_id) !== String(updated.id));
         }
         this.repriceCart();
         const next = this._quickCheckContinue;

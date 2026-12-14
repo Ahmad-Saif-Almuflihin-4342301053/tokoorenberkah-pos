@@ -65,6 +65,18 @@ SET current_stock = $3,
 WHERE id = $1 AND tenant_id = $2
 RETURNING *;
 
+-- name: UpdateProductRack :exec
+UPDATE products
+SET rack_location = $3,
+    updated_at = NOW()
+WHERE id = $1 AND tenant_id = $2;
+
+-- name: SetProductActive :exec
+UPDATE products
+SET is_active = $3,
+    updated_at = NOW()
+WHERE id = $1 AND tenant_id = $2;
+
 -- name: ListProductUnitsByTenant :many
 SELECT * FROM product_units
 WHERE tenant_id = $1

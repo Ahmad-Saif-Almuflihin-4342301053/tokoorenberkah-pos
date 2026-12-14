@@ -121,6 +121,8 @@ type QuickEditInput struct {
 	CostPrice   float64 `json:"cost_price"`
 	RetailPrice int64   `json:"retail_price"`
 	Stock       float64 `json:"stock"`
+	Rack        string  `json:"rack"`
+	IsActive    *bool   `json:"is_active"`
 }
 
 // SaveProductInput covers both CreateProduct and UpdateProduct payloads.
@@ -159,12 +161,12 @@ type WriteOffInput struct {
 
 // WriteOffResult summarizes a completed batch write-off.
 type WriteOffResult struct {
-	ProductID   string  `json:"product_id"`
-	BatchCode   string  `json:"batch_code"`
-	Type        string  `json:"type"`
-	Qty         float64 `json:"qty"`
-	LossAmount  int64   `json:"loss_amount"`
-	NewStock    float64 `json:"new_stock"`
+	ProductID  string  `json:"product_id"`
+	BatchCode  string  `json:"batch_code"`
+	Type       string  `json:"type"`
+	Qty        float64 `json:"qty"`
+	LossAmount int64   `json:"loss_amount"`
+	NewStock   float64 `json:"new_stock"`
 }
 
 // Service manages tenant-scoped products, units, FEFO batches, stock-in, and write-offs.
@@ -612,6 +614,7 @@ var quickEditSources = map[string]bool{
 	"gacha_quick_edit":        true,
 	"stock_in_quick_edit":     true,
 	"product_edit_quick_edit": true,
+	"pos_cart_quick_edit":     true,
 }
 
 // QuickEditProduct runs the "Cek Cepat Barang" flow in one atomic transaction:
@@ -661,20 +664,9 @@ func (s *Service) QuickEditProduct(
 	}
 
 	// Harga jual diterapkan pada satuan yang diminta (default: satuan dasar).
-	unitIdx := -1
-	requested := normalizeUnitName(in.UnitName)
-	for i := range units {
-		if requested == "" || normalizeUnitName(units[i].UnitName) == requested {
-			unitIdx = i
-			break
-		}
-	}
-	if unitIdx == -1 && len(units) > 0 {
-		unitIdx = 0
-	}
-	unitName := ""
-	if unitIdx >= 0 {
-		unitName = normalizeUnitName(units[unitIdx].UnitName)
+	unitIdx, err := resolveQuickEditUnit(units, in.UnitName)
+	if err != nil {
+		return ProductOwnerView{}, err
 	}
 
 	newCost := roundCost4(in.CostPrice)
@@ -692,17 +684,8 @@ func (s *Service) QuickEditProduct(
 	logProductFieldChange(ctx, q, tenantID, productID, actorID, "current_stock",
 		formatNum(existing.CurrentStock, 3), formatNum(db.NumericFromFloat(stock, 3), 3), source)
 
-	if unitIdx >= 0 && in.RetailPrice > 0 && in.RetailPrice != units[unitIdx].RetailPrice {
-		if err := q.UpdateProductUnitRetailPrice(ctx, sqlc.UpdateProductUnitRetailPriceParams{
-			ID:          units[unitIdx].ID,
-			TenantID:     tenantID,
-			ProductID:    productID,
-			RetailPrice: in.RetailPrice,
-		}); err != nil {
-			return ProductOwnerView{}, fmt.Errorf("update unit retail price: %w", err)
-		}
-		logProductFieldChange(ctx, q, tenantID, productID, actorID, "retail_price:"+unitName,
-			strconv.FormatInt(units[unitIdx].RetailPrice, 10), strconv.FormatInt(in.RetailPrice, 10), source)
+	if err := applyQuickEditRetailPrice(ctx, q, tenantID, actorID, productID, units, unitIdx, in.RetailPrice, source); err != nil {
+		return ProductOwnerView{}, err
 	}
 
 	if oldStock := db.FloatFromNumeric(existing.CurrentStock); math.Abs(stock-oldStock) > 0.0001 {
@@ -719,6 +702,10 @@ func (s *Service) QuickEditProduct(
 		}
 	}
 
+	if err := applyQuickEditMeta(ctx, q, tenantID, actorID, productID, existing, in, source); err != nil {
+		return ProductOwnerView{}, err
+	}
+
 	if _, err := q.MarkProductAudited(ctx, sqlc.MarkProductAuditedParams{
 		ID:        productID,
 		TenantID:  tenantID,
@@ -732,6 +719,93 @@ func (s *Service) QuickEditProduct(
 		return ProductOwnerView{}, fmt.Errorf("commit quick edit: %w", err)
 	}
 	return s.findOwnerProduct(ctx, tenantID, productID)
+}
+
+// resolveQuickEditUnit returns the index of the selling unit targeted by Cek
+// Cepat Barang; -1 means the product has no unit rows. A requested unit that is
+// not registered is rejected so the retail price never lands on another unit.
+func resolveQuickEditUnit(units []sqlc.ProductUnit, requestedRaw string) (int, error) {
+	requested := normalizeUnitName(requestedRaw)
+	if requested == "" {
+		if len(units) > 0 {
+			return 0, nil
+		}
+		return -1, nil
+	}
+	// Produk lama tanpa baris satuan: cek HPP/stok tetap jalan, harga jual dilewati.
+	if len(units) == 0 {
+		return -1, nil
+	}
+	for i := range units {
+		if normalizeUnitName(units[i].UnitName) == requested {
+			return i, nil
+		}
+	}
+	return -1, fmt.Errorf("satuan %q belum terdaftar untuk barang ini", requestedRaw)
+}
+
+// applyQuickEditRetailPrice updates the retail price of the targeted unit and
+// logs the change to product_field_changes.
+func applyQuickEditRetailPrice(
+	ctx context.Context,
+	q *sqlc.Queries,
+	tenantID, actorID, productID pgtype.UUID,
+	units []sqlc.ProductUnit,
+	unitIdx int,
+	retailPrice int64,
+	source string,
+) error {
+	if unitIdx < 0 || retailPrice <= 0 || retailPrice == units[unitIdx].RetailPrice {
+		return nil
+	}
+	if err := q.UpdateProductUnitRetailPrice(ctx, sqlc.UpdateProductUnitRetailPriceParams{
+		ID:          units[unitIdx].ID,
+		TenantID:    tenantID,
+		ProductID:   productID,
+		RetailPrice: retailPrice,
+	}); err != nil {
+		return fmt.Errorf("update unit retail price: %w", err)
+	}
+	logProductFieldChange(ctx, q, tenantID, productID, actorID,
+		"retail_price:"+normalizeUnitName(units[unitIdx].UnitName),
+		strconv.FormatInt(units[unitIdx].RetailPrice, 10), strconv.FormatInt(retailPrice, 10), source)
+	return nil
+}
+
+// applyQuickEditMeta persists the optional rak & status arsip from Cek Cepat
+// Barang and logs each changed field to product_field_changes.
+func applyQuickEditMeta(
+	ctx context.Context,
+	q *sqlc.Queries,
+	tenantID, actorID, productID pgtype.UUID,
+	existing sqlc.Product,
+	in QuickEditInput,
+	source string,
+) error {
+	if rack := strings.TrimSpace(in.Rack); rack != "" && rack != existing.RackLocation {
+		if err := q.UpdateProductRack(ctx, sqlc.UpdateProductRackParams{
+			ID:           productID,
+			TenantID:     tenantID,
+			RackLocation: rack,
+		}); err != nil {
+			return fmt.Errorf("update rack: %w", err)
+		}
+		logProductFieldChange(ctx, q, tenantID, productID, actorID,
+			"rack_location", existing.RackLocation, rack, source)
+	}
+
+	if in.IsActive != nil && *in.IsActive != existing.IsActive {
+		if err := q.SetProductActive(ctx, sqlc.SetProductActiveParams{
+			ID:       productID,
+			TenantID: tenantID,
+			IsActive: *in.IsActive,
+		}); err != nil {
+			return fmt.Errorf("set product active: %w", err)
+		}
+		logProductFieldChange(ctx, q, tenantID, productID, actorID,
+			"is_active", strconv.FormatBool(existing.IsActive), strconv.FormatBool(*in.IsActive), source)
+	}
+	return nil
 }
 
 // ListProductFieldChanges returns the field-change history of one product
