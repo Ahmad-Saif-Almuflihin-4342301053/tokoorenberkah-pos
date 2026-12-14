@@ -1377,6 +1377,64 @@
                     <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3M8 22h8"/></svg>
                   </button>
                 </div>
+                <div class="relative shrink-0" @click.outside="catalogFilterOpen = false" @keydown.escape.window="catalogFilterOpen = false">
+                  <button
+                    type="button"
+                    data-tour="catalog-filter-toggle"
+                    @click="catalogFilterOpen = !catalogFilterOpen"
+                    :aria-expanded="catalogFilterOpen"
+                    aria-haspopup="true"
+                    aria-controls="catalog-filter-panel"
+                    :class="activeCatalogFilterCount > 0 ? 'border-[#163300] bg-[#163300] text-white' : 'border-[var(--border-subtle)] bg-[var(--canvas-surface)] text-[var(--text-primary)]'"
+                    class="flex min-h-[46px] items-center gap-1.5 rounded-2xl border px-3 text-xs font-bold active:scale-[0.98]">
+                    <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>
+                    <span>Filter<span x-show="activeCatalogFilterCount > 0" x-text="' (' + activeCatalogFilterCount + ')'"></span></span>
+                  </button>
+
+                  <div
+                    id="catalog-filter-panel"
+                    x-show="catalogFilterOpen"
+                    x-cloak
+                    class="absolute right-0 z-30 mt-2 w-64 space-y-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] p-3 shadow-lg">
+                    <div class="space-y-1.5">
+                      <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Status Stok</div>
+                      <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+                        <button type="button" @click="stockStatusFilter = 'ALL'" :class="stockStatusFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Semua</button>
+                        <button type="button" data-tour="filter-expiring" @click="stockStatusFilter = 'EXPIRING'" :class="stockStatusFilter === 'EXPIRING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Hampir Expired (<span x-text="stockStatusCounts.expiring"></span>)</button>
+                        <button type="button" @click="stockStatusFilter = 'LOW_STOCK'" :class="stockStatusFilter === 'LOW_STOCK' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Stok Menipis (<span x-text="stockStatusCounts.lowStock"></span>)</button>
+                      </div>
+                    </div>
+
+                    <div data-tour="audit-filters" class="space-y-1.5">
+                      <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Status Opname</div>
+                      <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+                        <button type="button" @click="auditFilter = 'ALL'" :class="auditFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Semua</button>
+                        <button type="button" @click="auditFilter = 'PENDING'" :class="auditFilter === 'PENDING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Belum Dicek</button>
+                        <button type="button" @click="auditFilter = 'DONE'" :class="auditFilter === 'DONE' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-2.5">Sudah Dicek</button>
+                      </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <label for="catalog-rack-filter" class="block text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Lokasi Rak</label>
+                      <select id="catalog-rack-filter" x-model="rackFilter" class="min-h-[36px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 text-xs font-semibold text-[var(--text-body)]">
+                        <template x-for="rk in rackList" :key="'catalog-rack-' + rk">
+                          <option :value="rk" x-text="rk === 'ALL' ? 'Semua Rak' : rk"></option>
+                        </template>
+                      </select>
+                    </div>
+
+                    <template x-if="role === 'OWNER' && archivedCount > 0">
+                      <button
+                        type="button"
+                        @click="showArchivedProducts = !showArchivedProducts"
+                        :class="showArchivedProducts ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
+                        class="min-h-[32px] w-full rounded-full px-2.5 text-xs font-semibold"
+                        x-text="'Diarsipkan (' + archivedCount + ')'">
+                      </button>
+                    </template>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   data-tour="toggle-grid"
@@ -1393,46 +1451,36 @@
                 </button>
               </div>
 
-              <!-- Priority Status Filters & Rack Filters (Wrap cleanly on desktop + counter) -->
-              <div class="space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div data-tour="stock-filters" class="no-scrollbar flex gap-2 overflow-x-auto pb-0.5 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
-                    <button type="button" @click="stockStatusFilter = 'ALL'" :class="stockStatusFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Semua (<span x-text="stockStatusCounts.all"></span>)</button>
-                    <button type="button" data-tour="filter-expiring" @click="stockStatusFilter = 'EXPIRING'" :class="stockStatusFilter === 'EXPIRING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Hampir Expired (<span x-text="stockStatusCounts.expiring"></span>)</button>
-                    <button type="button" @click="stockStatusFilter = 'LOW_STOCK'" :class="stockStatusFilter === 'LOW_STOCK' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Stok Menipis (<span x-text="stockStatusCounts.lowStock"></span>)</button>
-                  </div>
-                  <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] lg:inline" x-text="filteredProducts.length + ' barang'"></span>
-                </div>
-
-                <!-- Filter Opname: Semua | Belum Dicek | Sudah Dicek -->
-                <div data-tour="audit-filters" class="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
-                  <span class="shrink-0 self-center pr-1 text-[11px] font-medium text-[var(--text-muted)]">Opname:</span>
-                  <button type="button" @click="auditFilter = 'ALL'" :class="auditFilter === 'ALL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Semua</button>
-                  <button type="button" @click="auditFilter = 'PENDING'" :class="auditFilter === 'PENDING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Belum Dicek</button>
-                  <button type="button" @click="auditFilter = 'DONE'" :class="auditFilter === 'DONE' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[36px] shrink-0 rounded-full px-3.5">Sudah Dicek</button>
-                </div>
-
-                <!-- Rack Filters -->
-                <div class="no-scrollbar flex gap-2 overflow-x-auto pb-1 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
-                  <template x-for="rk in rackList" :key="rk">
-                    <button
-                      type="button"
-                      @click="rackFilter = rk"
-                      :class="rackFilter === rk ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'"
-                      class="min-h-[36px] shrink-0 rounded-full px-3.5"
-                      x-text="rk === 'ALL' ? 'Semua Rak' : rk">
+              <!-- Chip filter aktif (hanya tampil bila ada filter non-default) -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" x-show="activeCatalogFilterCount > 0">
+                  <template x-if="stockStatusFilter !== 'ALL'">
+                    <button type="button" @click="stockStatusFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="stockStatusFilter === 'EXPIRING' ? 'Hampir Expired' : 'Stok Menipis'"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
                     </button>
                   </template>
-                  <template x-if="role === 'OWNER' && archivedCount > 0">
-                    <button
-                      type="button"
-                      @click="showArchivedProducts = !showArchivedProducts"
-                      :class="showArchivedProducts ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
-                      class="min-h-[36px] shrink-0 rounded-full px-3.5"
-                      x-text="'Diarsipkan (' + archivedCount + ')'">
+                  <template x-if="auditFilter !== 'ALL'">
+                    <button type="button" @click="auditFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="auditFilter === 'PENDING' ? 'Opname: Belum Dicek' : 'Opname: Sudah Dicek'"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
                     </button>
                   </template>
+                  <template x-if="rackFilter !== 'ALL'">
+                    <button type="button" @click="rackFilter = 'ALL'" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span x-text="'Rak: ' + rackFilter"></span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
+                    </button>
+                  </template>
+                  <template x-if="showArchivedProducts">
+                    <button type="button" @click="showArchivedProducts = false" class="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-body)] active:scale-[0.98]">
+                      <span>Diarsipkan</span>
+                      <span class="text-[var(--text-muted)]" aria-hidden="true">×</span>
+                    </button>
+                  </template>
+                  <button type="button" @click="stockStatusFilter = 'ALL'; auditFilter = 'ALL'; rackFilter = 'ALL'; showArchivedProducts = false" class="min-h-[30px] px-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">Reset semua</button>
                 </div>
+                <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] lg:inline" x-text="filteredProducts.length + ' barang'"></span>
               </div>
 
               <template x-if="filteredProducts.length === 0">
@@ -1577,6 +1625,9 @@
                         </button>
                         <button type="button" @click="selectProduct(p)" :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="hidden cursor-pointer text-right text-xs font-extrabold tabular-nums lg:col-span-2 lg:block" x-text="formatStockBreakdown(p)"></button>
                         <div class="hidden items-center justify-end gap-1 lg:col-span-1 lg:flex">
+                          <template x-if="canQuickCheck()">
+                            <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" class="mr-1 min-h-[28px] shrink-0 whitespace-nowrap rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[10px] font-bold text-[var(--status-pending)] active:scale-[0.97]" x-text="isUnaudited(p) ? 'Cek Cepat' : 'Opname'"></button>
+                          </template>
                           <template x-if="p.is_active === false">
                             <span class="text-[11px] font-semibold text-[var(--text-muted)]">Arsip</span>
                           </template>
