@@ -790,25 +790,29 @@ function parseRupiahInput(val) {
   return digits ? Math.max(0, parseInt(digits, 10)) : 0;
 }
 
-/**
- * Tampilan nominal rupiah dengan pemisah ribuan titik (".").
- * Ekstraksi digitnya sama dengan parseRupiahInput, sehingga nilai terformat
- * ("12.500") selalu bisa diparse balik menjadi angka bersih (12500).
- */
-function formatRupiahInput(val) {
-  let raw;
-  if (typeof val === 'number') {
-    raw = Math.round(val);
-  } else if (typeof val === 'string' && /^\d+\.\d+$/.test(val.trim())) {
-    const frac = val.trim().split('.')[1];
-    // Frac length not multiple of 3 → decimal from DB (e.g. "10.0000000"), not thousand separator
-    raw = frac.length % 3 !== 0 ? Math.round(parseFloat(val)) : val;
-  } else {
-    raw = val;
-  }
-  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+function groupRupiahDigits(digits) {
   if (!digits) return '';
   return digits.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/**
+ * Tampilan nominal untuk KETIKAN USER (x-model input text).
+ * Titik dianggap pemisah ribuan: "12.500" → "12.500" → parse = 12500.
+ * Jangan pakai untuk nilai dari API (NUMERIC), gunakan formatRupiahValue.
+ */
+function formatRupiahInput(val) {
+  return groupRupiahDigits(String(val ?? '').replace(/[^0-9]/g, ''));
+}
+
+/**
+ * Tampilan nominal untuk NILAI NUMERIK API/DB (NUMERIC(12,3)).
+ * Nilai dibulatkan dulu ke integer, sehingga "15.500" (desimal 15,5 dari DB)
+ * tidak terbaca sebagai lima belas ribu lima ratus (bug 1.000x).
+ */
+function formatRupiahValue(val) {
+  const n = Number(val ?? '');
+  if (!Number.isFinite(n)) return '';
+  return groupRupiahDigits(String(Math.round(n)));
 }
 
 export function isSameLocalDay(dateA, dateB = new Date()) {
@@ -2378,11 +2382,14 @@ export function createPosApp() {
       const issues = [];
       if (!String(p.name || '').trim()) issues.push('nama kosong');
       if (!String(p.sku || p.barcode || p.code || '').trim()) issues.push('SKU/barcode belum ada');
-      if (!(Number(p.price ?? p.sell_price ?? 0) > 0)) issues.push('harga jual belum diisi');
+      const sellPrice = Number(p.units?.[0]?.retail_price ?? p.price ?? p.sell_price ?? 0);
+      if (!(sellPrice > 0)) issues.push('harga jual belum diisi');
       if (!(Number(p.cost_price ?? p.hpp ?? 0) > 0)) issues.push('HPP belum diisi');
       const batches = Array.isArray(p.batches) ? p.batches : [];
       if (batches.length === 0) issues.push('belum ada batch');
-      else if (batches.some((b) => !b.expired_at && !b.expiry && !b.expiredAt)) issues.push('ada batch tanpa tanggal expired');
+      else if (batches.some((b) => !(b.expiry_date || b.expired_at || b.expiry || b.expiredAt))) {
+        issues.push('ada batch tanpa tanggal expired');
+      }
       return issues;
     },
 
@@ -2391,6 +2398,7 @@ export function createPosApp() {
       // ditandai selesai TIDAK ikut pool lagi sampai antrean di-reset.
       return (this.products || []).filter((p) => {
         if (!p || p.archived || p.is_archived) return false;
+        if (p.is_active === false) return false;
         const id = String(p.id);
         if (this.tidyGacha.doneIds.includes(id) || this.tidyGacha.drawnIds.includes(id)) return false;
         return this.tidyGachaIssues(p).length > 0;
@@ -3729,6 +3737,11 @@ export function createPosApp() {
       return out;
     },
 
+    // Barang aktif saja — untuk picker/combobox yang tidak boleh menampilkan arsip.
+    get activeProducts() {
+      return (this.products || []).filter((p) => p && p.is_active !== false);
+    },
+
     get visibleProducts() {
       return this.filteredProducts.slice(0, this.catalogPageSize);
     },
@@ -4616,9 +4629,10 @@ export function createPosApp() {
 
     get filteredCustomerPriceProducts() {
       const q = String(this.customerProductSearchQuery || '').trim().toLowerCase();
+      const base = this.activeProducts;
       const list = !q
-        ? this.products
-        : this.products.filter((p) => {
+        ? base
+        : base.filter((p) => {
             const hay = `${p.name || ''} ${p.sku || ''} ${p.alias || ''} ${p.rack || ''}`.toLowerCase();
             return hay.includes(q);
           });
@@ -4954,7 +4968,7 @@ export function createPosApp() {
       const paidNow = this.cashReceivedNum;
       this.payMethod = 'UNPAID';
       this.dpMethod = 'CASH';
-      this.dpAmountInput = paidNow > 0 && paidNow < this.cartTotal ? String(paidNow) : '';
+      this.dpAmountInput = paidNow > 0 && paidNow < this.cartTotal ? formatRupiahValue(paidNow) : '';
       this.checkoutError = '';
     },
 
@@ -5022,6 +5036,18 @@ export function createPosApp() {
 
       const dpNow = this.payMethod === 'UNPAID' ? this.dpAmountNum : 0;
       if (this.payMethod === 'UNPAID') {
+        // AUD-15: bon/DP tanpa identitas pelanggan = piutang tak tertagih.
+        const cust = this.activeCustomer || {};
+        const custName = String(cust.name || '').trim();
+        const custPhone = String(cust.phone_wa || '').replace(/[^0-9]/g, '');
+        const isDefaultCustomer = !custName || custName === 'Pembeli Umum' || String(cust.id) === '1';
+        if (isDefaultCustomer || custPhone.length < 10) {
+          this.checkoutError = isDefaultCustomer
+            ? 'Bon/DP wajib atas nama pelanggan terdaftar. Pilih pelanggan lain (bukan Pembeli Umum) atau daftarkan pelanggan baru dulu.'
+            : `Nomor WhatsApp ${custName} belum lengkap (min. 10 digit). Lengkapi dulu sebelum mencatat bon/DP.`;
+          this.pushToast(this.checkoutError);
+          return;
+        }
         if (dpNow >= this.cartTotal) {
           this.checkoutError = 'Nominal DP sudah penuh/melebihi total. Pilih metode Tunai atau QRIS untuk Lunas.';
           return;
@@ -5913,7 +5939,7 @@ export function createPosApp() {
         rack: product.rack || 'RAK A1',
         stock: product.stock,
         base_unit: product.base_unit,
-        cost_price: formatRupiahInput(product.cost_price ?? 0),
+        cost_price: formatRupiahValue(product.cost_price ?? 0),
         min_stock: String(product.min_stock ?? 0),
         is_active: product.is_active !== false,
         track_expiry: Boolean(product.track_expiry),
@@ -5923,8 +5949,8 @@ export function createPosApp() {
           code: b.code || '',
           expiry_date: b.expiry_date || '',
           remaining_qty: String(b.remaining_qty ?? 0),
-          unit_cost: formatRupiahInput(b.unit_cost ?? product.cost_price ?? 0),
-          sell_price: b.sell_price ? formatRupiahInput(b.sell_price) : '',
+          unit_cost: formatRupiahValue(b.unit_cost ?? product.cost_price ?? 0),
+          sell_price: b.sell_price ? formatRupiahValue(b.sell_price) : '',
           notes: b.notes || '',
           received_at: b.received_at || new Date().toISOString(),
         })),
@@ -5932,9 +5958,9 @@ export function createPosApp() {
           unit: u.unit,
           conversion: String(u.conversion ?? 1),
           barcode: u.barcode || null,
-          retail_price: formatRupiahInput(u.retail_price ?? ''),
+          retail_price: formatRupiahValue(u.retail_price ?? ''),
           wholesale_min_qty: u.wholesale_min_qty ? String(u.wholesale_min_qty) : '',
-          wholesale_price: u.wholesale_price ? formatRupiahInput(u.wholesale_price) : '',
+          wholesale_price: u.wholesale_price ? formatRupiahValue(u.wholesale_price) : '',
         })),
         error: '',
       };
@@ -6044,7 +6070,7 @@ export function createPosApp() {
         product_id: target.id,
         unit_name: defaultUnit,
         qty: '',
-        unit_buy_price: formatRupiahInput(Math.round((target.cost_price || 0) * defaultConv)),
+        unit_buy_price: formatRupiahValue(Math.round((target.cost_price || 0) * defaultConv)),
         sell_price: '',
         expiry_date: '',
         notes: '',
@@ -6084,7 +6110,7 @@ export function createPosApp() {
       const firstUnit = prod.units?.[0];
       this.stockInForm.unit_name = firstUnit ? firstUnit.unit : prod.base_unit;
       const conv = firstUnit ? Number(firstUnit.conversion || 1) : 1;
-      this.stockInForm.unit_buy_price = formatRupiahInput(Math.round((prod.cost_price || 0) * conv));
+      this.stockInForm.unit_buy_price = formatRupiahValue((prod.cost_price || 0) * conv);
       this.stockInForm.sell_price = '';
       this.stockInForm.expiry_date = '';
       this.stockInForm.notes = '';
@@ -6095,8 +6121,8 @@ export function createPosApp() {
       const prod = this.stockInSelectedProduct;
       const unitObj = this.stockInSelectedUnit;
       if (!prod || !unitObj) return;
-      this.stockInForm.unit_buy_price = formatRupiahInput(
-        Math.round((prod.cost_price || 0) * Number(unitObj.conversion || 1))
+      this.stockInForm.unit_buy_price = formatRupiahValue(
+        (prod.cost_price || 0) * Number(unitObj.conversion || 1)
       );
     },
 
@@ -6226,8 +6252,8 @@ export function createPosApp() {
         base_unit: product.base_unit || 'PCS',
         unit_name: unit.unit,
         unit_label: Number(unit.conversion) > 1 ? `${unit.unit} (${unit.conversion})` : unit.unit,
-        cost_price: formatRupiahInput(Math.round(Number(product.cost_price ?? 0))),
-        retail_price: formatRupiahInput(Math.round(Number(unit.retail_price ?? 0))),
+        cost_price: formatRupiahValue(product.cost_price ?? 0),
+        retail_price: formatRupiahValue(unit.retail_price ?? 0),
         stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
         source,
         saving: false,
