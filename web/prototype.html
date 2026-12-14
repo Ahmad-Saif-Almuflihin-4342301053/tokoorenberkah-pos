@@ -2597,6 +2597,7 @@
                               <input
                                 id="cm-custom-price"
                                 x-model="customerPriceForm.add_price"
+                                @input="formatMoneyInput(customerPriceForm, 'add_price', $event)"
                                 type="text"
                                 inputmode="numeric"
                                 :placeholder="'Misal ' + Math.round(customerPriceReference.normalPrice * 1.1 / 100) * 100"
@@ -3004,13 +3005,13 @@
                         <div class="space-y-4">
                           <div class="rounded-2xl bg-[var(--canvas-subtle)] p-4">
                             <label for="cash-received-desktop" class="block text-xs font-medium text-[var(--text-muted)]">Uang Diterima (Rp)</label>
-                            <input id="cash-received-desktop" x-model="cashReceivedInput" @input="checkoutError = ''" type="text" inputmode="numeric" placeholder="0" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
+                            <input id="cash-received-desktop" x-model="cashReceivedInput" @input="checkoutError = ''; formatMoneyInput($data, 'cashReceivedInput', $event)" type="text" inputmode="numeric" placeholder="0" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
                           </div>
                           <div class="flex flex-wrap gap-2">
-                            <button type="button" @click="cashReceivedInput = String(cartTotal); checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870]">Uang Pas</button>
-                            <button type="button" @click="cashReceivedInput = '50000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 50rb</button>
-                            <button type="button" @click="cashReceivedInput = '100000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 100rb</button>
-                            <button type="button" @click="cashReceivedInput = '500000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 500rb</button>
+                            <button type="button" @click="cashReceivedInput = formatRupiahValue(cartTotal); checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870]">Uang Pas</button>
+                            <button type="button" @click="cashReceivedInput = '50.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 50rb</button>
+                            <button type="button" @click="cashReceivedInput = '100.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 100rb</button>
+                            <button type="button" @click="cashReceivedInput = '500.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold hover:bg-[var(--border-subtle)]">Rp 500rb</button>
                           </div>
 
                           <template x-if="cashShortfall === 0">
@@ -3083,11 +3084,11 @@
                           </p>
                           <div class="rounded-2xl bg-[var(--canvas-subtle)] p-4">
                             <label for="dp-amount-desktop" class="block text-xs font-medium text-[var(--text-muted)]">Bayar Sebagian / DP Sekarang (opsional, Rp)</label>
-                            <input id="dp-amount-desktop" x-model="dpAmountInput" @input="checkoutError = ''" type="text" inputmode="numeric" placeholder="0 (tanpa DP)" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
+                            <input id="dp-amount-desktop" x-model="dpAmountInput" @input="checkoutError = ''; formatMoneyInput($data, 'dpAmountInput', $event)" type="text" inputmode="numeric" placeholder="0 (tanpa DP)" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
                           </div>
                           <div class="flex flex-wrap gap-2">
                             <button type="button" @click="dpAmountInput = ''; checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 0 (Full Bon)</button>
-                            <button type="button" @click="dpAmountInput = String(Math.round(cartTotal / 2)); checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">DP 50%</button>
+                            <button type="button" @click="dpAmountInput = formatRupiahValue(Math.round(cartTotal / 2)); checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">DP 50%</button>
                           </div>
                           <template x-if="dpAmountNum > 0">
                             <div class="grid grid-cols-2 gap-2">
@@ -3590,7 +3591,7 @@
               <div class="space-y-2">
                 <div class="text-xs font-bold text-[var(--text-muted)] uppercase">Pilih Cepat</div>
                 <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]" x-show="catalogViewMode === 'list'">
-                  <template x-for="(p, qpIdx) in products.slice(0, 6)" :key="p.id">
+                  <template x-for="(p, qpIdx) in quickPickProducts.slice(0, 6)" :key="p.id">
                     <li class="flex items-center gap-2.5 py-2.5">
                       <template x-if="p.photo_url">
                         <button type="button" @click="openPhotoLightbox(p)" :aria-label="'Lihat foto ' + p.name" class="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)]">
@@ -3608,7 +3609,7 @@
                   </template>
                 </ul>
                 <div class="grid grid-cols-2 gap-2.5" x-show="catalogViewMode === 'grid'">
-                  <template x-for="(p, qpIdx) in products.slice(0, 6)" :key="p.id">
+                  <template x-for="(p, qpIdx) in quickPickProducts.slice(0, 6)" :key="p.id">
                     <div class="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
                       <button type="button" @click="p.photo_url ? openPhotoLightbox(p) : addProductDirect(p)" class="aspect-[4/3] w-full overflow-hidden bg-[var(--canvas-subtle)]">
                         <template x-if="p.photo_url">
@@ -3678,13 +3679,13 @@
               <div class="space-y-3.5">
                 <div class="rounded-2xl bg-[var(--canvas-subtle)] p-4">
                   <label for="cash-received" class="block text-xs font-medium text-[var(--text-muted)]">Uang Diterima (Rp)</label>
-                  <input id="cash-received" x-model="cashReceivedInput" @input="checkoutError = ''" type="text" inputmode="numeric" placeholder="0" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
+                  <input id="cash-received" x-model="cashReceivedInput" @input="checkoutError = ''; formatMoneyInput($data, 'cashReceivedInput', $event)" type="text" inputmode="numeric" placeholder="0" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
                 </div>
                 <div class="flex flex-wrap gap-2">
-                  <button type="button" @click="cashReceivedInput = String(cartTotal); checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870]">Uang Pas</button>
-                  <button type="button" @click="cashReceivedInput = '50000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 50rb</button>
-                  <button type="button" @click="cashReceivedInput = '100000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 100rb</button>
-                  <button type="button" @click="cashReceivedInput = '500000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 500rb</button>
+                  <button type="button" @click="cashReceivedInput = formatRupiahValue(cartTotal); checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870]">Uang Pas</button>
+                  <button type="button" @click="cashReceivedInput = '50.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 50rb</button>
+                  <button type="button" @click="cashReceivedInput = '100.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 100rb</button>
+                  <button type="button" @click="cashReceivedInput = '500.000'; checkoutError = ''" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 500rb</button>
                 </div>
 
                 <template x-if="cashShortfall === 0">
@@ -3757,11 +3758,11 @@
                 </p>
                 <div class="rounded-2xl bg-[var(--canvas-subtle)] p-4">
                   <label for="dp-amount" class="block text-xs font-medium text-[var(--text-muted)]">Bayar Sebagian / DP Sekarang (opsional, Rp)</label>
-                  <input id="dp-amount" x-model="dpAmountInput" @input="checkoutError = ''" type="text" inputmode="numeric" placeholder="0 (tanpa DP)" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
+                  <input id="dp-amount" x-model="dpAmountInput" @input="checkoutError = ''; formatMoneyInput($data, 'dpAmountInput', $event)" type="text" inputmode="numeric" placeholder="0 (tanpa DP)" class="mt-1 w-full bg-transparent text-2xl font-extrabold tabular-nums text-[var(--text-primary)] focus:outline-none">
                 </div>
                 <div class="flex flex-wrap gap-2">
                   <button type="button" @click="dpAmountInput = ''; checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">Rp 0 (Full Bon)</button>
-                  <button type="button" @click="dpAmountInput = String(Math.round(cartTotal / 2)); checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">DP 50%</button>
+                  <button type="button" @click="dpAmountInput = formatRupiahValue(Math.round(cartTotal / 2)); checkoutError = ''" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold">DP 50%</button>
                 </div>
                 <template x-if="dpAmountNum > 0">
                   <div class="grid grid-cols-2 gap-2">
@@ -3977,7 +3978,7 @@
         </div>
         <div>
           <label for="open-cash" class="block text-xs font-medium text-[var(--text-muted)]">Modal Uang Receh Awal (Rp)</label>
-          <input id="open-cash" x-model="openShiftForm.opening_cash" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
+          <input id="open-cash" x-model="openShiftForm.opening_cash" @input="formatMoneyInput(openShiftForm, 'opening_cash', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
         </div>
         <button type="submit" :disabled="isSubmitting" class="min-h-[48px] w-full rounded-full bg-[#9FE870] text-sm font-bold text-[#163300]">Buka Laci Kasir</button>
       </form>
@@ -3991,7 +3992,7 @@
       <form @submit.prevent="submitCashMovement()" class="space-y-3.5 overflow-y-auto p-5">
         <div>
           <label for="mv-amount" class="block text-xs font-medium text-[var(--text-muted)]">Nominal Keluar (Rp)</label>
-          <input id="mv-amount" x-model="movementForm.amount" type="text" inputmode="numeric" placeholder="50000" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
+          <input id="mv-amount" x-model="movementForm.amount" @input="formatMoneyInput(movementForm, 'amount', $event)" type="text" inputmode="numeric" placeholder="50000" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
         </div>
         <div>
           <label for="mv-notes" class="block text-xs font-medium text-[var(--text-muted)]">Keterangan</label>
@@ -4035,7 +4036,7 @@
         </p>
         <div>
           <label for="close-actual" class="block text-xs font-medium text-[var(--text-muted)]">Uang Fisik di Laci (Rp)</label>
-          <input id="close-actual" x-model="closeShiftForm.actual_cash" type="text" inputmode="numeric" placeholder="725000" class="mt-1 min-h-[48px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xl font-extrabold tabular-nums">
+          <input id="close-actual" x-model="closeShiftForm.actual_cash" @input="formatMoneyInput(closeShiftForm, 'actual_cash', $event)" type="text" inputmode="numeric" placeholder="725000" class="mt-1 min-h-[48px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xl font-extrabold tabular-nums">
         </div>
         <template x-if="closeShiftForm.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="closeShiftForm.error"></p>
@@ -4527,7 +4528,7 @@
         <div class="text-sm text-[var(--text-body)]">Sisa <strong x-text="installmentTargetOrder?.customer_name"></strong>: <strong class="tabular-nums text-[var(--status-unpaid)]" x-text="formatRp((installmentTargetOrder?.grand_total || 0) - (installmentTargetOrder?.paid_total || 0))"></strong></div>
         <div>
           <label for="inst-amount" class="block text-xs font-medium text-[var(--text-muted)]">Nominal Bayar (Rp)</label>
-          <input id="inst-amount" x-model="installmentAmount" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 font-bold tabular-nums">
+          <input id="inst-amount" x-model="installmentAmount" @input="formatMoneyInput($data, 'installmentAmount', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 font-bold tabular-nums">
         </div>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" @click="installmentMethod = 'CASH'" :class="installmentMethod === 'CASH' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)]'" class="min-h-[42px] rounded-full text-xs font-bold">Tunai</button>
