@@ -1653,14 +1653,11 @@
                         </button>
                         <button type="button" @click="selectProduct(p)" :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="hidden cursor-pointer text-right text-xs font-extrabold tabular-nums lg:col-span-2 lg:block" x-text="formatStockBreakdown(p)"></button>
                         <div class="hidden flex-wrap items-center justify-end gap-x-2 gap-y-1 pl-3 lg:col-span-1 lg:flex">
-                          <template x-if="canQuickCheck()">
-                            <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" class="min-h-[28px] shrink-0 whitespace-nowrap rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[10px] font-bold text-[var(--status-pending)] active:scale-[0.97]" x-text="isUnaudited(p) ? 'Cek Barang' : 'Cek Ulang'"></button>
-                          </template>
                           <template x-if="p.is_active === false">
                             <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
                           </template>
-                          <template x-if="p.is_active !== false && isUnaudited(p)">
-                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--status-pending)]"><span class="h-1.5 w-1.5 rounded-full bg-[var(--status-pending)]" aria-hidden="true"></span>Belum dicek</span>
+                          <template x-if="p.is_active !== false">
+                            <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" :class="isUnaudited(p) ? 'text-[var(--status-pending)]' : 'text-[var(--text-muted)]'" class="cursor-pointer whitespace-nowrap text-[10px] font-semibold hover:underline" x-text="isUnaudited(p) ? 'Belum Dicek' : 'Sudah Dicek'"></button>
                           </template>
                           <template x-if="p.is_active !== false && !isUnaudited(p) && productNearestExpiryDays(p) !== null && productNearestExpiryDays(p) <= 30">
                             <span class="text-[11px] font-bold tabular-nums" :class="productNearestExpiryDays(p) <= 7 ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-pending)]'" x-text="productNearestExpiryDays(p) < 0 ? 'Expired' : 'H-' + productNearestExpiryDays(p)"></span>
