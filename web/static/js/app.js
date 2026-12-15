@@ -207,7 +207,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
         mode: 'click',
         selector: '[data-tour="go-pay"]',
         title: 'Lanjut ke Pembayaran',
-        body: 'Kalau simpan antrean pakai Simpan Pending; sekarang ketuk Lanjut Bayar untuk masuk Langkah 2.',
+        body: 'Kalau simpan antrean pakai Simpan Antrean; sekarang ketuk Lanjut Bayar untuk masuk Langkah 2.',
       },
     ],
   },
@@ -253,7 +253,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
   {
     id: 'transaksi-kelola',
     group: 'Operasional Kasir & Stok',
-    title: 'Transaksi: Cek Mutasi, Cicilan & Void',
+    title: 'Transaksi: Perlu Dicek Owner, Cicilan & Void',
     subtitle: '5 filter status, detail nota, cicil piutang & batal aman',
     requiresOwner: true,
     steps: [
@@ -267,7 +267,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
         mode: 'info',
         selector: '[data-tour="tx-filters"]',
         title: '5 Status Transaksi Jelas',
-        body: 'Antrean (belum bayar/potong stok), Cek Mutasi (QRIS tunggu konfirmasi Owner), Piutang, Lunas, & Batal.',
+        body: 'Antrean (belum bayar/potong stok), Perlu Dicek Owner (QRIS atau tunai di atas limit, tunggu konfirmasi Owner), Piutang, Lunas, & Batal.',
       },
       {
         mode: 'click',
@@ -285,7 +285,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
         mode: 'info',
         selector: '[data-tour="order-detail-actions"]',
         title: 'Cicilan, Cetak Nota & Void Aman',
-        body: 'Ketuk Catat Cicilan untuk bayar bertahap, Nota WA/Cetak, atau Batalkan (Void) yang otomatis mengembalikan stok ke batch asal.',
+        body: 'Ketuk Catat Cicilan untuk bayar bertahap, Nota WA/Cetak, atau Batalkan Nota yang otomatis mengembalikan stok ke batch asal.',
       },
     ],
   },
@@ -544,7 +544,7 @@ export const TUTORIAL_MISSIONS = Object.freeze([
   {
     id: 'owner-writeoff-arsip',
     group: 'Manajemen Owner',
-    title: 'Tarik Batch Rusak & Arsip Barang',
+    title: 'Barang Rusak / Retur & Arsip Barang',
     subtitle: 'Catat barang expired/retur supplier & arsip SKU',
     requiresOwner: true,
     steps: [
@@ -569,8 +569,8 @@ export const TUTORIAL_MISSIONS = Object.freeze([
       {
         mode: 'click',
         selector: '[data-tour="first-batch-writeoff"]',
-        title: 'Tarik Batch (Rusak / Retur)',
-        body: 'Ketuk Tarik pada batch — pilih Rusak/Expired (memotong Laba Bersih) atau Retur Supplier (Rp 0 rugi), lalu tutup bila sudah paham.',
+        title: 'Barang Rusak / Retur',
+        body: 'Ketuk Barang Rusak / Retur pada batch — pilih Rusak/Expired (memotong Laba Bersih) atau Retur Supplier (Rp 0 rugi), lalu tutup bila sudah paham.',
       },
     ],
   },
@@ -4479,7 +4479,7 @@ export function createPosApp() {
     statusLabel(status) {
       const map = {
         PENDING: 'Antrean',
-        WAITING_APPROVAL: 'Cek Mutasi',
+        WAITING_APPROVAL: 'Perlu Dicek Owner',
         UNPAID: 'Belum Bayar',
         PAID: 'Lunas',
         VOIDED: 'Batal',
@@ -5207,7 +5207,7 @@ export function createPosApp() {
             this.syncApiCatalogAndCustomers();
 
             if (order.status === 'WAITING_APPROVAL') {
-              this.pushToast('Disimpan ke Cek Mutasi · Barang ditahan sampai Owner konfirmasi.');
+              this.pushToast('Disimpan ke Cek Owner · Barang ditahan sampai Owner konfirmasi.');
             } else if (order.status === 'UNPAID') {
               const paidNow = order.paid_total || 0;
               this.pushToast(
@@ -5271,7 +5271,7 @@ export function createPosApp() {
         this.openDialog('receiptDialog');
 
         if (finalStatus === 'WAITING_APPROVAL') {
-          this.pushToast('Disimpan ke Cek Mutasi · Barang ditahan sampai Owner konfirmasi.');
+          this.pushToast('Disimpan ke Cek Owner · Barang ditahan sampai Owner konfirmasi.');
         } else if (finalStatus === 'UNPAID') {
           this.pushToast(
             dpNow > 0
@@ -5605,7 +5605,7 @@ export function createPosApp() {
 
         this.orders = [...this.orders];
         this.closeDialog('voidDialog');
-        this.pushToast('Transaksi dibatalkan · Alert terkirim ke Owner.');
+        this.pushToast('Nota dibatalkan.');
       });
     },
 
@@ -5691,7 +5691,7 @@ export function createPosApp() {
             code: 'NO_BRIDGE',
             device: '/dev/rfcomm0',
             message: 'Server statis biasa (fallback dialog print browser).',
-            hint: 'Jalankan: python3 scripts/serve_pos.py',
+            hint: 'Aplikasi jembatan printer belum aktif di komputer kasir',
           };
           return;
         }
@@ -5713,7 +5713,7 @@ export function createPosApp() {
           code: 'OFFLINE',
           device: '/dev/rfcomm0',
           message: 'Bridge printer lokal tidak aktif (pakai dialog print browser).',
-          hint: 'Jalankan: python3 scripts/serve_pos.py',
+          hint: 'Aplikasi jembatan printer belum aktif di komputer kasir',
         };
       } finally {
         clearTimeout(timer);
@@ -5739,7 +5739,7 @@ export function createPosApp() {
             window.print();
             return true;
           }
-          this.pushToast('Bridge printer belum berjalan. Jalankan: python3 scripts/serve_pos.py');
+          this.pushToast('Aplikasi jembatan printer belum aktif di komputer kasir');
           return false;
         }
 
@@ -5871,7 +5871,7 @@ export function createPosApp() {
       try {
         const res = await compressImageToWebp(file, 320, 0.78);
         form.photo_url = res.dataUrl;
-        this.pushToast(`Foto terkompresi WebP (${res.sizeKb} KB).`);
+        this.pushToast('Foto bukti tersimpan');
       } catch (err) {
         form.error = err?.message || 'Gagal memproses foto produk.';
       } finally {
@@ -6589,7 +6589,7 @@ export function createPosApp() {
       f.error = '';
       const qty = roundQty(String(f.qty || '0').replace(',', '.'));
       if (!Number.isFinite(qty) || qty <= 0 || qty > f.max_qty) {
-        f.error = `Jumlah tarik harus antara 1 sampai ${f.max_qty} ${f.base_unit}.`;
+        f.error = `Jumlah keluar harus antara 1 sampai ${f.max_qty} ${f.base_unit}.`;
         return;
       }
       const prod = this.products.find((p) => String(p.id) === String(f.product_id));
