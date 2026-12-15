@@ -19,65 +19,37 @@ import {
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
 import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js';
+import {
+  PRINTER_PREFS_KEY,
+  detectPrinterCapabilities,
+  defaultPrinterMode,
+  loadPrinterPrefs,
+  savePrinterPrefs,
+  buildEscPosBytes,
+  buildEscPosReceiptBase64,
+  buildRawBtUrl,
+  connectBluetoothBlePrinter,
+  connectSerialPrinter,
+  formatPrinterError,
+} from './thermalPrinter.js?v=20261215b';
+
+export {
+  buildEscPosBytes,
+  buildEscPosReceiptBase64,
+  buildRawBtUrl,
+  loadPrinterPrefs,
+  savePrinterPrefs,
+  detectPrinterCapabilities,
+  defaultPrinterMode,
+  connectBluetoothBlePrinter,
+  connectSerialPrinter,
+  formatPrinterError,
+};
 
 const STORAGE_KEY = 'serambi_proto_state_v6';
 const SCHEME_KEY = 'serambi_color_scheme';
 const TOUR_STORAGE_KEY = 'serambi_tour_done_v1';
 const WELCOME_STORAGE_KEY = 'serambi_welcome_seen_v1';
-
-export function buildEscPosReceiptBase64({ store = {}, order = null, columns = 32, test = false } = {}) {
-  const width = Number(columns) === 48 ? 48 : 32;
-  const clean = (txt) =>
-    String(txt ?? '')
-      .replace(/[·•]/g, '-')
-      .replace(/×/g, 'x')
-      .replace(/[−—–]/g, '-')
-      .replace(/[^\x20-\x7E]/g, ' ');
-  const rp = (n) => `Rp ${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
-  const lr = (left, right) => {
-    const l = clean(left);
-    const r = clean(right);
-    const gap = Math.max(1, width - l.length - r.length);
-    return `${l}${' '.repeat(gap)}${r}\n`;
-  };
-  const sep = `${'-'.repeat(width)}\n`;
-
-  const ESC_INIT = '\x1B@';
-  const ALIGN_CENTER = '\x1Ba\x01';
-  const ALIGN_LEFT = '\x1Ba\x00';
-  const BOLD_ON = '\x1BE\x01';
-  const BOLD_OFF = '\x1BE\x00';
-
-  let out = ESC_INIT + ALIGN_CENTER + BOLD_ON + clean(store.name || 'TOKO OREN BERKAH').toUpperCase() + '\n' + BOLD_OFF;
-  if (store.address) out += clean(store.address) + '\n';
-  if (store.phone) out += clean(store.phone) + '\n';
-  out += sep + ALIGN_LEFT;
-
-  if (test || !order) {
-    out += `TES PRINT THERMAL (${width} KOLOM)\n`;
-    out += 'Printer Bluetooth siap dipakai.\n';
-    out += `Waktu: ${new Date().toLocaleTimeString('id-ID')}\n`;
-  } else {
-    out += `Nota : ${clean(order.order_number || '-')}\n`;
-    if (order.customer_name) out += `Plg  : ${clean(order.customer_name)}\n`;
-    out += sep;
-    for (const it of order.items || []) {
-      out += clean(it.name || '') + '\n';
-      const qtyLine = `${it.qty} ${it.unit || 'PCS'} x ${rp(it.unit_price)}`;
-      out += lr(qtyLine, rp(Math.round((it.qty || 0) * (it.unit_price || 0))));
-    }
-    out += sep;
-    out += BOLD_ON + lr('TOTAL', rp(order.grand_total)) + BOLD_OFF;
-    if (order.paid_total > 0) out += lr('BAYAR', rp(order.paid_total));
-    if (order.change_amount > 0) out += lr('KEMBALI', rp(order.change_amount));
-  }
-
-  out += sep + ALIGN_CENTER + 'Terima kasih!\n\n\n';
-  if (typeof btoa === 'function') {
-    return btoa(out);
-  }
-  return Buffer.from(out, 'ascii').toString('base64');
-}
 
 export function isInteractiveTutorialEnabled(searchStr) {
   const q =
@@ -2453,6 +2425,11 @@ function attachDialogFallbacks() {
 }
 
 export function createPosApp() {
+  const printerCaps = detectPrinterCapabilities();
+  const savedPrinterPrefs = loadPrinterPrefs(
+    typeof localStorage !== 'undefined' ? localStorage : null,
+    printerCaps
+  );
   return {
     store: DUMMY_STORE,
     storeUnits: STORE_UNITS,
@@ -2633,11 +2610,17 @@ export function createPosApp() {
 
     // Transient UI & modal states
     isSubmitting: false,
-    printerMode:
-      typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '') ? 'rawbt' : 'browser',
-    directThermalPrint: true,
-    printerPaperMm: 80, // 80 (48 kolom) | 58 (32 kolom)
+    printerCaps,
+    printerMode: savedPrinterPrefs.mode,
+    directThermalPrint: savedPrinterPrefs.mode !== 'browser',
+    printerPaperMm: savedPrinterPrefs.paperMm, // 58 (32 kolom) | 80 (48 kolom)
+    isConnectingPrinter: false,
     isPrintingThermal: false,
+    connectedPrinterName: '',
+    connectedPrinterType: '',
+    printerNotice: '',
+    browserPrintTestMode: false,
+    _printerHandle: null,
     thermalPrinterStatus: {
       checked: false,
       bridgeOnline: false,
@@ -2974,6 +2957,16 @@ export function createPosApp() {
           this.catalogViewMode = s.catalogViewMode === 'grid' ? 'grid' : 'list';
           this.directThermalPrint = s.directThermalPrint !== false;
           this.printerPaperMm = Number(s.printerPaperMm) === 58 ? 58 : 80;
+          const hasSavedPrinterPrefs = (() => {
+            try {
+              return Boolean(localStorage.getItem(PRINTER_PREFS_KEY));
+            } catch {
+              return false;
+            }
+          })();
+          if (!hasSavedPrinterPrefs && (Number(s.printerPaperMm) === 58 || Number(s.printerPaperMm) === 80)) {
+            this.printerPaperMm = Number(s.printerPaperMm) === 80 ? 80 : 58;
+          }
           this.selectedCustomerId = s.selectedCustomerId || 1;
           this.queueLabel = s.queueLabel || '';
           this.cart = Array.isArray(s.cart) ? s.cart : [];
@@ -3665,9 +3658,6 @@ export function createPosApp() {
           dlg.showModal();
         }
       });
-      if (refName === 'profileDialog' || refName === 'receiptDialog') {
-        this.checkThermalPrinterStatus();
-      }
     },
 
     jumpToLaporanSection(elementId) {
@@ -3702,7 +3692,6 @@ export function createPosApp() {
       this.activeTab = 'pengaturan';
       this.qrisSettingsInput = this.customStaticQris || '';
       this.qrisSettingsError = '';
-      this.checkThermalPrinterStatus();
     },
 
     openTutorialDialog() {
@@ -6067,18 +6056,45 @@ export function createPosApp() {
       return Number(this.printerPaperMm) === 58 ? 32 : 48;
     },
 
+    get printerModeHint() {
+      if (this.printerMode === 'bluetooth') {
+        return this.printerCaps?.hasWebBluetooth
+          ? 'Cetak langsung via Bluetooth BLE (Chrome HP & Laptop, mis. RPP02N) tanpa aplikasi tambahan.'
+          : 'Web Bluetooth tidak tersedia di browser ini. Pindah ke RawBT (Android) atau Browser.';
+      }
+      if (this.printerMode === 'serial') {
+        return 'Laptop Windows/Linux: kirim langsung ke port Bluetooth (SPP/COM) yang sudah di-pair di OS.';
+      }
+      if (this.printerMode === 'rawbt') {
+        return 'HP Android: kirim langsung ke aplikasi RawBT (cocok untuk RPP02 Bluetooth Classic).';
+      }
+      return 'Cetak lewat dialog Print browser / driver printer OS.';
+    },
+
     setPrinterMode(mode) {
-      this.printerMode = mode === 'rawbt' ? 'rawbt' : 'browser';
-      this.directThermalPrint = this.printerMode === 'rawbt';
-      this.pushToast(
-        this.printerMode === 'rawbt'
-          ? 'Mode cetak diatur ke RawBT (HP Android).'
-          : 'Mode cetak diatur ke Dialog Print Browser (Windows/PC).'
-      );
+      const valid = new Set(['bluetooth', 'serial', 'rawbt', 'browser']);
+      this.printerMode = valid.has(mode) ? mode : 'browser';
+      this.directThermalPrint = this.printerMode !== 'browser';
+      this.printerNotice = '';
+      savePrinterPrefs(typeof localStorage !== 'undefined' ? localStorage : null, {
+        mode: this.printerMode,
+        paperMm: this.printerPaperMm,
+      });
+      const labels = {
+        bluetooth: 'Mode cetak diatur ke Bluetooth Langsung (BLE).',
+        serial: 'Mode cetak diatur ke Bluetooth Serial / COM (Laptop).',
+        rawbt: 'Mode cetak diatur ke RawBT (HP Android).',
+        browser: 'Mode cetak diatur ke Dialog Print Browser.',
+      };
+      this.pushToast(labels[this.printerMode]);
     },
 
     setPrinterPaperMm(mm) {
-      this.printerPaperMm = Number(mm) === 58 ? 58 : 80;
+      this.printerPaperMm = Number(mm) === 80 ? 80 : 58;
+      savePrinterPrefs(typeof localStorage !== 'undefined' ? localStorage : null, {
+        mode: this.printerMode,
+        paperMm: this.printerPaperMm,
+      });
       this.pushToast(
         this.printerPaperMm === 80
           ? 'Lebar kertas printer diatur ke 80mm (48 kolom).'
@@ -6086,36 +6102,193 @@ export function createPosApp() {
       );
     },
 
-    async printThermal() {
-      if (this.printerMode === 'rawbt' && this.activeReceiptOrder) {
-        const b64 = buildEscPosReceiptBase64({
-          store: this.store,
-          order: this.activeReceiptOrder,
-          columns: this.printerColumns,
-        });
-        if (typeof window !== 'undefined') {
-          window.location.href = `rawbt:base64,${b64}`;
+    async connectPrinter(preferredMode = this.printerMode) {
+      if (this.isConnectingPrinter) return false;
+      const targetMode = preferredMode === 'serial' ? 'serial' : 'bluetooth';
+      this.isConnectingPrinter = true;
+      this.printerNotice = '';
+      try {
+        if (this._printerHandle) {
+          await this._printerHandle.disconnect?.();
+          this._printerHandle = null;
+          this.connectedPrinterName = '';
+          this.connectedPrinterType = '';
         }
-        this.pushToast('Mengirim struk ke RawBT...');
-        return;
+        const handle =
+          targetMode === 'serial'
+            ? await connectSerialPrinter()
+            : await connectBluetoothBlePrinter();
+
+        if (handle.type === 'ble' && handle.device?.addEventListener) {
+          handle.device.addEventListener(
+            'gattserverdisconnected',
+            () => {
+              if (this._printerHandle?.device === handle.device) {
+                this._printerHandle = null;
+                this.connectedPrinterName = '';
+                this.connectedPrinterType = '';
+                this.printerNotice =
+                  'Koneksi Bluetooth printer terputus. Klik Hubungkan untuk menyambung ulang.';
+              }
+            },
+            { once: true }
+          );
+        } else if (handle.type === 'serial' && handle.port?.addEventListener) {
+          handle.port.addEventListener(
+            'disconnect',
+            () => {
+              if (this._printerHandle?.port === handle.port) {
+                this._printerHandle = null;
+                this.connectedPrinterName = '';
+                this.connectedPrinterType = '';
+                this.printerNotice = 'Port serial/Bluetooth printer terputus.';
+              }
+            },
+            { once: true }
+          );
+        }
+
+        this._printerHandle = handle;
+        this.connectedPrinterName = handle.name || 'Printer Thermal';
+        this.connectedPrinterType = handle.type;
+        this.pushToast(`Terhubung ke ${this.connectedPrinterName}`);
+        return true;
+      } catch (err) {
+        const msg = formatPrinterError(err, targetMode, this.printerCaps);
+        this.printerNotice = msg;
+        this.pushToast(msg);
+        return false;
+      } finally {
+        this.isConnectingPrinter = false;
       }
-      if (typeof window !== 'undefined') window.print();
+    },
+
+    async disconnectPrinter() {
+      if (this.isConnectingPrinter) return;
+      try {
+        await this._printerHandle?.disconnect?.();
+      } finally {
+        this._printerHandle = null;
+        this.connectedPrinterName = '';
+        this.connectedPrinterType = '';
+        this.printerNotice = '';
+        this.pushToast('Koneksi printer diputus.');
+      }
+    },
+
+    async _printViaActiveMode({ order = null, test = false } = {}) {
+      if (this.isPrintingThermal) return false;
+      this.isPrintingThermal = true;
+      try {
+        if (this.printerMode === 'bluetooth' || this.printerMode === 'serial') {
+          const expectedType = this.printerMode === 'serial' ? 'serial' : 'ble';
+          const stillConnected =
+            this._printerHandle &&
+            this._printerHandle.type === expectedType &&
+            this._printerHandle.isConnected?.();
+          if (!stillConnected) {
+            const connected = await this.connectPrinter(this.printerMode);
+            if (!connected) return false;
+          }
+          const bytes = buildEscPosBytes({
+            store: this.store,
+            order,
+            columns: this.printerColumns,
+            test,
+          });
+          let timer;
+          try {
+            await Promise.race([
+              this._printerHandle.write(bytes),
+              new Promise((_, reject) => {
+                timer = setTimeout(
+                  () =>
+                    reject(
+                      new Error(
+                        'Printer tidak merespons (timeout 10 detik). Cek daya & koneksi Bluetooth.'
+                      )
+                    ),
+                  10000
+                );
+              }),
+            ]);
+            this.printerNotice = '';
+            this.pushToast(
+              test
+                ? `Tes print ${this.printerPaperMm}mm terkirim.`
+                : `Struk ${this.printerPaperMm}mm tercetak.`
+            );
+            return true;
+          } catch (err) {
+            const msg = formatPrinterError(err, this.printerMode, this.printerCaps);
+            this.printerNotice = msg;
+            this.pushToast(msg);
+            return false;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+
+        if (this.printerMode === 'rawbt') {
+          const b64 = buildEscPosReceiptBase64({
+            store: this.store,
+            order,
+            columns: this.printerColumns,
+            test,
+          });
+          if (typeof window !== 'undefined') {
+            window.location.href = buildRawBtUrl(b64);
+          }
+          this.printerNotice =
+            'Pastikan aplikasi RawBT sudah terpasang di HP dan terhubung ke printer RPP02.';
+          this.pushToast(test ? 'Tes print dikirim ke RawBT...' : 'Mengirim struk ke RawBT...');
+          return true;
+        }
+
+        if (test && !order) {
+          this.browserPrintTestMode = true;
+          if (typeof window !== 'undefined') {
+            await Promise.resolve();
+            await new Promise((resolve) =>
+              typeof requestAnimationFrame === 'function'
+                ? requestAnimationFrame(() => resolve())
+                : setTimeout(resolve, 0)
+            );
+            let cleaned = false;
+            const cleanup = () => {
+              if (cleaned) return;
+              cleaned = true;
+              this.browserPrintTestMode = false;
+              window.removeEventListener?.('afterprint', cleanup);
+            };
+            window.addEventListener?.('afterprint', cleanup, { once: true });
+            window.print?.();
+            setTimeout(cleanup, 1500);
+          } else {
+            this.browserPrintTestMode = false;
+          }
+          return true;
+        }
+
+        if (typeof window !== 'undefined') window.print?.();
+        return true;
+      } finally {
+        this.isPrintingThermal = false;
+      }
+    },
+
+    async printThermal() {
+      return this._printViaActiveMode({
+        order: this.activeReceiptOrder || null,
+        test: !this.activeReceiptOrder,
+      });
     },
 
     async testPrintThermal() {
-      if (this.printerMode === 'rawbt') {
-        const b64 = buildEscPosReceiptBase64({
-          store: this.store,
-          columns: this.printerColumns,
-          test: true,
-        });
-        if (typeof window !== 'undefined') {
-          window.location.href = `rawbt:base64,${b64}`;
-        }
-        this.pushToast('Tes print dikirim ke RawBT...');
-        return;
-      }
-      if (typeof window !== 'undefined') window.print();
+      return this._printViaActiveMode({
+        order: null,
+        test: true,
+      });
     },
 
     // --- Product Row Popup / Desktop Inline Detail & Shared Dynamic Multi-Unit Helpers ---

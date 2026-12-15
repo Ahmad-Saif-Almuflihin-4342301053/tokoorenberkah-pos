@@ -54,6 +54,17 @@ import {
   formatRupiahValue,
   computeQuickCheckMargin,
 } from '../../web/static/js/app.js';
+import {
+  PRINTER_PREFS_KEY,
+  SPP_SERVICE_UUID,
+  BLE_CHUNK_SIZE,
+  buildEscPosBytes,
+  buildRawBtUrl,
+  loadPrinterPrefs,
+  savePrinterPrefs,
+  connectBluetoothBlePrinter,
+  connectSerialPrinter,
+} from '../../web/static/js/thermalPrinter.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -1188,4 +1199,221 @@ test('logoutApiSession clears all sensitive API state', async () => {
   assert.equal(app._ordersEtag, '');
   assert.equal(app._productsEtag, '');
   assert.equal(app._pendingIdemKey, '');
+});
+
+test('buildEscPosBytes handles UNPAID receipts with remaining balance and trailing feed', () => {
+  const bytes = buildEscPosBytes({
+    store: { name: 'Toko Oren Berkah' },
+    order: {
+      order_number: 'ORD-UNPAID-1',
+      customer_name: 'Warung Bu Siti',
+      status: 'UNPAID',
+      items: [{ name: 'Gula Pasir 1kg', qty: 3, unit: 'KG', unit_price: 17000 }],
+      grand_total: 51000,
+      paid_total: 20000,
+    },
+    columns: 32,
+  });
+  assert.ok(bytes instanceof Uint8Array);
+  const text = Buffer.from(bytes).toString('latin1');
+  assert.match(text, /ORD-UNPAID-1/);
+  assert.match(text, /DP \/ BAYAR/);
+  assert.match(text, /20\.000/);
+  assert.match(text, /SISA TAGIHAN/);
+  assert.match(text, /31\.000/);
+  assert.ok(text.endsWith('\x1Bd\x04'));
+});
+
+test('buildRawBtUrl uses Android Intent URI on Android and rawbt scheme elsewhere', () => {
+  const payload = 'SGVsbG8=';
+  assert.equal(
+    buildRawBtUrl(payload, { userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36' }),
+    `intent:base64,${payload}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`
+  );
+  assert.equal(
+    buildRawBtUrl(payload, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }),
+    `rawbt:base64,${payload}`
+  );
+});
+
+test('loadPrinterPrefs and savePrinterPrefs default to 58mm and persist across API mode', () => {
+  const storeMap = new Map();
+  const mockStorage = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+  };
+
+  const defaults = loadPrinterPrefs(mockStorage, {
+    hasWebBluetooth: false,
+    hasWebSerial: false,
+    isAndroid: false,
+    isSecureContext: true,
+  });
+  assert.deepEqual(defaults, { mode: 'browser', paperMm: 58 });
+
+  assert.equal(savePrinterPrefs(mockStorage, { mode: 'serial', paperMm: 80 }), true);
+  assert.ok(storeMap.has(PRINTER_PREFS_KEY));
+
+  const reloaded = loadPrinterPrefs(mockStorage, {
+    hasWebBluetooth: true,
+    hasWebSerial: true,
+    isAndroid: false,
+    isSecureContext: true,
+  });
+  assert.deepEqual(reloaded, { mode: 'serial', paperMm: 80 });
+
+  // Also verify createPosApp persists printerMode & printerPaperMm in API mode via globalThis.localStorage
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = mockStorage;
+  try {
+    const app = createPosApp();
+    app.$nextTick = () => {};
+    app.dataSource = 'api';
+    app.saveState(); // must not wipe printer prefs
+    app.setPrinterMode('bluetooth');
+    app.setPrinterPaperMm(58);
+    assert.deepEqual(loadPrinterPrefs(mockStorage), { mode: 'bluetooth', paperMm: 58 });
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('connectBluetoothBlePrinter picks writable characteristic and chunks writes <= 20 bytes', async () => {
+  const writes = [];
+  const readOnlyChar = {
+    uuid: '00002a00-0000-1000-8000-00805f9b34fb',
+    properties: { read: true, write: false, writeWithoutResponse: false },
+  };
+  const printerChar = {
+    uuid: '00002af1-0000-1000-8000-00805f9b34fb',
+    properties: { writeWithoutResponse: true, write: true },
+    writeValueWithoutResponse: async (chunk) => {
+      writes.push(Buffer.from(chunk));
+    },
+  };
+  const mockNav = {
+    bluetooth: {
+      requestDevice: async (opts) => {
+        assert.equal(opts.acceptAllDevices, true);
+        assert.ok(opts.optionalServices.includes('000018f0-0000-1000-8000-00805f9b34fb'));
+        return {
+          name: 'RPP02N',
+          addEventListener: () => {},
+          gatt: {
+            connected: true,
+            connect: async () => ({
+              getPrimaryServices: async () => [
+                {
+                  uuid: '000018f0-0000-1000-8000-00805f9b34fb',
+                  getCharacteristics: async () => [readOnlyChar, printerChar],
+                },
+              ],
+            }),
+            disconnect: () => {},
+          },
+        };
+      },
+    },
+  };
+
+  const handle = await connectBluetoothBlePrinter(mockNav);
+  assert.equal(handle.type, 'ble');
+  assert.equal(handle.name, 'RPP02N');
+
+  const payload = buildEscPosBytes({ store: { name: 'Toko Oren Berkah' }, columns: 32, test: true });
+  assert.ok(payload.length > BLE_CHUNK_SIZE);
+  await handle.write(payload);
+
+  assert.ok(writes.length > 1);
+  for (const chunk of writes) {
+    assert.ok(chunk.length > 0 && chunk.length <= BLE_CHUNK_SIZE);
+  }
+  assert.deepEqual(Buffer.concat(writes), Buffer.from(payload));
+});
+
+test('connectSerialPrinter requests SPP Bluetooth port, falls back on TypeError, writes and releases lock', async () => {
+  const calls = [];
+  const written = [];
+  let lockReleased = false;
+  const mockPort = {
+    writable: null,
+    getInfo: () => ({ bluetoothServiceClassId: SPP_SERVICE_UUID }),
+    open: async ({ baudRate }) => {
+      assert.equal(baudRate, 9600);
+      mockPort.writable = {
+        getWriter: () => ({
+          write: async (chunk) => {
+            written.push(Buffer.from(chunk));
+          },
+          releaseLock: () => {
+            lockReleased = true;
+          },
+        }),
+      };
+    },
+    close: async () => {},
+  };
+
+  const mockNav = {
+    serial: {
+      requestPort: async (opts) => {
+        calls.push(opts);
+        if (opts?.allowedBluetoothServiceClassIds) {
+          assert.deepEqual(opts.allowedBluetoothServiceClassIds, [SPP_SERVICE_UUID]);
+          const err = new TypeError('allowedBluetoothServiceClassIds unsupported');
+          err.name = 'TypeError';
+          throw err;
+        }
+        return mockPort;
+      },
+    },
+  };
+
+  const handle = await connectSerialPrinter(mockNav);
+  assert.equal(calls.length, 2);
+  assert.equal(handle.type, 'serial');
+  assert.equal(handle.name, 'Printer Bluetooth (SPP)');
+
+  const payload = buildEscPosBytes({ store: { name: 'Toko Oren Berkah' }, columns: 32, test: true });
+  await handle.write(payload);
+  assert.equal(lockReleased, true);
+  assert.deepEqual(Buffer.concat(written), Buffer.from(payload));
+});
+
+test('compiled app.css @media print scopes hiding inside div[x-data] and keeps .print-only visible', () => {
+  const cssPath = path.resolve(process.cwd(), 'web/static/css/app.css');
+  const css = fs.readFileSync(cssPath, 'utf8');
+  assert.ok(!css.includes('body>:not(.print-only)'), 'must not hide body > div[x-data]');
+  assert.ok(css.includes('body>div[x-data]>:not(.print-only)'), 'must hide siblings inside x-data wrapper');
+  assert.ok(css.includes('.print-only.print-80mm'), 'must include 80mm print width rule');
+});
+
+test('buildEscPosBytes prints DISKON before TOTAL only when discount_total > 0', () => {
+  const baseOrder = {
+    order_number: 'ORD-DISCOUNT-1',
+    items: [{ name: 'Kopi Bubuk', qty: 1, unit: 'PCS', unit_price: 50000 }],
+    grand_total: 45000,
+  };
+
+  const withDiscount = Buffer.from(
+    buildEscPosBytes({
+      store: { name: 'Toko Oren Berkah' },
+      order: { ...baseOrder, discount_total: 5000 },
+      columns: 32,
+    })
+  ).toString('latin1');
+  const discountPos = withDiscount.indexOf('DISKON');
+  const totalPos = withDiscount.indexOf('TOTAL');
+  assert.ok(discountPos >= 0, 'must print DISKON line');
+  assert.ok(discountPos < totalPos, 'DISKON must appear before TOTAL');
+  assert.match(withDiscount, /5\.000/);
+
+  const withoutDiscount = Buffer.from(
+    buildEscPosBytes({
+      store: { name: 'Toko Oren Berkah' },
+      order: baseOrder,
+      columns: 32,
+    })
+  ).toString('latin1');
+  assert.ok(!withoutDiscount.includes('DISKON'), 'must not print DISKON when discount is zero');
 });

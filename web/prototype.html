@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261207e">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261215b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261215a"></script>
+  <script type="module" src="./static/js/app.js?v=20261215b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -2706,20 +2706,46 @@
                       <span class="text-xs font-bold text-[var(--text-muted)]" x-text="resolvedDark ? 'Mode Gelap ›' : 'Mode Terang ›'"></span>
                     </button>
 
-                    <div data-tour="thermal-settings" class="space-y-2.5 py-3">
                       <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
                           <div class="font-medium text-[var(--text-primary)]">Printer Thermal Struk</div>
-                          <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerMode === 'rawbt' ? 'HP Android: kirim langsung ke aplikasi RawBT (RPP02).' : 'Laptop Windows / PC: cetak lewat dialog Print browser.'"></div>
+                          <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerModeHint"></div>
                         </div>
                       </div>
-                      <div class="flex items-center justify-between gap-2 text-xs">
+                      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="text-[var(--text-muted)]">Mode Cetak</span>
-                        <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
-                          <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">RawBT (HP)</button>
-                          <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Browser (PC)</button>
+                        <div class="inline-flex flex-wrap gap-1 rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
+                          <button type="button" @click="setPrinterMode('bluetooth')" :aria-pressed="printerMode === 'bluetooth'" :class="printerMode === 'bluetooth' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Bluetooth</button>
+                          <button type="button" x-show="printerCaps.hasWebSerial || printerMode === 'serial'" @click="setPrinterMode('serial')" :aria-pressed="printerMode === 'serial'" :class="printerMode === 'serial' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">BT / Serial</button>
+                          <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">RawBT</button>
+                          <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Browser</button>
                         </div>
                       </div>
+                      <template x-if="printerMode === 'bluetooth' || printerMode === 'serial'">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                          <span class="min-w-0 truncate font-medium" :class="connectedPrinterName ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'" x-text="connectedPrinterName ? 'Terhubung: ' + connectedPrinterName : 'Belum terhubung'"></span>
+                          <div class="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              x-show="!connectedPrinterName"
+                              @click="connectPrinter(printerMode)"
+                              :disabled="isConnectingPrinter || isPrintingThermal"
+                              :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                              class="min-h-[32px] rounded-full bg-[#163300] px-3 text-xs font-bold text-[#9FE870] active:scale-[0.98]"
+                              x-text="isConnectingPrinter ? 'Menghubungkan...' : 'Hubungkan'">
+                            </button>
+                            <button
+                              type="button"
+                              x-show="connectedPrinterName"
+                              @click="disconnectPrinter()"
+                              :disabled="isConnectingPrinter || isPrintingThermal"
+                              :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                              class="min-h-[32px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-body)] active:scale-[0.98]">
+                              Putus
+                            </button>
+                          </div>
+                        </div>
+                      </template>
                       <div class="flex items-center justify-between gap-2 text-xs">
                         <span class="text-[var(--text-muted)]">Lebar Kertas</span>
                         <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih ukuran kertas thermal">
@@ -2731,10 +2757,13 @@
                         <button
                           type="button"
                           @click="testPrintThermal()"
+                          :disabled="isPrintingThermal || isConnectingPrinter"
+                          :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
                           class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]"
-                          x-text="'Tes Print ' + printerPaperMm + 'mm'">
+                          x-text="isPrintingThermal ? 'Mencetak...' : 'Tes Print ' + printerPaperMm + 'mm'">
                         </button>
                       </div>
+                      <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
                     </div>
 
                     <button type="button" @click="resetDemoState(true)" x-show="dataSource === 'demo'" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left text-[var(--status-unpaid)] transition hover:opacity-80">
@@ -4518,16 +4547,43 @@
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="font-medium text-[var(--text-primary)]">Printer Thermal Struk</div>
-                <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerMode === 'rawbt' ? 'HP Android: kirim langsung ke aplikasi RawBT (RPP02).' : 'Laptop Windows / PC: cetak lewat dialog Print browser.'"></div>
+                <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerModeHint"></div>
               </div>
             </div>
-            <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span class="text-[var(--text-muted)]">Mode Cetak</span>
-              <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
-                <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">RawBT (HP)</button>
-                <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Browser (PC)</button>
+              <div class="inline-flex flex-wrap gap-1 rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
+                <button type="button" @click="setPrinterMode('bluetooth')" :aria-pressed="printerMode === 'bluetooth'" :class="printerMode === 'bluetooth' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Bluetooth</button>
+                <button type="button" x-show="printerCaps.hasWebSerial || printerMode === 'serial'" @click="setPrinterMode('serial')" :aria-pressed="printerMode === 'serial'" :class="printerMode === 'serial' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">BT / Serial</button>
+                <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">RawBT</button>
+                <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Browser</button>
               </div>
             </div>
+            <template x-if="printerMode === 'bluetooth' || printerMode === 'serial'">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="min-w-0 truncate font-medium" :class="connectedPrinterName ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'" x-text="connectedPrinterName ? 'Terhubung: ' + connectedPrinterName : 'Belum terhubung'"></span>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    x-show="!connectedPrinterName"
+                    @click="connectPrinter(printerMode)"
+                    :disabled="isConnectingPrinter || isPrintingThermal"
+                    :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                    class="min-h-[32px] rounded-full bg-[#163300] px-3 text-xs font-bold text-[#9FE870] active:scale-[0.98]"
+                    x-text="isConnectingPrinter ? 'Menghubungkan...' : 'Hubungkan'">
+                  </button>
+                  <button
+                    type="button"
+                    x-show="connectedPrinterName"
+                    @click="disconnectPrinter()"
+                    :disabled="isConnectingPrinter || isPrintingThermal"
+                    :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                    class="min-h-[32px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-body)] active:scale-[0.98]">
+                    Putus
+                  </button>
+                </div>
+              </div>
+            </template>
             <div class="flex items-center justify-between gap-2 text-xs">
               <span class="text-[var(--text-muted)]">Lebar Kertas</span>
               <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih ukuran kertas thermal">
@@ -4539,10 +4595,13 @@
               <button
                 type="button"
                 @click="testPrintThermal()"
+                :disabled="isPrintingThermal || isConnectingPrinter"
+                :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
                 class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]"
-                x-text="'Tes Print ' + printerPaperMm + 'mm'">
+                x-text="isPrintingThermal ? 'Mencetak...' : 'Tes Print ' + printerPaperMm + 'mm'">
               </button>
             </div>
+            <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
           </div>
 
           <button type="button" x-show="dataSource === 'demo'" @click="resetDemoState(true); closeDialog('profileDialog')" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left text-[var(--status-unpaid)]">
@@ -4578,15 +4637,13 @@
               <button
                 type="button"
                 @click="printThermal()"
-                :disabled="isPrintingThermal"
-                :class="isPrintingThermal ? 'opacity-50 pointer-events-none' : ''"
+                :disabled="isPrintingThermal || isConnectingPrinter"
+                :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
                 class="min-h-[46px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]"
                 x-text="isPrintingThermal ? 'Mencetak...' : 'Cetak ' + printerPaperMm + 'mm'">
               </button>
             </div>
-            <template x-if="directThermalPrint && thermalPrinterStatus.checked && thermalPrinterStatus.bridgeOnline && !thermalPrinterStatus.ready">
-              <p class="text-[11px] text-[var(--status-pending)]" x-text="thermalPrinterStatus.message + (thermalPrinterStatus.hint ? ' — ' + thermalPrinterStatus.hint : '')"></p>
-            </template>
+            <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
           </div>
         </template>
       </div>
@@ -5434,8 +5491,21 @@
       </form>
     </dialog>
 
-    <!-- Hidden 58mm Thermal Print -->
-    <div class="print-only" aria-hidden="true">
+    <!-- Hidden Thermal Print (58mm / 80mm) -->
+    <div class="print-only" :class="printerPaperMm === 80 ? 'print-80mm' : ''" aria-hidden="true">
+      <template x-if="browserPrintTestMode && !activeReceiptOrder">
+        <div>
+          <div style="text-align:center;font-weight:bold;" x-text="store.name"></div>
+          <div style="text-align:center;" x-text="store.address"></div>
+          <div style="text-align:center;" x-text="'Telp: ' + store.phone"></div>
+          <div>--------------------------------</div>
+          <div style="font-weight:bold;">TES PRINT THERMAL</div>
+          <div x-text="'Lebar kertas: ' + printerPaperMm + 'mm (' + printerColumns + ' kolom)'"></div>
+          <div x-text="'Waktu: ' + new Date().toLocaleTimeString('id-ID')"></div>
+          <div>--------------------------------</div>
+          <div style="margin-top:6px;text-align:center;">Printer siap dipakai</div>
+        </div>
+      </template>
       <template x-if="activeReceiptOrder">
         <div>
           <div style="text-align:center;font-weight:bold;" x-text="store.name"></div>
@@ -5456,6 +5526,12 @@
             </div>
           </template>
           <div>--------------------------------</div>
+          <template x-if="Number(activeReceiptOrder.discount_total || 0) > 0">
+            <div style="display:flex;justify-content:space-between;">
+              <span>DISKON</span>
+              <span x-text="'-' + formatRp(activeReceiptOrder.discount_total)"></span>
+            </div>
+          </template>
           <div style="display:flex;justify-content:space-between;font-weight:bold;">
             <span>TOTAL</span>
             <span x-text="formatRp(activeReceiptOrder.grand_total)"></span>

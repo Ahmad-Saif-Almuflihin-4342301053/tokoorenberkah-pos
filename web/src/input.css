@@ -527,26 +527,38 @@ dialog.wise-drawer::backdrop {
   }
 }
 
-/* 58mm Thermal Receipt Print Layout */
+/* Thermal Receipt Print Layout (58mm / 80mm) */
 .print-only {
   display: none;
 }
 
 @media print {
   @page {
-    size: 58mm auto;
+    size: auto;
     margin: 2mm;
   }
-  body > *:not(.print-only) {
+  body {
+    background: #FFFFFF !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > div[x-data] > *:not(.print-only),
+  body > *:not(div[x-data]):not(.print-only),
+  dialog,
+  dialog::backdrop {
     display: none !important;
   }
   .print-only {
     display: block !important;
     width: 54mm;
+    max-width: 100%;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
     line-height: 1.35;
-    color: #000000;
-    background: #FFFFFF;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+  }
+  .print-only.print-80mm {
+    width: 76mm;
   }
 }
