@@ -669,7 +669,7 @@
                   <template x-if="role === 'OWNER' && ownerDashboard.waiting.length > 0">
                     <div class="space-y-2">
                       <div class="flex items-center justify-between">
-                        <h2 class="text-sm font-bold text-[var(--text-primary)]">Perlu Cek Mutasi</h2>
+                        <h2 class="text-sm font-bold text-[var(--text-primary)]">Perlu Dicek Owner</h2>
                         <span class="text-xs font-semibold text-[var(--status-verify)]" x-text="ownerDashboard.waiting.length + ' nota'"></span>
                       </div>
                       <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
@@ -845,21 +845,21 @@
                   <!-- Gacha Harian: Cicil Rapikan Barang (anti-dup per tenant/sesi) -->
                   <div class="space-y-2">
                     <div class="flex items-center justify-between">
-                      <h2 class="text-sm font-bold text-[var(--text-primary)]">Cicil Rapikan Barang</h2>
+                      <h2 class="text-sm font-bold text-[var(--text-primary)]">Cicil Cek Data Barang</h2>
                       <button type="button" @click="tidyGachaReset()" class="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">Reset antrean ›</button>
                     </div>
 
                     <template x-if="!tidyGacha.current">
                       <div class="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)] py-3 pl-3" style="border-left: 3px solid var(--status-pending);">
                         <div class="min-w-0">
-                          <div class="text-xs font-bold text-[var(--text-primary)]" x-text="tidyGacha.drawnIds.length > 0 ? 'Antrean rapikan habis' : 'Satu barang per gacha'"></div>
-                          <div class="text-[11px] text-[var(--text-muted)]" x-text="tidyGacha.drawnIds.length > 0 ? 'Semua kandidat sudah ditarik. Reset antrean untuk mulai lagi.' : 'Tarik satu kandidat barang yang perlu dicek nama/SKU/HPP/batch-nya.'"></div>
+                          <div class="text-xs font-bold text-[var(--text-primary)]" x-text="tidyGacha.drawnIds.length > 0 ? 'Antrean rapikan habis' : 'Cicil Cek Data Barang'"></div>
+                          <div class="text-[11px] text-[var(--text-muted)]" x-text="tidyGacha.drawnIds.length > 0 ? 'Semua kandidat sudah ditarik. Reset antrean untuk mulai lagi.' : 'Cek 1 barang acak yang datanya belum lengkap'"></div>
                         </div>
                         <button
                           type="button"
                           @click="tidyGachaDraw()"
                           class="min-h-[38px] shrink-0 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]">
-                          Tarik
+                          Ambil 1 Barang
                         </button>
                       </div>
                     </template>
@@ -909,7 +909,7 @@
                 </div>
                 <div data-tour="tx-filters" class="no-scrollbar flex gap-2 overflow-x-auto pb-1 text-xs font-semibold lg:flex-wrap lg:overflow-visible lg:pb-0">
                   <button type="button" @click="orderFilter = 'PENDING'" :class="orderFilter === 'PENDING' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Antrean (<span x-text="orderCounts.PENDING"></span>)</button>
-                  <button type="button" @click="orderFilter = 'WAITING_APPROVAL'" :class="orderFilter === 'WAITING_APPROVAL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Cek Mutasi (<span x-text="orderCounts.WAITING_APPROVAL"></span>)</button>
+                  <button type="button" @click="orderFilter = 'WAITING_APPROVAL'" :class="orderFilter === 'WAITING_APPROVAL' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Perlu Dicek Owner (<span x-text="orderCounts.WAITING_APPROVAL"></span>)</button>
                   <button type="button" data-tour="tx-filter-unpaid" @click="orderFilter = 'UNPAID'" :class="orderFilter === 'UNPAID' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Piutang (<span x-text="orderCounts.UNPAID"></span>)</button>
                   <button type="button" @click="orderFilter = 'PAID'" :class="orderFilter === 'PAID' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Lunas (<span x-text="orderCounts.PAID"></span>)</button>
                   <button type="button" @click="orderFilter = 'VOIDED'" :class="orderFilter === 'VOIDED' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)]'" class="min-h-[38px] shrink-0 rounded-full px-3.5">Batal (<span x-text="orderCounts.VOIDED"></span>)</button>
@@ -1087,7 +1087,7 @@
                           </button>
                           <template x-if="activeOrderDetail.status !== 'VOIDED'">
                             <button type="button" @click="openVoidDialog(activeOrderDetail)" class="min-h-[40px] rounded-full bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--status-unpaid)] hover:bg-[var(--border-subtle)]">
-                              Batalkan (Void)
+                              Batalkan Nota
                             </button>
                           </template>
                         </div>
@@ -1559,7 +1559,7 @@
                               <span class="text-[var(--text-muted)]" x-text="' · ' + b.remaining_qty + ' ' + activeProductDetail.base_unit"></span>
                             </div>
                             <template x-if="role === 'OWNER' && b.remaining_qty > 0">
-                              <button type="button" @click="openWriteOffDialog(activeProductDetail, b)" class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-1 text-[11px] font-bold text-[var(--status-unpaid)] hover:bg-[var(--border-subtle)]">Tarik Batch</button>
+                              <button type="button" @click="openWriteOffDialog(activeProductDetail, b)" class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-1 text-[11px] font-bold text-[var(--status-unpaid)] hover:bg-[var(--border-subtle)]">Barang Rusak / Retur</button>
                             </template>
                           </li>
                         </template>
@@ -1730,7 +1730,7 @@
                                       <span class="ml-1 text-[var(--text-muted)]" x-text="'· ' + b.remaining_qty + ' ' + p.base_unit"></span>
                                     </div>
                                     <template x-if="role === 'OWNER' && b.remaining_qty > 0">
-                                      <button type="button" @click="openWriteOffDialog(p, b)" class="rounded-full bg-[var(--canvas-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--status-unpaid)] hover:bg-[var(--border-subtle)]">Tarik Batch</button>
+                                      <button type="button" @click="openWriteOffDialog(p, b)" class="rounded-full bg-[var(--canvas-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--status-unpaid)] hover:bg-[var(--border-subtle)]">Barang Rusak / Retur</button>
                                     </template>
                                   </li>
                                 </template>
@@ -1938,7 +1938,7 @@
                         <input
                           x-model.debounce.250ms="reportSearchQuery"
                           type="search"
-                          placeholder="Cari dari seluruh SKU (mis. mika, segitiga, A1)..."
+                          placeholder="Cari nama barang / rak..."
                           class="min-h-[42px] w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-bg)] px-3.5 text-xs text-[var(--text-primary)]">
                         <div class="text-xs font-medium text-[var(--text-muted)]" x-text="'Menampilkan ' + Math.min(reportVisibleLimit, reportDrilldownFiltered.length) + ' dari ' + reportDrilldownFiltered.length + ' barang'"></div>
                       </div>
@@ -2216,7 +2216,7 @@
                           class="flex w-full items-center justify-between gap-2 border-y border-[var(--border-subtle)] py-2.5 pl-3 text-left text-xs transition hover:opacity-80"
                           style="border-left: 3px solid var(--status-verify);">
                           <div class="min-w-0">
-                            <div class="font-bold text-[var(--text-primary)]">Menunggu Cek Mutasi (di luar Omzet)</div>
+                            <div class="font-bold text-[var(--text-primary)]">Menunggu Dicek Owner (di luar Omzet)</div>
                             <div class="text-[var(--text-muted)]" x-text="ownerDashboard.periodWaitingCount + ' nota QRIS belum dikonfirmasi'"></div>
                           </div>
                           <div class="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
@@ -2280,7 +2280,7 @@
                       class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-3.5 sm:p-4 text-left transition hover:opacity-85 active:scale-[0.99]">
                       <div class="text-xs font-medium text-[var(--text-muted)]">Modal Tertahan</div>
                       <div class="mt-1 text-lg sm:text-xl font-extrabold tabular-nums whitespace-nowrap text-[var(--text-primary)]" x-text="formatRp(ownerDashboard.slowCapitalTotal)"></div>
-                      <div class="mt-1 text-[11px] font-semibold text-[var(--text-muted)]" x-text="ownerDashboard.slowList.length + ' SKU belum laku ›'"></div>
+                      <div class="mt-1 text-[11px] font-semibold text-[var(--text-muted)]" x-text="ownerDashboard.slowList.length + ' macam barang belum laku ›'"></div>
                     </button>
 
                     <button
@@ -2785,7 +2785,7 @@
                         <button type="button" @click="startQrisCameraScan()" :disabled="qrisDecodingImage" class="min-h-[40px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]">Scan Kamera</button>
                       </div>
                       <div>
-                        <label for="qris-raw-inline" class="block text-xs font-medium text-[var(--text-muted)]">Raw String QRIS EMVCo (terisi otomatis dari foto/scan)</label>
+                        <label for="qris-raw-inline" class="block text-xs font-medium text-[var(--text-muted)]">Kode Teks QRIS (terisi otomatis dari foto)</label>
                         <textarea id="qris-raw-inline" x-model="qrisSettingsInput" @input="qrisSettingsError = ''" rows="3" placeholder="000201010211... (bukan NMID/MID singkat)" class="mt-1 w-full rounded-2xl bg-[var(--canvas-subtle)] p-3 font-mono text-xs"></textarea>
                         <p class="mt-1 text-[11px] text-[var(--text-muted)]">Catatan: mengetik NMID/MID saja tidak bisa dipakai — gunakan foto/scan kode QR aslinya.</p>
                       </div>
@@ -3074,7 +3074,7 @@
                               <div class="text-base font-extrabold tabular-nums text-[var(--text-primary)]" x-text="'Nominal Terkunci: ' + formatRp(cartTotal)"></div>
                               <div class="text-[11px] text-[var(--text-muted)]" x-show="qrisMeta.nmid" x-text="'NMID: ' + qrisMeta.nmid"></div>
                               <p class="w-full py-1.5 pl-3 text-left text-xs text-[var(--text-body)]" style="border-left: 3px solid var(--status-paid);">
-                                <span x-show="role === 'STAFF'">Jika suara <strong>Voice Notif BRImerchant</strong> sudah berbunyi, klik tombol hijau di kanan. Jika gangguan, simpan ke <strong>Cek Mutasi</strong> &amp; tahan barang.</span>
+                                <span x-show="role === 'STAFF'">Jika notifikasi suara QRIS sudah bunyi, klik tombol hijau di kanan. Jika gangguan, simpan ke <strong>Cek Owner</strong> &amp; tahan barang.</span>
                                 <span x-show="role === 'OWNER'">Mode Owner: Pembayaran QRIS langsung dicatat <strong>Lunas</strong>.</span>
                               </p>
                             </div>
@@ -3260,7 +3260,7 @@
                           :disabled="isSubmitting"
                           :class="isSubmitting ? 'opacity-50 pointer-events-none' : ''"
                           class="min-h-[48px] shrink-0 rounded-full bg-[var(--wise-mint)] px-4 text-xs font-bold text-[#163300] dark:text-[#9FE870] active:scale-[0.98]">
-                          Simpan Pending
+                          Simpan Antrean
                         </button>
                         <button
                           type="button"
@@ -3294,7 +3294,7 @@
                             :disabled="isSubmitting"
                             :class="isSubmitting ? 'opacity-50 pointer-events-none' : ''"
                             class="min-h-[42px] w-full rounded-full bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]">
-                            Belum Bunyi / Gangguan? Simpan ke Cek Mutasi
+                            Belum Bunyi / Gangguan? Simpan ke Cek Owner
                           </button>
                         </template>
                       </div>
@@ -3656,7 +3656,7 @@
                   @click="sendCartToQueue()"
                   :disabled="isSubmitting"
                   class="min-h-[48px] shrink-0 rounded-full bg-[var(--wise-mint)] px-4 text-xs font-bold text-[#163300] dark:text-[#9FE870] active:scale-[0.98]">
-                  Simpan Pending
+                  Simpan Antrean
                 </button>
                 <button
                   type="button"
@@ -3758,7 +3758,7 @@
                     <div class="text-sm font-extrabold tabular-nums text-[var(--text-primary)]" x-text="'Nominal Terkunci: ' + formatRp(cartTotal)"></div>
                     <div class="text-[11px] text-[var(--text-muted)]" x-show="qrisMeta.nmid" x-text="'NMID: ' + qrisMeta.nmid"></div>
                     <p class="w-full py-1.5 pl-3 text-left text-xs text-[var(--text-body)]" style="border-left: 3px solid var(--status-paid);">
-                      <span x-show="role === 'STAFF'">Jika suara <strong>Voice Notif BRImerchant</strong> sudah berbunyi, langsung ketuk tombol hijau di bawah. Jika belum bunyi / gangguan, simpan ke <strong>Cek Mutasi</strong> &amp; tahan barang.</span>
+                      <span x-show="role === 'STAFF'">Jika notifikasi suara QRIS sudah bunyi, langsung ketuk tombol hijau di bawah. Jika belum bunyi / gangguan, simpan ke <strong>Cek Owner</strong> &amp; tahan barang.</span>
                       <span x-show="role === 'OWNER'">Mode Owner: Pembayaran QRIS langsung dicatat <strong>Lunas</strong>.</span>
                     </p>
                   </div>
@@ -3830,7 +3830,7 @@
                 @click="submitCheckout({ forceVerify: true })"
                 :disabled="isSubmitting"
                 class="min-h-[42px] w-full rounded-full bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]">
-                Belum Bunyi / Gangguan? Simpan ke Cek Mutasi
+                Belum Bunyi / Gangguan? Simpan ke Cek Owner
               </button>
             </template>
           </div>
@@ -3970,7 +3970,7 @@
               </button>
               <template x-if="activeOrderDetail.status !== 'VOIDED'">
                 <button type="button" @click="openVoidDialog(activeOrderDetail)" class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--status-unpaid)]">
-                  Batalkan (Void)
+                  Batalkan Nota
                 </button>
               </template>
             </div>
@@ -4529,7 +4529,7 @@
         </div>
         <div class="flex justify-end gap-2">
           <button type="button" @click="closeDialog('voidDialog')" autofocus class="min-h-[44px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold">Kembali</button>
-          <button type="submit" :disabled="isSubmitting" class="min-h-[44px] rounded-full bg-[var(--status-unpaid)] px-5 text-xs font-bold text-white">Konfirmasi Void</button>
+          <button type="submit" :disabled="isSubmitting" class="min-h-[44px] rounded-full bg-[var(--status-unpaid)] px-5 text-xs font-bold text-white">Ya, Batalkan Nota</button>
         </div>
       </form>
     </dialog>
@@ -4687,7 +4687,7 @@
                             :data-tour="bIdx === 0 ? 'first-batch-writeoff' : null"
                             @click="openWriteOffDialog(products.find(x => x.id === editProductForm.id), b)"
                             class="min-h-[28px] rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[11px] font-bold text-[var(--status-unpaid)]">
-                            Tarik
+                            Barang Rusak / Retur
                           </button>
                         </template>
                         <template x-if="editProductForm.batches.length > 1">
@@ -5049,7 +5049,7 @@
                 id="rep-search"
                 x-model.debounce.250ms="reportSearchQuery"
                 type="search"
-                placeholder="Cari dari seluruh SKU (mis. mika, segitiga, A1)..."
+                placeholder="Cari nama barang / rak..."
                 class="min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-bg)] px-3.5 text-xs text-[var(--text-primary)]">
 
               <div class="text-[11px] font-medium text-[var(--text-muted)]" x-text="'Menampilkan ' + Math.min(reportVisibleLimit, reportDrilldownFiltered.length) + ' dari ' + reportDrilldownFiltered.length + ' barang (untuk semua ' + products.length + ' SKU, klik CSV)'"></div>
@@ -5136,7 +5136,7 @@
     <dialog x-ref="writeOffDialog" closedby="any" aria-labelledby="wo-title" class="wise-sheet">
       <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div class="min-w-0">
-          <h1 id="wo-title" class="truncate text-base font-bold">Tarik Stok Batch</h1>
+          <h1 id="wo-title" class="truncate text-base font-bold">Catat Barang Rusak / Retur</h1>
           <p class="truncate text-xs text-[var(--text-muted)]" x-text="writeOffForm.product_name + ' · ' + writeOffForm.batch_code + (writeOffForm.expiry_date ? ' (EXP ' + writeOffForm.expiry_date + ')' : '')"></p>
         </div>
         <button type="button" @click="closeDialog('writeOffDialog')" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
@@ -5160,7 +5160,7 @@
         </div>
 
         <div>
-          <label for="wo-qty" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Jumlah Ditarik (maks ' + writeOffForm.max_qty + ' ' + writeOffForm.base_unit + ')'"></label>
+          <label for="wo-qty" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Jumlah Keluar (maks ' + writeOffForm.max_qty + ' ' + writeOffForm.base_unit + ')'"></label>
           <input id="wo-qty" x-model="writeOffForm.qty" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 font-bold tabular-nums">
         </div>
 
@@ -5233,7 +5233,7 @@
               <button type="button" @click="startQrisCameraScan()" :disabled="qrisDecodingImage" class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]">Scan Kamera</button>
             </div>
             <div>
-              <label for="qris-raw" class="block text-xs font-medium text-[var(--text-muted)]">Raw String QRIS EMVCo (terisi otomatis dari foto/scan)</label>
+              <label for="qris-raw" class="block text-xs font-medium text-[var(--text-muted)]">Kode Teks QRIS (terisi otomatis dari foto)</label>
               <textarea id="qris-raw" x-model="qrisSettingsInput" @input="qrisSettingsError = ''" rows="3" placeholder="000201010211... (bukan NMID/MID singkat)" class="mt-1 w-full rounded-2xl bg-[var(--canvas-subtle)] p-3 font-mono text-xs"></textarea>
               <p class="mt-1 text-[11px] text-[var(--text-muted)]">Catatan: mengetik NMID/MID saja tidak bisa dipakai — gunakan foto/scan kode QR aslinya.</p>
             </div>
