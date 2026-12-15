@@ -896,6 +896,34 @@ export function caretPositionAfterFormat(formatted, digitsBefore) {
 }
 
 /**
+ * Hitung nilai terformat + posisi caret dari isi input mentah.
+ * - `insertText` pada tengah/awal/akhir tidak boleh menghapus digit.
+ * - Hanya aksi hapus (`delete*`) tepat setelah titik ribuan yang menggeser
+ *   digit di kiri pemisah, karena browser hanya membuang titiknya.
+ */
+export function computeMoneyInputState(rawValue, caretPos, inputType = 'insertText') {
+  const raw = String(rawValue ?? '');
+  const pos = Math.max(0, Math.min(Number(caretPos) || 0, raw.length));
+  let digitsBefore = raw.substring(0, pos).replace(/[^0-9]/g, '').length;
+  let next = formatRupiahInput(raw);
+  const deleting = /^delete/.test(String(inputType || ''));
+
+  if (
+    deleting &&
+    digitsBefore > 0 &&
+    next.replace(/[^0-9]/g, '') === raw.replace(/[^0-9]/g, '') &&
+    next.split('.').length > raw.split('.').length
+  ) {
+    const digits = next.replace(/[^0-9]/g, '').split('');
+    digits.splice(digitsBefore - 1, 1);
+    next = formatRupiahInput(digits.join(''));
+    digitsBefore = Math.max(0, digitsBefore - 1);
+  }
+
+  return { value: next, caret: caretPositionAfterFormat(next, digitsBefore) };
+}
+
+/**
  * Estimasi laba Cek Cepat. `costPerBase` adalah HPP per satuan dasar,
  * sehingga harus dikali konversi satuan jual terpilih sebelum dibandingkan.
  */
@@ -2427,11 +2455,12 @@ export function createPosApp() {
     rackFilter: 'ALL',
     rackQuery: '',
     rackComboOpen: false,
+    comboOpen: {},
+    comboFilter: {},
     catalogFilterOpen: false,
     catalogViewMode: 'list', // 'list' | 'grid'
     catalogPageSize: 50,
     ordersPageSize: 50,
-    showArchivedProducts: false,
     colorSchemePref: 'light dark',
     resolvedDark: false,
     txStep: 1,
@@ -2908,7 +2937,6 @@ export function createPosApp() {
       this.$watch('rackFilter', () => { if (!this.rackComboOpen) this.rackQuery = this.rackFilterLabel; });
       this.$watch('activeCustomer', (c) => { if (!this.customerComboOpen && !this.customerComboOpenMobile) this.customerComboQuery = this.customerComboLabel(c); });
       this.$watch('stockInSelectedProduct', () => { if (!this.stockInProductOpen) this.stockInProductQuery = this.stockInProductLabel; });
-      this.$watch('showArchivedProducts', () => { this.catalogPageSize = 50; });
       this.$watch('orderFilter', () => { this.ordersPageSize = 50; });
       this.$watch('txSearchQuery', () => { this.ordersPageSize = 50; });
       this.tidyGachaLoad();
@@ -3015,7 +3043,6 @@ export function createPosApp() {
       this.rackFilter = 'ALL';
       this.catalogFilterOpen = false;
       this.catalogViewMode = 'list';
-      this.showArchivedProducts = false;
       this.selectedCustomerId = 1;
       this.queueLabel = '';
       this.cart = [];
@@ -3551,6 +3578,7 @@ export function createPosApp() {
         this._payCheckActive = true;
         this._payCheckTotal = unaudited.length;
         this._payCheckQueue = unaudited.map((p) => String(p.id));
+        this._payCheckHistory = [];
         this.openPayQuickCheckNext();
         return;
       }
@@ -3809,36 +3837,12 @@ export function createPosApp() {
     formatMoneyInput(target, key, event) {
       if (!target) return;
       const el = event?.target;
-      const prev = target[key];
-      let next = formatRupiahInput(prev);
-      if (prev === next) return;
-
-      const rawPrev = String(prev ?? '');
-      let digitsBefore = String(rawPrev).substring(0, el?.selectionStart ?? 0).replace(/[^0-9]/g, '').length;
-
-      // Backspace tepat setelah titik ribuan (mis. "16.|500") tidak benar-benar
-      // menghapus digit; browser hanya membuang pemisah. Deteksi kasus ini dan
-      // hapus digit di kiri pemisah agar nilainya ikut berkurang ("1.500").
-      if (
-        el &&
-        /^[0-9.]*$/.test(rawPrev) &&
-        (el.selectionStart ?? 0) < rawPrev.length &&
-        next.split('.').length > rawPrev.split('.').length &&
-        rawPrev.replace(/[^0-9]/g, '') === next.replace(/[^0-9]/g, '') &&
-        digitsBefore > 0
-      ) {
-        const digits = next.replace(/[^0-9]/g, '').split('');
-        digits.splice(digitsBefore - 1, 1);
-        next = formatRupiahInput(digits.join(''));
-        digitsBefore = Math.max(0, digitsBefore - 1);
-      }
-
-      target[key] = next;
+      const state = computeMoneyInputState(target[key], el?.selectionStart, event?.inputType);
+      target[key] = state.value;
       if (el && typeof el.setSelectionRange === 'function') {
         this.$nextTick(() => {
-          if (el.value !== next) el.value = next;
-          const newPos = caretPositionAfterFormat(next, digitsBefore);
-          try { el.setSelectionRange(newPos, newPos); } catch (e) {}
+          if (el.value !== state.value) el.value = state.value;
+          try { el.setSelectionRange(state.caret, state.caret); } catch (e) {}
         });
       }
     },
@@ -3856,7 +3860,7 @@ export function createPosApp() {
     },
 
     get stockStatusCounts() {
-      const base = this.products.filter((p) => this.showArchivedProducts || p.is_active !== false);
+      const base = this.products.filter((p) => p.is_active !== false);
       let expiring = 0;
       let lowStock = 0;
       for (const p of base) {
@@ -3869,12 +3873,17 @@ export function createPosApp() {
 
     get filteredProducts() {
       const q = this.stockSearchQuery.trim().toLowerCase();
+      const archivedMode = this.stockStatusFilter === 'ARCHIVED';
       return this.products.filter((p) => {
-        if (!this.showArchivedProducts && p.is_active === false) return false;
-        if (this.stockStatusFilter === 'LOW_STOCK' && p.stock > p.min_stock) return false;
-        if (this.stockStatusFilter === 'EXPIRING') {
-          const d = productNearestExpiryDays(p);
-          if (d === null || d > 30) return false;
+        if (archivedMode) {
+          if (p.is_active !== false) return false;
+        } else {
+          if (p.is_active === false) return false;
+          if (this.stockStatusFilter === 'LOW_STOCK' && p.stock > p.min_stock) return false;
+          if (this.stockStatusFilter === 'EXPIRING') {
+            const d = productNearestExpiryDays(p);
+            if (d === null || d > 30) return false;
+          }
         }
         if (this.auditFilter === 'PENDING' && !this.isUnaudited(p)) return false;
         if (this.auditFilter === 'DONE' && this.isUnaudited(p)) return false;
@@ -3920,7 +3929,8 @@ export function createPosApp() {
 
     get rackList() {
       const set = new Set(this.products.filter((p) => p.is_active !== false).map((p) => p.rack).filter(Boolean));
-      return ['ALL', ...Array.from(set)];
+      const racks = Array.from(set).sort((a, b) => String(a).localeCompare(String(b), 'id', { sensitivity: 'base' }));
+      return ['ALL', ...racks];
     },
 
     get rackFilterLabel() {
@@ -3949,12 +3959,60 @@ export function createPosApp() {
       this.closeRackCombo();
     },
 
+    // --- Combobox generik (Satuan / Rak / Pelanggan): 1 klik langsung buka,
+    // searchable, opsi A–Z, dan tetap creatable karena input tetap bebas ketik.
+    sortComboList(list) {
+      return [...(list || [])].sort((a, b) =>
+        String(a).localeCompare(String(b), 'id', { sensitivity: 'base' })
+      );
+    },
+
+    comboIsOpen(key) {
+      return Boolean(this.comboOpen?.[key]);
+    },
+
+    openComboMenu(key) {
+      if (!key || this.comboIsOpen(key)) return;
+      this.comboOpen = { ...(this.comboOpen || {}), [key]: true };
+      this.comboFilter = { ...(this.comboFilter || {}), [key]: '' };
+    },
+
+    closeComboMenu(key) {
+      if (!key) return;
+      this.comboOpen = { ...(this.comboOpen || {}), [key]: false };
+    },
+
+    onComboInput(key, value) {
+      if (!key) return;
+      this.comboOpen = { ...(this.comboOpen || {}), [key]: true };
+      this.comboFilter = { ...(this.comboFilter || {}), [key]: String(value ?? '') };
+    },
+
+    filterComboOptions(options, key) {
+      const q = String(this.comboFilter?.[key] ?? '').trim().toLowerCase();
+      const sorted = this.sortComboList(options);
+      if (!q) return sorted;
+      return sorted.filter((opt) => String(opt).toLowerCase().includes(q));
+    },
+
+    unitComboOptions(key, form) {
+      const names = new Set(this.storeUnits || []);
+      for (const u of form?.units || []) {
+        if (u?.unit) names.add(String(u.unit));
+      }
+      return this.filterComboOptions(Array.from(names), key);
+    },
+
+    rackComboOptions(key) {
+      const racks = (this.rackList || []).filter((rk) => rk && rk !== 'ALL');
+      return this.filterComboOptions(racks, key);
+    },
+
     get activeCatalogFilterCount() {
       let n = 0;
       if (this.stockStatusFilter !== 'ALL') n += 1;
       if (this.auditFilter !== 'ALL') n += 1;
       if (this.rackFilter !== 'ALL') n += 1;
-      if (this.showArchivedProducts) n += 1;
       return n;
     },
 
@@ -4675,7 +4733,11 @@ export function createPosApp() {
       const match = (c) => !q
         || String(c.name || '').toLowerCase().includes(q)
         || phoneMatches(c.phone_wa, q);
-      const list = this.customers.filter(match);
+      const list = this.customers
+        .filter(match)
+        .sort((a, b) =>
+          String(a.name || '').localeCompare(String(b.name || ''), 'id', { sensitivity: 'base' })
+        );
       return [...list.filter((c) => this.isDefaultCustomer(c)), ...list.filter((c) => !this.isDefaultCustomer(c))];
     },
 
@@ -6582,6 +6644,32 @@ export function createPosApp() {
       return `Barang ${index} dari ${total}` + (remaining > 0 ? ` · Sisa ${remaining} barang lagi` : ' · Barang terakhir');
     },
 
+    get quickCheckCanGoBack() {
+      return this._payCheckActive && Number(this.quickCheck.queue_index) > 1;
+    },
+
+    goBackQuickCheck() {
+      if (!this._payCheckActive) return;
+      const history = Array.isArray(this._payCheckHistory) ? [...this._payCheckHistory] : [];
+      if (history.length < 2) return;
+      const currentId = history.pop();
+      const prevId = history[history.length - 1];
+      const product = this.products.find((p) => String(p.id) === String(prevId));
+      if (!product) return;
+      const queue = Array.isArray(this._payCheckQueue) ? [...this._payCheckQueue] : [];
+      if (currentId) queue.unshift(String(currentId));
+      this._payCheckQueue = queue;
+      this._payCheckHistory = history;
+      const total = Number(this._payCheckTotal) || history.length;
+      this.openQuickCheckDialog(product);
+      this.quickCheck = {
+        ...this.quickCheck,
+        queue_index: history.length,
+        queue_total: total,
+        queue_remaining: queue.length,
+      };
+    },
+
     get quickCheckSubmitLabel() {
       if (this.quickCheck.saving) return 'Menyimpan...';
       if (this._payCheckActive) {
@@ -6607,6 +6695,10 @@ export function createPosApp() {
       const total = Number(this._payCheckTotal) || queue.length + 1;
       const index = total - queue.length;
       this.openQuickCheckDialog(product);
+      this._payCheckHistory = [
+        ...(Array.isArray(this._payCheckHistory) ? this._payCheckHistory : []),
+        String(productId),
+      ];
       this.quickCheck = {
         ...this.quickCheck,
         queue_index: index,
@@ -6619,6 +6711,7 @@ export function createPosApp() {
       this._payCheckActive = false;
       this._payCheckQueue = [];
       this._payCheckTotal = 0;
+      this._payCheckHistory = [];
       this.closeQuickCheckDialog();
       this.enterPayStep();
     },
@@ -6651,11 +6744,6 @@ export function createPosApp() {
       );
       const conv = selected ? Number(selected.conversion) || 1 : 1;
       return computeQuickCheckMargin(retail, cost, conv);
-    },
-
-    // Saran rak untuk datalist Cek Cepat (rak yang sudah dipakai barang aktif).
-    get quickCheckRackOptions() {
-      return (this.rackList || []).filter((rk) => rk && rk !== 'ALL');
     },
 
     // Ganti satuan Cek Cepat: hanya satuan terdaftar yang menimpa harga jual,
@@ -6721,6 +6809,7 @@ export function createPosApp() {
       this._payCheckActive = false;
       this._payCheckQueue = [];
       this._payCheckTotal = 0;
+      this._payCheckHistory = [];
       this.quickCheck = {
         ...this.quickCheck,
         open: false,

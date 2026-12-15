@@ -50,6 +50,7 @@ import {
   buildEscPosReceiptBase64,
   parseDecimalInput,
   caretPositionAfterFormat,
+  computeMoneyInputState,
   formatRupiahValue,
   computeQuickCheckMargin,
 } from '../../web/static/js/app.js';
@@ -970,6 +971,28 @@ test('caretPositionAfterFormat keeps caret after the right digit', () => {
   assert.equal(caretPositionAfterFormat('1.500', 2), 3);
   assert.equal(caretPositionAfterFormat('1.500', 4), 5);
   assert.equal(caretPositionAfterFormat('1.500', 99), 5);
+});
+
+test('computeMoneyInputState keeps inserted digits at any caret position', () => {
+  assert.deepEqual(computeMoneyInputState('1110', 3, 'insertText'), { value: '1.110', caret: 4 });
+  assert.deepEqual(computeMoneyInputState('5110', 1, 'insertText'), { value: '5.110', caret: 1 });
+  assert.deepEqual(computeMoneyInputState('1105', 4, 'insertText'), { value: '1.105', caret: 5 });
+  assert.deepEqual(computeMoneyInputState('12345', 1, 'insertText'), { value: '12.345', caret: 1 });
+  // Backspace tepat setelah titik ribuan tetap menghapus digit kiri (bukan macet).
+  assert.deepEqual(computeMoneyInputState('16500', 2, 'deleteContentBackward'), { value: '1.500', caret: 1 });
+  assert.deepEqual(computeMoneyInputState('16500', 2, 'insertText'), { value: '16.500', caret: 2 });
+});
+
+test('filteredProducts shows only archived products when Diarsipkan filter is active', () => {
+  const app = createPosApp();
+  app.products = [
+    { id: 'aktif', name: 'Barang Aktif', sku: 'A', alias: '', rack: 'R1', is_active: true, stock: 5, min_stock: 1 },
+    { id: 'arsip', name: 'Barang Arsip', sku: 'B', alias: '', rack: 'R1', is_active: false, stock: 5, min_stock: 1 },
+  ];
+  app.stockStatusFilter = 'ARCHIVED';
+  assert.deepEqual(app.filteredProducts.map((p) => p.id), ['arsip']);
+  app.stockStatusFilter = 'ALL';
+  assert.deepEqual(app.filteredProducts.map((p) => p.id), ['aktif']);
 });
 
 test('formatRupiahValue returns empty for blank and clamps negatives', () => {
