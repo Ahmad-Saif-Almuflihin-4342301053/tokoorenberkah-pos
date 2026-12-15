@@ -3133,6 +3133,7 @@ export function createPosApp() {
       }
       this.dataSource = 'api';
       this.apiProviders = providers;
+      this.store.enableAuditGate = providers?.features?.audit_gate === true;
       this.apiAuthReady = false;
       try {
         const lastSlug = localStorage.getItem(LAST_TENANT_SLUG_KEY) || '';
@@ -3199,7 +3200,7 @@ export function createPosApp() {
           if (settingsRes.store_name) this.store.name = settingsRes.store_name;
           if (settingsRes.store_address !== undefined) this.store.address = settingsRes.store_address;
           if (settingsRes.store_phone !== undefined) this.store.phone = settingsRes.store_phone;
-          this.store.enableAuditGate = settingsRes.enable_audit_gate === true;
+          this.store.enableAuditGate = this.apiProviders?.features?.audit_gate === true;
         }
         if (reportRes && typeof reportRes === 'object') {
           this.apiReportSummary = reportRes;
@@ -3212,7 +3213,8 @@ export function createPosApp() {
         if (Array.isArray(custRes?.customers)) {
           this.customers = custRes.customers;
           const def = this.customers.find((c) => this.isDefaultCustomer(c)) || this.customers[0];
-          if (def) this.selectedCustomerId = def.id;
+          const transactionActive = this.cart.length > 0 || this.editingOrderId != null;
+          if (def && !transactionActive) this.selectedCustomerId = def.id;
         }
         if (!ordRes?.notModified && Array.isArray(ordRes?.orders)) {
           this.orders = ordRes.orders.map((o) => this.normalizeApiOrder(o));
@@ -3457,7 +3459,19 @@ export function createPosApp() {
       this.qrisSettingsError = '';
       this.staffAccounts = [];
       this.orders = [];
+      this.products = [];
+      this.customers = [];
+      this.selectedCustomerId = 1;
+      this.shift = null;
+      this.shiftHistory = [];
+      this.lastClosedSummary = null;
+      this.apiReportSummary = null;
+      this.cart = [];
+      this.editingOrderId = null;
+      this.activeOrderDetail = null;
+      this.activeProductDetail = null;
       this._ordersEtag = '';
+      this._productsEtag = '';
       this._pendingIdemKey = '';
       this.desktopProfileMenuOpen = false;
       this.closeMobileDrawer(true);
@@ -4864,8 +4878,19 @@ export function createPosApp() {
     changeCartItemUnit(index, unitObj) {
       const item = this.cart[index];
       if (!item || !unitObj) return;
-      const prod = this.products.find((p) => p.id === item.product_id);
-      const pricing = this.unitPricingMeta(unitObj, item.qty);
+      const mergeIndex = this.cart.findIndex(
+        (c, i) =>
+          i !== index &&
+          c.product_id === item.product_id &&
+          c.unit === unitObj.unit
+      );
+      if (mergeIndex !== -1) {
+        const target = this.cart[mergeIndex];
+        target.qty = roundQty(target.qty + item.qty);
+        this.cart = this.cart.filter((_, i) => i !== index);
+        this.recomputeCartItemPrice(target);
+        return;
+      }
       item.unit = unitObj.unit;
       item.conversion = unitObj.conversion;
       this.recomputeCartItemPrice(item);
@@ -5193,6 +5218,7 @@ export function createPosApp() {
       this.cart = [];
       this.queueLabel = '';
       this.editingOrderId = null;
+      this._pendingIdemKey = '';
       this.saveState();
     },
 
@@ -5270,6 +5296,7 @@ export function createPosApp() {
     },
 
     gateCartOnUnaudited(source, onResolved) {
+      if (this.store.enableAuditGate !== true && !this.canQuickCheck()) return false;
       const item = this.firstUnauditedInCart();
       if (!item) return false;
       const prod = this.products.find((p) => String(p.id) === String(item.product_id));
@@ -5290,9 +5317,16 @@ export function createPosApp() {
         if (this.dataSource === 'api') {
           try {
             const payload = this.buildApiOrderPayload({ save_as_pending: true });
+            const prevId = this.editingOrderId;
             const res = await apiClient.createOrder(payload, this.nextOrderIdempotencyKey());
             const order = this.normalizeApiOrder(res?.order);
             this._pendingIdemKey = '';
+            if (prevId != null) {
+              try {
+                await apiClient.voidOrder(prevId, { reason: 'Diperbarui ke antrean baru' });
+              } catch {}
+              this.editingOrderId = null;
+            }
             this.upsertOrderRecord(order);
             this.closeTxDialog();
             this.clearCart();
@@ -5702,6 +5736,9 @@ export function createPosApp() {
             const res = await apiClient.approveOrder(order.id);
             const updated = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(updated);
+            if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(updated.id)) {
+              this.activeOrderDetail = updated;
+            }
             this.closeDialog('orderDetailDialog');
             this.pushToast(`${updated.order_number} dikonfirmasi LUNAS.`);
           } catch (err) {
@@ -5717,6 +5754,9 @@ export function createPosApp() {
           this.shift = { ...this.shift };
         }
         this.orders = [...this.orders];
+        if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(order.id)) {
+          this.activeOrderDetail = order;
+        }
         this.closeDialog('orderDetailDialog');
         this.pushToast(`${order.order_number} dikonfirmasi LUNAS.`);
       });
@@ -5760,6 +5800,9 @@ export function createPosApp() {
             });
             const updated = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(updated);
+            if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(updated.id)) {
+              this.activeOrderDetail = updated;
+            }
             this.closeDialog('installmentDialog');
             this.pushToast(
               updated.status === 'PAID'
@@ -5785,6 +5828,9 @@ export function createPosApp() {
           this.pushToast(`Cicilan ${this.formatRp(amt)} tercatat.`);
         }
         this.orders = [...this.orders];
+        if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(order.id)) {
+          this.activeOrderDetail = order;
+        }
         this.closeDialog('installmentDialog');
       });
     },
@@ -5816,6 +5862,9 @@ export function createPosApp() {
             const res = await apiClient.voidOrder(order.id, { reason });
             const voided = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(voided);
+            if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(voided.id)) {
+              this.activeOrderDetail = voided;
+            }
             this.closeDialog('voidDialog');
             this.pushToast('Transaksi dibatalkan · Stok & kas diperbarui.');
             this.syncApiCatalogAndCustomers();
@@ -5845,6 +5894,9 @@ export function createPosApp() {
         }
 
         this.orders = [...this.orders];
+        if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(order.id)) {
+          this.activeOrderDetail = order;
+        }
         this.closeDialog('voidDialog');
         this.pushToast('Nota dibatalkan.');
       });
@@ -6775,6 +6827,7 @@ export function createPosApp() {
     holdForQuickCheck(product, source, continueFn) {
       if (!this.isUnaudited(product)) return false;
       if (!this.canQuickCheck()) {
+        if (this.store.enableAuditGate !== true) return false;
         this.pushToast(
           `"${product.name}" belum dicek. Minta Owner/Manager menyelesaikan Cek Cepat Barang terlebih dulu.`
         );

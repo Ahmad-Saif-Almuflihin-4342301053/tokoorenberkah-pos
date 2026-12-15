@@ -2914,7 +2914,7 @@
                                     </div>
                                   </div>
                                   <div class="shrink-0 text-right whitespace-nowrap">
-                                    <div class="text-sm font-bold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty))"></div>
+                                    <div class="text-sm font-bold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty, m.product.id))"></div>
                                     <div class="text-xs font-semibold text-[var(--text-muted)]" x-text="'+' + m.qty + ' ' + m.selectedUnit.unit"></div>
                                   </div>
                                 </button>
@@ -2935,7 +2935,7 @@
                                     <div class="mt-0.5 text-[11px] text-[var(--text-muted)]" x-text="m.product.rack + ' · ' + formatStockBreakdown(m.product)"></div>
                                   </div>
                                   <div class="mt-1 flex items-center justify-between text-xs font-bold text-[#163300] dark:text-[#9FE870]">
-                                    <span class="tabular-nums" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty))"></span>
+                                    <span class="tabular-nums" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty, m.product.id))"></span>
                                     <span class="text-[11px]" x-text="'+' + m.qty + ' ' + m.selectedUnit.unit"></span>
                                   </div>
                                 </button>
@@ -2972,7 +2972,7 @@
                                       <span> · Stok <span x-text="formatStockBreakdown(p)"></span></span>
                                     </div>
                                   </div>
-                                  <div class="shrink-0 text-right text-sm font-bold tabular-nums whitespace-nowrap text-[var(--text-primary)]" x-text="formatRp(unitPriceFor(p.units[0]))"></div>
+                                  <div class="shrink-0 text-right text-sm font-bold tabular-nums whitespace-nowrap text-[var(--text-primary)]" x-text="formatRp(unitPriceFor(p.units[0], 1, p.id))"></div>
                                 </button>
                               </li>
                             </template>
@@ -3480,7 +3480,7 @@
                           </div>
                         </div>
                         <div class="shrink-0 text-right whitespace-nowrap">
-                          <div class="text-sm font-bold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty))"></div>
+                          <div class="text-sm font-bold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty, m.product.id))"></div>
                           <div class="text-xs font-semibold text-[var(--text-muted)]" x-text="'+' + m.qty + ' ' + m.selectedUnit.unit"></div>
                         </div>
                       </button>
@@ -3501,7 +3501,7 @@
                           <div class="mt-0.5 text-[11px] text-[var(--text-muted)]" x-text="m.product.rack + ' · ' + formatStockBreakdown(m.product)"></div>
                         </div>
                         <div class="mt-1 flex items-center justify-between text-xs font-bold text-[#163300] dark:text-[#9FE870]">
-                          <span class="tabular-nums" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty))"></span>
+                          <span class="tabular-nums" x-text="formatRp(unitPriceFor(m.selectedUnit, m.qty, m.product.id))"></span>
                           <span class="text-[11px]" x-text="'+' + m.qty + ' ' + m.selectedUnit.unit"></span>
                         </div>
                       </button>
@@ -3637,7 +3637,7 @@
                           <div class="truncate text-sm font-semibold text-[var(--text-primary)]" x-text="p.name"></div>
                           <div class="truncate text-xs text-[var(--text-muted)]"><span class="font-mono font-bold" x-text="p.rack"></span> · Stok <span x-text="formatStockBreakdown(p)"></span></div>
                         </div>
-                        <div class="shrink-0 text-right text-sm font-bold tabular-nums whitespace-nowrap" x-text="formatRp(unitPriceFor(p.units[0]))"></div>
+                        <div class="shrink-0 text-right text-sm font-bold tabular-nums whitespace-nowrap" x-text="formatRp(unitPriceFor(p.units[0], 1, p.id))"></div>
                       </button>
                     </li>
                   </template>

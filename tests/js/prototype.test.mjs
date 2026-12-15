@@ -1086,3 +1086,106 @@ test('goToPayStep queues unaudited products before entering payment', () => {
   assert.equal(app.txStep, 2);
   assert.equal(app.payMethod, 'CASH');
 });
+
+test('changeCartItemUnit merges duplicate product+unit rows and recomputes wholesale price', () => {
+  const app = createPosApp();
+  const unitPcs = {
+    unit: 'PCS',
+    conversion: 1,
+    retail_price: 15000,
+    wholesale_min_qty: 5,
+    wholesale_price: 12000,
+  };
+  const unitDus = {
+    unit: 'DUS',
+    conversion: 10,
+    retail_price: 140000,
+    wholesale_min_qty: null,
+    wholesale_price: null,
+  };
+  app.products = [
+    {
+      id: 'p1',
+      name: 'Kopi Bubuk',
+      sku: 'KP-1',
+      rack: 'R1',
+      cost_price: 10000,
+      units: [unitPcs, unitDus],
+    },
+  ];
+  app.customers = [{ id: 1, name: 'Pembeli Umum', is_default: true }];
+  app.selectedCustomerId = 1;
+  app.cart = [
+    {
+      product_id: 'p1',
+      name: 'Kopi Bubuk',
+      unit: 'PCS',
+      conversion: 1,
+      qty: 3,
+      unit_price: 15000,
+      unit_hpp: 10000,
+      units: [unitPcs, unitDus],
+    },
+    {
+      product_id: 'p1',
+      name: 'Kopi Bubuk',
+      unit: 'DUS',
+      conversion: 10,
+      qty: 2,
+      unit_price: 140000,
+      unit_hpp: 100000,
+      units: [unitPcs, unitDus],
+    },
+  ];
+
+  app.changeCartItemUnit(1, unitPcs);
+
+  assert.equal(app.cart.length, 1);
+  assert.equal(app.cart[0].unit, 'PCS');
+  assert.equal(app.cart[0].qty, 5);
+  assert.equal(app.cart[0].unit_price, 12000);
+  assert.match(app.cart[0].price_reason, /Grosir/);
+});
+
+test('logoutApiSession clears all sensitive API state', async () => {
+  const app = createPosApp();
+  app.dataSource = 'api';
+  app.apiAuthenticated = true;
+  app.authForm.tenant_slug = '';
+  app.products = [{ id: 1, name: 'Rahasia', cost_price: 12345 }];
+  app.customers = [{ id: 2, name: 'SPPG' }];
+  app.selectedCustomerId = 2;
+  app.shift = { status: 'OPEN', expected_cash: 500000 };
+  app.shiftHistory = [{ id: 9 }];
+  app.lastClosedSummary = { expected_cash: 500000, variance: 0 };
+  app.apiReportSummary = { net: 1 };
+  app.cart = [{ product_id: 1, unit: 'PCS', qty: 1 }];
+  app.editingOrderId = 42;
+  app.activeOrderDetail = { id: 42, status: 'PENDING' };
+  app.activeProductDetail = { id: 1 };
+  app.orders = [{ id: 42 }];
+  app._ordersEtag = '"orders-old"';
+  app._productsEtag = '"products-old"';
+  app._pendingIdemKey = 'idem-old';
+  app.stopQrisCameraScan = () => {};
+  app.closeMobileDrawer = () => {};
+  app.pushToast = () => {};
+
+  await app.logoutApiSession();
+
+  assert.deepEqual(app.products, []);
+  assert.deepEqual(app.customers, []);
+  assert.equal(app.selectedCustomerId, 1);
+  assert.equal(app.shift, null);
+  assert.deepEqual(app.shiftHistory, []);
+  assert.equal(app.lastClosedSummary, null);
+  assert.equal(app.apiReportSummary, null);
+  assert.deepEqual(app.cart, []);
+  assert.equal(app.editingOrderId, null);
+  assert.equal(app.activeOrderDetail, null);
+  assert.equal(app.activeProductDetail, null);
+  assert.deepEqual(app.orders, []);
+  assert.equal(app._ordersEtag, '');
+  assert.equal(app._productsEtag, '');
+  assert.equal(app._pendingIdemKey, '');
+});
