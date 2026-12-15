@@ -306,7 +306,10 @@ func (s *Service) ProductsETag(ctx context.Context, tenantID pgtype.UUID, role s
 	if isManagementRole(role) {
 		prefix = "mgmt"
 	}
-	raw := fmt.Sprintf("v2|%s|%d|%d|%d|%d", prefix, fp.ProductCount, fingerprintUnixNano(fp.MaxUpdatedAt), fp.UnitCount, fp.BatchCount)
+	raw := fmt.Sprintf("v3|%s|%d|%d|%s|%d|%s|%d|%s",
+		prefix, fp.ProductCount, fingerprintUnixNano(fp.MaxUpdatedAt),
+		formatNum(fp.StockSum, 3), fp.UnitCount, formatNum(fp.UnitPriceSum, 0),
+		fp.BatchCount, formatNum(fp.BatchQtySum, 3))
 	sum := sha256.Sum256([]byte(raw))
 	return `"` + hex.EncodeToString(sum[:12]) + `"`, nil
 }
@@ -516,14 +519,33 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 	}
 
 	if in.TrackExpiry || len(in.Batches) > 0 {
-		if err := q.DeleteProductBatchesByProduct(ctx, sqlc.DeleteProductBatchesByProductParams{
+		existingBatches, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
 			TenantID:  tenantID,
 			ProductID: productID,
-		}); err != nil {
-			return ProductOwnerView{}, fmt.Errorf("clear batches: %w", err)
+		})
+		if err != nil {
+			return ProductOwnerView{}, fmt.Errorf("list existing batches: %w", err)
 		}
-		if err := replaceBatches(ctx, q, tenantID, productID, in.CostPrice, in.Batches, mode); err != nil {
+		if err := syncUpdateBatches(ctx, q, tenantID, productID, in.CostPrice, in.Batches, mode, existingBatches); err != nil {
 			return ProductOwnerView{}, err
+		}
+	}
+
+	if oldStock := db.FloatFromNumeric(existing.CurrentStock); math.Abs(stock-oldStock) > 0.0001 {
+		unitCost := in.CostPrice
+		if unitCost <= 0 {
+			unitCost = db.FloatFromNumeric(existing.CostPrice)
+		}
+		if _, err := q.InsertStockMovement(ctx, sqlc.InsertStockMovementParams{
+			TenantID:     tenantID,
+			ProductID:    productID,
+			MovementType: "ADJUSTMENT",
+			QtyDelta:     db.NumericFromFloat(roundQty3(stock-oldStock), 3),
+			UnitCost:     db.NumericFromFloat(unitCost, 4),
+			Reason:       "Edit Barang",
+			CreatedBy:    actorID,
+		}); err != nil {
+			return ProductOwnerView{}, fmt.Errorf("insert adjustment movement: %w", err)
 		}
 	}
 
@@ -699,6 +721,19 @@ func (s *Service) QuickEditProduct(
 			CreatedBy:    actorID,
 		}); err != nil {
 			return ProductOwnerView{}, fmt.Errorf("insert stock movement: %w", err)
+		}
+	}
+
+	batchRows, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return ProductOwnerView{}, fmt.Errorf("list batches: %w", err)
+	}
+	if existing.TrackExpiry || len(batchRows) > 0 {
+		if err := reconcileBatchesToStock(ctx, q, tenantID, productID, batchRows, stock, newCost); err != nil {
+			return ProductOwnerView{}, err
 		}
 	}
 
@@ -931,7 +966,7 @@ func (s *Service) StockIn(ctx context.Context, tenantID, actorID, productID pgty
 		if in.SellPrice > 0 {
 			customSell = pgtype.Int8{Int64: in.SellPrice, Valid: true}
 		}
-		code := fmt.Sprintf("IN-%04d", time.Now().UnixMilli()%10000)
+		code := newStockInBatchCode(time.Now())
 		b, err := q.UpsertProductBatch(ctx, sqlc.UpsertProductBatchParams{
 			TenantID:        tenantID,
 			ProductID:       productID,
@@ -1053,10 +1088,25 @@ func (s *Service) WriteOff(ctx context.Context, tenantID, actorID, productID pgt
 		return WriteOffResult{}, fmt.Errorf("lock product: %w", err)
 	}
 
+	batchCode := strings.TrimSpace(in.BatchCode)
+	if batchCode == "" {
+		if prod.TrackExpiry {
+			return WriteOffResult{}, ErrBatchNotFound
+		}
+		res, err := writeOffWithoutBatch(ctx, q, tenantID, actorID, prod, productID, roundQty3(in.Qty), wType, in.Reason)
+		if err != nil {
+			return WriteOffResult{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return WriteOffResult{}, fmt.Errorf("commit write-off: %w", err)
+		}
+		return res, nil
+	}
+
 	batch, err := q.LockProductBatchByCode(ctx, sqlc.LockProductBatchByCodeParams{
 		TenantID:  tenantID,
 		ProductID: productID,
-		BatchCode: strings.TrimSpace(in.BatchCode),
+		BatchCode: batchCode,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1367,50 +1417,206 @@ func syncUnits(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.
 	return nil
 }
 
+// upsertInputBatch menyimpan satu batch dari form barang dan mengembalikan
+// kode batch final (dibuat otomatis bila form mengosongkannya).
+func upsertInputBatch(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, defaultCost float64, b BatchInput, idx int, mode strangleMode) (string, error) {
+	expDate, err := parseExpiryForMode(b.ExpiryDate, mode)
+	if err != nil {
+		return "", err
+	}
+	code := strings.TrimSpace(b.Code)
+	if code == "" {
+		code = fmt.Sprintf("B-%04d-%d", time.Now().UnixMilli()%10000, idx+1)
+	}
+	uCost := b.UnitCost
+	if uCost <= 0 {
+		uCost = defaultCost
+	}
+	if mode.enforcing() {
+		uCost = roundCost4(uCost)
+	}
+	var customSell pgtype.Int8
+	if b.SellPrice != nil && *b.SellPrice > 0 {
+		customSell = pgtype.Int8{Int64: *b.SellPrice, Valid: true}
+	}
+	recAt := time.Now().UTC()
+	if b.ReceivedAt != "" {
+		if parsed, err := time.Parse(time.RFC3339, b.ReceivedAt); err == nil {
+			recAt = parsed
+		}
+	}
+	qty := math.Max(0, roundQty3(b.RemainingQty))
+	if _, err := q.UpsertProductBatch(ctx, sqlc.UpsertProductBatchParams{
+		TenantID:        tenantID,
+		ProductID:       productID,
+		BatchCode:       code,
+		ExpiryDate:      expDate,
+		InitialQty:      db.NumericFromFloat(qty, 3),
+		RemainingQty:    db.NumericFromFloat(qty, 3),
+		UnitCost:        db.NumericFromFloat(uCost, 4),
+		CustomSellPrice: customSell,
+		Notes:           strings.TrimSpace(b.Notes),
+		ReceivedAt:      pgtype.Timestamptz{Time: recAt, Valid: true},
+	}); err != nil {
+		return "", fmt.Errorf("upsert batch %s: %w", code, err)
+	}
+	return code, nil
+}
+
 func replaceBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, defaultCost float64, batches []BatchInput, mode strangleMode) error {
 	for idx, b := range batches {
-		expDate, err := parseExpiryForMode(b.ExpiryDate, mode)
-		if err != nil {
+		if _, err := upsertInputBatch(ctx, q, tenantID, productID, defaultCost, b, idx, mode); err != nil {
 			return err
-		}
-		code := strings.TrimSpace(b.Code)
-		if code == "" {
-			code = fmt.Sprintf("B-%04d-%d", time.Now().UnixMilli()%10000, idx+1)
-		}
-		uCost := b.UnitCost
-		if uCost <= 0 {
-			uCost = defaultCost
-		}
-		if mode.enforcing() {
-			uCost = roundCost4(uCost)
-		}
-		var customSell pgtype.Int8
-		if b.SellPrice != nil && *b.SellPrice > 0 {
-			customSell = pgtype.Int8{Int64: *b.SellPrice, Valid: true}
-		}
-		recAt := time.Now().UTC()
-		if b.ReceivedAt != "" {
-			if parsed, err := time.Parse(time.RFC3339, b.ReceivedAt); err == nil {
-				recAt = parsed
-			}
-		}
-		qty := math.Max(0, roundQty3(b.RemainingQty))
-		if _, err := q.UpsertProductBatch(ctx, sqlc.UpsertProductBatchParams{
-			TenantID:        tenantID,
-			ProductID:       productID,
-			BatchCode:       code,
-			ExpiryDate:      expDate,
-			InitialQty:      db.NumericFromFloat(qty, 3),
-			RemainingQty:    db.NumericFromFloat(qty, 3),
-			UnitCost:        db.NumericFromFloat(uCost, 4),
-			CustomSellPrice: customSell,
-			Notes:           strings.TrimSpace(b.Notes),
-			ReceivedAt:      pgtype.Timestamptz{Time: recAt, Valid: true},
-		}); err != nil {
-			return fmt.Errorf("upsert batch %s: %w", code, err)
 		}
 	}
 	return nil
+}
+
+// syncUpdateBatches memperbarui/menambah batch dari form Edit Barang tanpa
+// menghapus baris yang sudah direferensikan order_item_batches. Batch lama yang
+// tidak lagi ada di form hanya dinolkan sisa stoknya.
+func syncUpdateBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, defaultCost float64, batches []BatchInput, mode strangleMode, existing []sqlc.ProductBatch) error {
+	wanted := make(map[string]bool, len(batches))
+	for idx, b := range batches {
+		code, err := upsertInputBatch(ctx, q, tenantID, productID, defaultCost, b, idx, mode)
+		if err != nil {
+			return err
+		}
+		wanted[code] = true
+	}
+	for _, eb := range existing {
+		if wanted[eb.BatchCode] || db.FloatFromNumeric(eb.RemainingQty) <= 0 {
+			continue
+		}
+		if _, err := q.UpdateProductBatchRemaining(ctx, sqlc.UpdateProductBatchRemainingParams{
+			ID:           eb.ID,
+			TenantID:     tenantID,
+			ProductID:    productID,
+			RemainingQty: db.NumericFromFloat(0, 3),
+		}); err != nil {
+			return fmt.Errorf("zero removed batch %s: %w", eb.BatchCode, err)
+		}
+	}
+	return nil
+}
+
+// reconcileBatchesToStock menyesuaikan lapisan batch agar total remaining_qty
+// sama dengan stok fisik hasil Cek Cepat. Kenaikan ditambahkan ke batch terakhir;
+// penurunan dipotong FEFO (expiry terdekat lebih dulu).
+func reconcileBatchesToStock(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, batches []sqlc.ProductBatch, targetStock, unitCost float64) error {
+	sum := 0.0
+	for _, b := range batches {
+		sum += math.Max(0, db.FloatFromNumeric(b.RemainingQty))
+	}
+	diff := roundQty3(targetStock - sum)
+	if math.Abs(diff) < 0.0001 {
+		return nil
+	}
+
+	if diff > 0 {
+		if len(batches) == 0 {
+			_, err := q.UpsertProductBatch(ctx, sqlc.UpsertProductBatchParams{
+				TenantID:     tenantID,
+				ProductID:    productID,
+				BatchCode:    newStockInBatchCode(time.Now()),
+				ExpiryDate:   pgtype.Date{Valid: false},
+				InitialQty:   db.NumericFromFloat(diff, 3),
+				RemainingQty: db.NumericFromFloat(diff, 3),
+				UnitCost:     db.NumericFromFloat(unitCost, 4),
+				Notes:        "Penyesuaian Cek Cepat",
+				ReceivedAt:   pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("create adjustment batch: %w", err)
+			}
+			return nil
+		}
+		last := batches[len(batches)-1]
+		next := roundQty3(db.FloatFromNumeric(last.RemainingQty) + diff)
+		return updateBatchRemaining(ctx, q, tenantID, productID, last.ID, next)
+	}
+
+	need := -diff
+	for _, b := range batches {
+		if need < 0.0001 {
+			break
+		}
+		rem := math.Max(0, db.FloatFromNumeric(b.RemainingQty))
+		if rem < 0.0001 {
+			continue
+		}
+		take := math.Min(rem, need)
+		if err := updateBatchRemaining(ctx, q, tenantID, productID, b.ID, roundQty3(rem-take)); err != nil {
+			return err
+		}
+		need = roundQty3(need - take)
+	}
+	return nil
+}
+
+func updateBatchRemaining(ctx context.Context, q *sqlc.Queries, tenantID, productID, batchID pgtype.UUID, remaining float64) error {
+	if _, err := q.UpdateProductBatchRemaining(ctx, sqlc.UpdateProductBatchRemainingParams{
+		ID:           batchID,
+		TenantID:     tenantID,
+		ProductID:    productID,
+		RemainingQty: db.NumericFromFloat(math.Max(0, roundQty3(remaining)), 3),
+	}); err != nil {
+		return fmt.Errorf("update batch remaining: %w", err)
+	}
+	return nil
+}
+
+// writeOffWithoutBatch mencatat penarikan stok untuk produk tanpa batch
+// (mis. barang tanpa masa kadaluarsa) langsung ke products.current_stock.
+func writeOffWithoutBatch(ctx context.Context, q *sqlc.Queries, tenantID, actorID pgtype.UUID, prod sqlc.Product, productID pgtype.UUID, qty float64, wType, reason string) (WriteOffResult, error) {
+	rem := math.Max(0, roundQty3(db.FloatFromNumeric(prod.CurrentStock)))
+	if qty > rem {
+		return WriteOffResult{}, fmt.Errorf("stok tersisa %.3f, tidak cukup untuk ditarik %.3f", rem, qty)
+	}
+	newStock := roundQty3(rem - qty)
+	if _, err := q.UpdateProductStockAndCost(ctx, sqlc.UpdateProductStockAndCostParams{
+		ID:           productID,
+		TenantID:     tenantID,
+		CurrentStock: db.NumericFromFloat(newStock, 3),
+		CostPrice:    prod.CostPrice,
+	}); err != nil {
+		return WriteOffResult{}, fmt.Errorf("update product stock: %w", err)
+	}
+
+	unitCost := db.FloatFromNumeric(prod.CostPrice)
+	var lossAmount int64
+	movType := "WRITE_OFF_RETURN"
+	if wType == "EXPIRED_DAMAGED" {
+		movType = "WRITE_OFF_DAMAGED"
+		lossAmount = int64(math.Round(qty * unitCost))
+	}
+	if _, err := q.InsertStockMovement(ctx, sqlc.InsertStockMovementParams{
+		TenantID:     tenantID,
+		ProductID:    productID,
+		MovementType: movType,
+		QtyDelta:     db.NumericFromFloat(-qty, 3),
+		UnitCost:     db.NumericFromFloat(unitCost, 4),
+		LossAmount:   lossAmount,
+		Reason:       strings.TrimSpace(reason),
+		CreatedBy:    actorID,
+	}); err != nil {
+		return WriteOffResult{}, fmt.Errorf("insert write-off movement: %w", err)
+	}
+	return WriteOffResult{
+		ProductID:  productID.String(),
+		Type:       wType,
+		Qty:        qty,
+		LossAmount: lossAmount,
+		NewStock:   newStock,
+	}, nil
+}
+
+// newStockInBatchCode menghasilkan kode batch unik agar StockIn beruntun tidak
+// menimpa remaining_qty batch lama lewat ON CONFLICT.
+func newStockInBatchCode(now time.Time) string {
+	suf := make([]byte, 3)
+	_, _ = rand.Read(suf)
+	return fmt.Sprintf("IN-%s-%s", now.Format("20060102"), strings.ToUpper(hex.EncodeToString(suf)))
 }
 
 func parseNullableDate(s string) (pgtype.Date, error) {

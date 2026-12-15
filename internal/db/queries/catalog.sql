@@ -7,8 +7,11 @@ ORDER BY created_at DESC, name ASC;
 SELECT
     COUNT(*)::bigint AS product_count,
     COALESCE(MAX(updated_at), TIMESTAMPTZ 'epoch') AS max_updated_at,
+    COALESCE(SUM(current_stock), 0)::numeric AS stock_sum,
     (SELECT COUNT(*)::bigint FROM product_units pu WHERE pu.tenant_id = $1) AS unit_count,
-    (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count
+    (SELECT COALESCE(SUM(pu.retail_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_price_sum,
+    (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count,
+    (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum
 FROM products
 WHERE tenant_id = $1;
 

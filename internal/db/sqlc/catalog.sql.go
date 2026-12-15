@@ -122,17 +122,23 @@ const getCatalogFingerprintByTenant = `-- name: GetCatalogFingerprintByTenant :o
 SELECT
     COUNT(*)::bigint AS product_count,
     COALESCE(MAX(updated_at), TIMESTAMPTZ 'epoch') AS max_updated_at,
+    COALESCE(SUM(current_stock), 0)::numeric AS stock_sum,
     (SELECT COUNT(*)::bigint FROM product_units pu WHERE pu.tenant_id = $1) AS unit_count,
-    (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count
+    (SELECT COALESCE(SUM(pu.retail_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_price_sum,
+    (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count,
+    (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum
 FROM products
 WHERE tenant_id = $1
 `
 
 type GetCatalogFingerprintByTenantRow struct {
-	ProductCount int64       `json:"product_count"`
-	MaxUpdatedAt interface{} `json:"max_updated_at"`
-	UnitCount    int64       `json:"unit_count"`
-	BatchCount   int64       `json:"batch_count"`
+	ProductCount int64          `json:"product_count"`
+	MaxUpdatedAt interface{}    `json:"max_updated_at"`
+	StockSum     pgtype.Numeric `json:"stock_sum"`
+	UnitCount    int64          `json:"unit_count"`
+	UnitPriceSum pgtype.Numeric `json:"unit_price_sum"`
+	BatchCount   int64          `json:"batch_count"`
+	BatchQtySum  pgtype.Numeric `json:"batch_qty_sum"`
 }
 
 func (q *Queries) GetCatalogFingerprintByTenant(ctx context.Context, tenantID pgtype.UUID) (GetCatalogFingerprintByTenantRow, error) {
@@ -141,8 +147,11 @@ func (q *Queries) GetCatalogFingerprintByTenant(ctx context.Context, tenantID pg
 	err := row.Scan(
 		&i.ProductCount,
 		&i.MaxUpdatedAt,
+		&i.StockSum,
 		&i.UnitCount,
+		&i.UnitPriceSum,
 		&i.BatchCount,
+		&i.BatchQtySum,
 	)
 	return i, err
 }

@@ -1104,7 +1104,7 @@ export function formatBatchAllocations(item, baseUnit = '') {
   }
   const suffix = baseUnit ? ` ${baseUnit}` : '';
   return item.batch_allocations
-    .map((al) => `${roundQty(al.qty)}${suffix} ${al.code} (@${formatRp(al.unit_cost)})`)
+    .map((al) => `${roundQty(al.qty_base ?? al.qty)}${suffix} ${al.batch_code ?? al.code} (@${formatRp(al.unit_cost)})`)
     .join(' + ');
 }
 
@@ -6730,6 +6730,18 @@ export function createPosApp() {
               reason: f.reason.trim(),
             });
             await this.syncApiCatalogAndCustomers();
+            const fresh = this.products.find((p) => String(p.id) === String(prod.id)) || prod;
+            if (this.editProductForm?.id === prod.id) {
+              this.editProductForm.stock = fresh.stock;
+              this.editProductForm.batches = sortBatchesFefo(fresh.batches || []).map((b) => ({
+                code: b.code,
+                expiry_date: b.expiry_date || '',
+                remaining_qty: String(b.remaining_qty ?? 0),
+                unit_cost: String(b.unit_cost ?? fresh.cost_price ?? 0),
+                notes: b.notes || '',
+                received_at: b.received_at || new Date().toISOString(),
+              }));
+            }
             this.closeDialog('writeOffDialog');
             this.pushToast(
               res.type === 'EXPIRED_DAMAGED'

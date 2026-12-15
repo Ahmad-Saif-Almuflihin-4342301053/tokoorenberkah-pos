@@ -17,6 +17,7 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/catalog"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/storage"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -663,5 +664,319 @@ func TestCatalogEnforceModeCanonicalSkuIsTenantScoped(t *testing.T) {
 	jsonA, _ := json.Marshal(listA)
 	if len(listA) != 1 || !strings.Contains(string(jsonA), "Kopi A") {
 		t.Fatalf("katalog tenant A tidak boleh berubah: %s", string(jsonA))
+	}
+}
+
+// --- Sesi #2: sinkronisasi stok fisik, batch, & write-off non-batch ---
+
+func batchState(t *testing.T, pool *pgxpool.Pool, tenantID, productID pgtype.UUID) (float64, int) {
+	t.Helper()
+	var sum float64
+	var count int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT COALESCE(SUM(remaining_qty), 0)::double precision, COUNT(*)
+		 FROM product_batches WHERE tenant_id = $1 AND product_id = $2`,
+		tenantID, productID).Scan(&sum, &count); err != nil {
+		t.Fatalf("query batch state: %v", err)
+	}
+	return sum, count
+}
+
+func TestQuickEditProductSyncsBatchLayerToPhysicalStock(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Cek Cepat Batch",
+		FullName:  "Owner Cek Cepat",
+		Email:     fmt.Sprintf("qcbatch-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Sirup Batch",
+		CostPrice:   1000,
+		TrackExpiry: true,
+		Batches:     []catalog.BatchInput{{Code: "SB-01", ExpiryDate: "2027-02-01", RemainingQty: 10, UnitCost: 1000}},
+		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 1500}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	after, err := catSvc.QuickEditProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.QuickEditInput{
+		UnitName:    "PCS",
+		CostPrice:   1000,
+		RetailPrice: 1500,
+		Stock:       25,
+	}, "pos_quick_edit")
+	if err != nil {
+		t.Fatalf("QuickEditProduct: %v", err)
+	}
+	if after.Stock != 25 {
+		t.Fatalf("expected header stock 25, got %.3f", after.Stock)
+	}
+	sum, _ := batchState(t, pool, owner.Principal.TenantID, prodUUID)
+	if math.Abs(sum-25) > 0.0001 {
+		t.Fatalf("expected batch sum 25, got %.3f", sum)
+	}
+
+	var adjustCount int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM stock_movements
+		 WHERE tenant_id = $1 AND product_id = $2 AND movement_type = 'ADJUSTMENT' AND qty_delta = 15`,
+		owner.Principal.TenantID, prodUUID).Scan(&adjustCount); err != nil {
+		t.Fatalf("query adjustment movement: %v", err)
+	}
+	if adjustCount != 1 {
+		t.Fatalf("expected 1 ADJUSTMENT movement of +15, got %d", adjustCount)
+	}
+}
+
+func TestUpdateProductPreservesBatchRowsAndZeroesRemoved(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Edit Batch",
+		FullName:  "Owner Edit Batch",
+		Email:     fmt.Sprintf("editbatch-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Kopi Batch",
+		CostPrice:   2000,
+		TrackExpiry: true,
+		Batches: []catalog.BatchInput{
+			{Code: "KB-01", ExpiryDate: "2027-01-01", RemainingQty: 10, UnitCost: 2000},
+			{Code: "KB-02", ExpiryDate: "2027-06-01", RemainingQty: 5, UnitCost: 2000},
+		},
+		Units: []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 3000}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	var beforeID pgtype.UUID
+	if err := pool.QueryRow(ctx,
+		`SELECT id FROM product_batches WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-01'`,
+		owner.Principal.TenantID, prodUUID).Scan(&beforeID); err != nil {
+		t.Fatalf("query batch id: %v", err)
+	}
+
+	updated, err := catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.SaveProductInput{
+		Name:        "Kopi Batch",
+		Rack:        "RAK A1",
+		CostPrice:   2000,
+		TrackExpiry: true,
+		Batches:     []catalog.BatchInput{{Code: "KB-01", ExpiryDate: "2027-01-01", RemainingQty: 8, UnitCost: 2000}},
+		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 3000}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateProduct: %v", err)
+	}
+	if updated.Stock != 8 {
+		t.Fatalf("expected stock 8, got %.3f", updated.Stock)
+	}
+
+	var afterID pgtype.UUID
+	var removedQty float64
+	if err := pool.QueryRow(ctx,
+		`SELECT id, remaining_qty::double precision FROM product_batches
+		 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-01'`,
+		owner.Principal.TenantID, prodUUID).Scan(&afterID, &removedQty); err != nil {
+		t.Fatalf("query kept batch: %v", err)
+	}
+	if afterID != beforeID || removedQty != 8 {
+		t.Fatalf("expected batch KB-01 preserved (id same, qty 8), got id-same=%v qty=%.3f", afterID == beforeID, removedQty)
+	}
+
+	var zeroed float64
+	if err := pool.QueryRow(ctx,
+		`SELECT remaining_qty::double precision FROM product_batches
+		 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-02'`,
+		owner.Principal.TenantID, prodUUID).Scan(&zeroed); err != nil {
+		t.Fatalf("removed batch must still exist (not deleted): %v", err)
+	}
+	if zeroed != 0 {
+		t.Fatalf("expected removed batch remaining 0, got %.3f", zeroed)
+	}
+
+	var adjustCount int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM stock_movements
+		 WHERE tenant_id = $1 AND product_id = $2 AND movement_type = 'ADJUSTMENT' AND qty_delta = -7`,
+		owner.Principal.TenantID, prodUUID).Scan(&adjustCount); err != nil {
+		t.Fatalf("query adjustment: %v", err)
+	}
+	if adjustCount != 1 {
+		t.Fatalf("expected 1 ADJUSTMENT movement of -7, got %d", adjustCount)
+	}
+}
+
+func TestStockInConsecutiveCreatesUniqueBatches(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Stok Beruntun",
+		FullName:  "Owner Stok Beruntun",
+		Email:     fmt.Sprintf("stockuniq-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Teh Batch",
+		CostPrice:   1000,
+		TrackExpiry: true,
+		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 1500}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	for i := 0; i < 2; i++ {
+		if _, err := catSvc.StockIn(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.StockInInput{
+			UnitName:     "PCS",
+			Qty:          10,
+			UnitBuyPrice: 1000,
+			ExpiryDate:   "2027-03-01",
+			Notes:        "kulakan",
+		}); err != nil {
+			t.Fatalf("StockIn #%d: %v", i+1, err)
+		}
+	}
+
+	sum, count := batchState(t, pool, owner.Principal.TenantID, prodUUID)
+	if count != 2 || math.Abs(sum-20) > 0.0001 {
+		t.Fatalf("expected 2 unique batches with sum 20, got count=%d sum=%.3f", count, sum)
+	}
+	var distinct int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(DISTINCT batch_code) FROM product_batches WHERE tenant_id = $1 AND product_id = $2`,
+		owner.Principal.TenantID, prodUUID).Scan(&distinct); err != nil {
+		t.Fatalf("query distinct codes: %v", err)
+	}
+	if distinct != 2 {
+		t.Fatalf("expected 2 distinct batch codes, got %d", distinct)
+	}
+}
+
+func TestWriteOffNonBatchProduct(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Non Batch",
+		FullName:  "Owner Non Batch",
+		Email:     fmt.Sprintf("nonbatch-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Gula Non Batch",
+		CostPrice:   500,
+		TrackExpiry: false,
+		Stock:       100,
+		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 800}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	dmg, err := catSvc.WriteOff(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.WriteOffInput{
+		Qty:    20,
+		Type:   "EXPIRED_DAMAGED",
+		Reason: "rusak",
+	})
+	if err != nil {
+		t.Fatalf("WriteOff EXPIRED_DAMAGED: %v", err)
+	}
+	if dmg.LossAmount != 10000 || dmg.NewStock != 80 || dmg.BatchCode != "" {
+		t.Fatalf("unexpected non-batch damaged write-off: %+v", dmg)
+	}
+
+	ret, err := catSvc.WriteOff(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.WriteOffInput{
+		Qty:  30,
+		Type: "RETURN_SUPPLIER",
+	})
+	if err != nil {
+		t.Fatalf("WriteOff RETURN_SUPPLIER: %v", err)
+	}
+	if ret.LossAmount != 0 || ret.NewStock != 50 {
+		t.Fatalf("unexpected non-batch return write-off: %+v", ret)
+	}
+
+	var nullBatch int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM stock_movements
+		 WHERE tenant_id = $1 AND product_id = $2
+		   AND movement_type IN ('WRITE_OFF_DAMAGED', 'WRITE_OFF_RETURN') AND batch_id IS NULL`,
+		owner.Principal.TenantID, prodUUID).Scan(&nullBatch); err != nil {
+		t.Fatalf("query non-batch movements: %v", err)
+	}
+	if nullBatch != 2 {
+		t.Fatalf("expected 2 movements with NULL batch_id, got %d", nullBatch)
+	}
+}
+
+func TestCatalogFingerprintTracksBatchQuantity(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Fingerprint",
+		FullName:  "Owner Fingerprint",
+		Email:     fmt.Sprintf("fp-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Fingerprint Batch",
+		CostPrice:   1000,
+		TrackExpiry: true,
+		Batches:     []catalog.BatchInput{{Code: "FP-01", ExpiryDate: "2027-01-01", RemainingQty: 10, UnitCost: 1000}},
+		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 1500}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	etag1, err := catSvc.ProductsETag(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ProductsETag #1: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`UPDATE product_batches SET remaining_qty = remaining_qty + 5
+		 WHERE tenant_id = $1 AND product_id = $2`, owner.Principal.TenantID, prodUUID); err != nil {
+		t.Fatalf("mutate batch directly: %v", err)
+	}
+	etag2, err := catSvc.ProductsETag(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ProductsETag #2: %v", err)
+	}
+	if etag1 == etag2 {
+		t.Fatalf("ETag should change when batch quantity mutates, got %s", etag1)
 	}
 }

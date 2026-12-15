@@ -562,6 +562,19 @@ test('formatStockBreakdown, formatUnitPriceBreakdown, computeStockInConversion, 
     ),
     '80 PCS KP-2601 (@Rp 1.150) + 40 PCS KP-2605 (@Rp 1.300)'
   );
+
+  assert.equal(
+    formatBatchAllocations(
+      {
+        batch_allocations: [
+          { batch_code: 'KP-2601', qty_base: 80, unit_cost: 1150 },
+          { batch_code: 'KP-2605', qty_base: 40, unit_cost: 1300 },
+        ],
+      },
+      'PCS'
+    ),
+    '80 PCS KP-2601 (@Rp 1.150) + 40 PCS KP-2605 (@Rp 1.300)'
+  );
 });
 
 test('Wise Laporan state: unified hero stats, chart bar toggle, top 5 preview, and piutang sub-tab jump', () => {
