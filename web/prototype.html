@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261215b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261215c">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261215b"></script>
+  <script type="module" src="./static/js/app.js?v=20261215c"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -4631,7 +4631,7 @@
       <div class="space-y-4 overflow-y-auto p-5">
         <template x-if="activeReceiptOrder">
           <div class="space-y-3">
-            <pre class="whitespace-pre-wrap rounded-2xl bg-[var(--canvas-subtle)] p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]" data-clarity-mask="true" x-text="buildWhatsAppText(activeReceiptOrder)"></pre>
+            <pre class="whitespace-pre-wrap rounded-2xl bg-[var(--canvas-subtle)] p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]" data-clarity-mask="true" x-text="buildReceiptPreviewText(activeReceiptOrder)"></pre>
             <div data-tour="receipt-actions" class="grid grid-cols-2 gap-2.5">
               <a :href="buildWhatsAppUrl(activeReceiptOrder)" target="_blank" rel="noopener noreferrer" class="flex min-h-[46px] items-center justify-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300]">Kirim Nota WA</a>
               <button
@@ -4640,7 +4640,7 @@
                 :disabled="isPrintingThermal || isConnectingPrinter"
                 :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
                 class="min-h-[46px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]"
-                x-text="isPrintingThermal ? 'Mencetak...' : 'Cetak ' + printerPaperMm + 'mm'">
+                x-text="isPrintingThermal ? 'Mencetak...' : 'Cetak Struk'">
               </button>
             </div>
             <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
@@ -5512,8 +5512,12 @@
           <div style="text-align:center;" x-text="store.address"></div>
           <div style="text-align:center;" data-clarity-mask="true" x-text="'Telp: ' + store.phone"></div>
           <div>--------------------------------</div>
-          <div x-text="'No: ' + activeReceiptOrder.order_number"></div>
-          <div x-text="'Plg: ' + activeReceiptOrder.customer_name"></div>
+          <div x-text="'No: ' + (activeReceiptOrder.order_number || '-')"></div>
+          <div x-text="'Tgl: ' + new Date(activeReceiptOrder.ordered_at || activeReceiptOrder.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })"></div>
+          <template x-if="activeReceiptOrder.created_by_name || activeReceiptOrder.cashier_name">
+            <div x-text="'Kasir: ' + (activeReceiptOrder.created_by_name || activeReceiptOrder.cashier_name)"></div>
+          </template>
+          <div x-text="'Plg: ' + (activeReceiptOrder.customer_name || 'Pembeli Umum')"></div>
           <div x-text="'Sts: ' + statusLabel(activeReceiptOrder.status)"></div>
           <div>--------------------------------</div>
           <template x-for="it in activeReceiptOrder.items" :key="it.sku + it.unit">
@@ -5527,9 +5531,15 @@
           </template>
           <div>--------------------------------</div>
           <template x-if="Number(activeReceiptOrder.discount_total || 0) > 0">
-            <div style="display:flex;justify-content:space-between;">
-              <span>DISKON</span>
-              <span x-text="'-' + formatRp(activeReceiptOrder.discount_total)"></span>
+            <div>
+              <div style="display:flex;justify-content:space-between;">
+                <span>Subtotal</span>
+                <span x-text="formatRp(Number(activeReceiptOrder.subtotal) || (Number(activeReceiptOrder.grand_total || 0) + Number(activeReceiptOrder.discount_total || 0)))"></span>
+              </div>
+              <div style="display:flex;justify-content:space-between;">
+                <span>Diskon</span>
+                <span x-text="'-' + formatRp(activeReceiptOrder.discount_total)"></span>
+              </div>
             </div>
           </template>
           <div style="display:flex;justify-content:space-between;font-weight:bold;">
@@ -5548,19 +5558,23 @@
               </div>
             </div>
           </template>
-          <template x-if="activeReceiptOrder.status !== 'UNPAID' && Number(activeReceiptOrder.cash_received || 0) > 0">
+          <template x-if="activeReceiptOrder.status !== 'UNPAID'">
             <div>
               <div style="display:flex;justify-content:space-between;">
-                <span>Tunai</span>
-                <span x-text="formatRp(activeReceiptOrder.cash_received)"></span>
+                <span>Metode</span>
+                <span x-text="({ CASH: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer' })[activeReceiptOrder.payment_method] || 'Tunai'"></span>
+              </div>
+              <div style="display:flex;justify-content:space-between;">
+                <span x-text="({ CASH: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer' })[activeReceiptOrder.payment_method] === 'Tunai' ? 'Tunai' : 'Bayar'"></span>
+                <span x-text="formatRp(Number(activeReceiptOrder.cash_received || activeReceiptOrder.paid_total || 0))"></span>
               </div>
               <div style="display:flex;justify-content:space-between;font-weight:bold;">
                 <span>Kembalian</span>
-                <span x-text="formatRp(activeReceiptOrder.change_amount ?? Math.max(0, activeReceiptOrder.cash_received - activeReceiptOrder.grand_total))"></span>
+                <span x-text="formatRp(activeReceiptOrder.change_amount ?? Math.max(0, Number(activeReceiptOrder.cash_received || activeReceiptOrder.paid_total || 0) - Number(activeReceiptOrder.grand_total || 0)))"></span>
               </div>
             </div>
           </template>
-          <div style="margin-top:6px;text-align:center;">Terima kasih</div>
+          <div style="margin-top:6px;text-align:center;">Terima kasih sudah berbelanja.</div>
         </div>
       </template>
     </div>

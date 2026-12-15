@@ -31,7 +31,7 @@ import {
   connectBluetoothBlePrinter,
   connectSerialPrinter,
   formatPrinterError,
-} from './thermalPrinter.js?v=20261215b';
+} from './thermalPrinter.js?v=20261215c';
 
 export {
   buildEscPosBytes,
@@ -5930,6 +5930,10 @@ export function createPosApp() {
       lines.push('');
       lines.push('Terima kasih sudah berbelanja.');
       return lines.join('\n');
+    },
+
+    buildReceiptPreviewText(order) {
+      return this.buildWhatsAppText(order).replace(/\*/g, '');
     },
 
     buildWhatsAppUrl(order) {

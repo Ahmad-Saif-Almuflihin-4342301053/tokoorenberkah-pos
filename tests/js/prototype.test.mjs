@@ -949,20 +949,29 @@ test('buildEscPosReceiptBase64 formats test slip & order receipt in 32 and 48 co
     store: { name: 'Toko Oren Berkah', phone: '0812345' },
     order: {
       order_number: 'ORD-001',
+      ordered_at: '2026-12-15T10:30:00+07:00',
       customer_name: 'SPPG Jogoroto',
       items: [{ name: 'Cup Puding', qty: 2, unit: 'SLOP', unit_price: 16500 }],
       grand_total: 33000,
-      paid_total: 50000,
-      change_amount: 17000,
+      paid_total: 33000,
+      cash_received: 33000,
+      payment_method: 'CASH',
+      status: 'PAID',
     },
     columns: 48,
   });
   const txtOrder = Buffer.from(b64Order, 'base64').toString('ascii');
   assert.match(txtOrder, /ORD-001/);
+  assert.match(txtOrder, /Telp: 0812345/);
+  assert.match(txtOrder, /Tgl/);
+  assert.match(txtOrder, /Status/);
+  assert.match(txtOrder, /LUNAS/);
   assert.match(txtOrder, /Cup Puding/);
   assert.match(txtOrder, /TOTAL/);
   assert.match(txtOrder, /33\.000/);
-  assert.match(txtOrder, /KEMBALI/);
+  assert.match(txtOrder, /Kembalian/);
+  assert.match(txtOrder, /Rp 0/);
+  assert.match(txtOrder, /Terima kasih sudah berbelanja\./);
 });
 
 test('parseDecimalInput handles Indonesian thousands/decimal separators safely', () => {
@@ -1402,10 +1411,10 @@ test('buildEscPosBytes prints DISKON before TOTAL only when discount_total > 0',
       columns: 32,
     })
   ).toString('latin1');
-  const discountPos = withDiscount.indexOf('DISKON');
+  const discountPos = withDiscount.indexOf('Diskon');
   const totalPos = withDiscount.indexOf('TOTAL');
-  assert.ok(discountPos >= 0, 'must print DISKON line');
-  assert.ok(discountPos < totalPos, 'DISKON must appear before TOTAL');
+  assert.ok(discountPos >= 0, 'must print Diskon line');
+  assert.ok(discountPos < totalPos, 'Diskon must appear before TOTAL');
   assert.match(withDiscount, /5\.000/);
 
   const withoutDiscount = Buffer.from(
@@ -1415,5 +1424,5 @@ test('buildEscPosBytes prints DISKON before TOTAL only when discount_total > 0',
       columns: 32,
     })
   ).toString('latin1');
-  assert.ok(!withoutDiscount.includes('DISKON'), 'must not print DISKON when discount is zero');
+  assert.ok(!withoutDiscount.includes('Diskon'), 'must not print Diskon when discount is zero');
 });

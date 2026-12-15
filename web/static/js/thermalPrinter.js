@@ -118,7 +118,7 @@ export function buildEscPosRaw({ store = {}, order = null, columns = 32, test = 
     '\n' +
     BOLD_OFF;
   if (store.address) out += clean(store.address) + '\n';
-  if (store.phone) out += clean(store.phone) + '\n';
+  if (store.phone) out += 'Telp: ' + clean(store.phone) + '\n';
   out += sep + ALIGN_LEFT;
 
   if (test || !order) {
@@ -126,8 +126,35 @@ export function buildEscPosRaw({ store = {}, order = null, columns = 32, test = 
     out += 'Printer Bluetooth siap dipakai.\n';
     out += `Waktu: ${new Date().toLocaleTimeString('id-ID')}\n`;
   } else {
-    out += `Nota : ${clean(order.order_number || '-')}\n`;
-    if (order.customer_name) out += `Plg  : ${clean(order.customer_name)}\n`;
+    const statusText = {
+      PAID: 'LUNAS',
+      UNPAID: 'BELUM LUNAS',
+      WAITING_APPROVAL: 'MENUNGGU KONFIRMASI',
+      PENDING: 'ANTREAN',
+      VOIDED: 'DIBATALKAN',
+    }[order.status] || clean(order.status || '-');
+    const fmtDate = (iso) => {
+      const d = new Date(iso);
+      if (!iso || Number.isNaN(d.getTime())) return '-';
+      const fmt = new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const part = (t) => fmt.find((p) => p.type === t)?.value || '';
+      return `${part('day')}/${part('month')}/${part('year')}, ${part('hour')}.${part('minute')}.${part('second')}`;
+    };
+    out += lr('No', clean(order.order_number || '-'));
+    out += lr('Tgl', fmtDate(order.ordered_at || order.created_at));
+    const cashier = order.created_by_name || order.cashier_name;
+    if (cashier) out += lr('Kasir', clean(cashier));
+    out += lr('Plg', clean(order.customer_name || 'Pembeli Umum'));
+    out += lr('Status', statusText);
     out += sep;
     for (const it of order.items || []) {
       out += clean(it.name || '') + '\n';
@@ -138,7 +165,11 @@ export function buildEscPosRaw({ store = {}, order = null, columns = 32, test = 
     }
     out += sep;
     if (Number(order.discount_total || 0) > 0) {
-      out += lr('DISKON', `-${rp(order.discount_total)}`);
+      const subtotal =
+        Number(order.subtotal) ||
+        Number(order.grand_total || 0) + Number(order.discount_total || 0);
+      out += lr('Subtotal', rp(subtotal));
+      out += lr('Diskon', `-${rp(order.discount_total)}`);
     }
     out += BOLD_ON + lr('TOTAL', rp(order.grand_total)) + BOLD_OFF;
     if (order.status === 'UNPAID') {
@@ -152,12 +183,14 @@ export function buildEscPosRaw({ store = {}, order = null, columns = 32, test = 
         order.change_amount != null
           ? Number(order.change_amount)
           : Math.max(0, paid - Number(order.grand_total || 0));
-      if (paid > 0) out += lr('BAYAR', rp(paid));
-      if (change > 0) out += lr('KEMBALI', rp(change));
+      const method = { CASH: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer' }[order.payment_method] || 'Tunai';
+      out += lr('Metode', method);
+      out += lr(method === 'Tunai' ? 'Tunai' : 'Bayar', rp(paid));
+      out += lr('Kembalian', rp(change));
     }
   }
 
-  out += sep + ALIGN_CENTER + 'Terima kasih!\n' + FEED_4_LINES;
+  out += sep + ALIGN_CENTER + 'Terima kasih sudah berbelanja.\n' + FEED_4_LINES;
   return out;
 }
 
