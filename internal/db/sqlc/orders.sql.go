@@ -899,7 +899,7 @@ SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remainin
 WHERE tenant_id = $1
   AND product_id = $2
   AND remaining_qty > 0
-  AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+  AND (expiry_date IS NULL OR expiry_date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date)
 ORDER BY expiry_date ASC NULLS LAST, received_at ASC
 FOR UPDATE
 `
@@ -1084,7 +1084,8 @@ SET status = $3,
     approved_by = $11,
     customer_id = $12,
     customer_name = $13,
-    queue_label = $14
+    queue_label = $14,
+    ordered_at = NOW()
 WHERE id = $1 AND tenant_id = $2
 RETURNING id, tenant_id, order_number, idempotency_key, customer_id, customer_name, queue_label, status, channel, payment_method, grand_total, paid_total, total_hpp, cash_received, change_amount, cash_shift_id, created_by, approved_by, ordered_at, void_reason, voided_by, voided_at
 `
@@ -1154,16 +1155,18 @@ func (q *Queries) UpdateOrderOnConfirm(ctx context.Context, arg UpdateOrderOnCon
 const updateOrderPaymentProgress = `-- name: UpdateOrderPaymentProgress :one
 UPDATE orders
 SET paid_total = $3,
-    status = $4
+    status = $4,
+    payment_method = $5
 WHERE id = $1 AND tenant_id = $2
 RETURNING id, tenant_id, order_number, idempotency_key, customer_id, customer_name, queue_label, status, channel, payment_method, grand_total, paid_total, total_hpp, cash_received, change_amount, cash_shift_id, created_by, approved_by, ordered_at, void_reason, voided_by, voided_at
 `
 
 type UpdateOrderPaymentProgressParams struct {
-	ID        pgtype.UUID `json:"id"`
-	TenantID  pgtype.UUID `json:"tenant_id"`
-	PaidTotal int64       `json:"paid_total"`
-	Status    string      `json:"status"`
+	ID            pgtype.UUID `json:"id"`
+	TenantID      pgtype.UUID `json:"tenant_id"`
+	PaidTotal     int64       `json:"paid_total"`
+	Status        string      `json:"status"`
+	PaymentMethod pgtype.Text `json:"payment_method"`
 }
 
 func (q *Queries) UpdateOrderPaymentProgress(ctx context.Context, arg UpdateOrderPaymentProgressParams) (Order, error) {
@@ -1172,6 +1175,7 @@ func (q *Queries) UpdateOrderPaymentProgress(ctx context.Context, arg UpdateOrde
 		arg.TenantID,
 		arg.PaidTotal,
 		arg.Status,
+		arg.PaymentMethod,
 	)
 	var i Order
 	err := row.Scan(

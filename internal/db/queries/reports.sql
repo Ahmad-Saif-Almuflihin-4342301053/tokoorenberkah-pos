@@ -22,8 +22,8 @@ JOIN orders o ON o.id = op.order_id AND o.tenant_id = op.tenant_id
 WHERE op.tenant_id = $1
   AND op.status = 'CONFIRMED'
   AND o.status IN ('PAID', 'UNPAID')
-  AND o.ordered_at >= $2
-  AND o.ordered_at < $3
+  AND op.paid_at >= $2
+  AND op.paid_at < $3
 GROUP BY op.payment_method;
 
 -- name: ReportWriteOffLoss :one
@@ -33,6 +33,30 @@ WHERE tenant_id = $1
   AND movement_type = 'WRITE_OFF_DAMAGED'
   AND created_at >= $2
   AND created_at < $3;
+
+-- name: ReportWriteOffs :many
+SELECT
+    sm.id,
+    p.name AS product_name,
+    CASE sm.movement_type
+        WHEN 'WRITE_OFF_DAMAGED' THEN 'EXPIRED_DAMAGED'
+        ELSE 'RETURN_SUPPLIER'
+    END AS type,
+    ABS(sm.qty_delta)::double precision AS qty,
+    p.base_unit,
+    sm.reason,
+    COALESCE(pb.batch_code, '') AS batch_code,
+    sm.loss_amount,
+    sm.created_at
+FROM stock_movements sm
+JOIN products p ON p.id = sm.product_id AND p.tenant_id = sm.tenant_id
+LEFT JOIN product_batches pb ON pb.id = sm.batch_id AND pb.tenant_id = sm.tenant_id
+WHERE sm.tenant_id = $1
+  AND sm.movement_type IN ('WRITE_OFF_DAMAGED', 'WRITE_OFF_RETURN')
+  AND sm.created_at >= $2
+  AND sm.created_at < $3
+ORDER BY sm.created_at DESC
+LIMIT 100;
 
 -- name: ReportSalesMatrix :many
 SELECT
@@ -82,7 +106,7 @@ WHERE pb.tenant_id = $1
   AND p.is_active = TRUE
   AND pb.remaining_qty > 0
   AND pb.expiry_date IS NOT NULL
-  AND pb.expiry_date <= CURRENT_DATE + INTERVAL '30 days'
+  AND pb.expiry_date <= (NOW() AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '30 days'
 ORDER BY pb.expiry_date ASC
 LIMIT 50;
 

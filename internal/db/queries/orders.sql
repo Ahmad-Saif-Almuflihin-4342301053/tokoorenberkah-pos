@@ -100,7 +100,8 @@ SET status = $3,
     approved_by = $11,
     customer_id = $12,
     customer_name = $13,
-    queue_label = $14
+    queue_label = $14,
+    ordered_at = NOW()
 WHERE id = $1 AND tenant_id = $2
 RETURNING *;
 
@@ -176,7 +177,7 @@ SELECT * FROM product_batches
 WHERE tenant_id = $1
   AND product_id = $2
   AND remaining_qty > 0
-  AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+  AND (expiry_date IS NULL OR expiry_date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date)
 ORDER BY expiry_date ASC NULLS LAST, received_at ASC
 FOR UPDATE;
 
@@ -206,7 +207,8 @@ WHERE tenant_id = $1 AND id = $2;
 -- name: UpdateOrderPaymentProgress :one
 UPDATE orders
 SET paid_total = $3,
-    status = $4
+    status = $4,
+    payment_method = $5
 WHERE id = $1 AND tenant_id = $2
 RETURNING *;
 

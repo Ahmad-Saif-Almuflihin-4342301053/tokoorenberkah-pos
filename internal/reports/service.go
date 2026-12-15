@@ -48,6 +48,18 @@ type ExpiringBatchItem struct {
 	RemainingQty float64 `json:"remaining_qty"`
 }
 
+type WriteOffItem struct {
+	ID          string  `json:"id"`
+	ProductName string  `json:"product_name"`
+	Type        string  `json:"type"`
+	Qty         float64 `json:"qty"`
+	BaseUnit    string  `json:"base_unit"`
+	Reason      string  `json:"reason"`
+	BatchCode   string  `json:"batch_code"`
+	LossAmount  int64   `json:"loss_amount"`
+	CreatedAt   string  `json:"created_at"`
+}
+
 type Summary struct {
 	Period          string              `json:"period"`
 	PeriodLabel     string              `json:"period_label"`
@@ -70,6 +82,7 @@ type Summary struct {
 	SalesMatrix     []SalesMatrixRow    `json:"sales_matrix"`
 	LowStock        []LowStockItem      `json:"low_stock"`
 	ExpiringBatches []ExpiringBatchItem `json:"expiring_batches"`
+	WriteOffs       []WriteOffItem      `json:"write_offs"`
 }
 
 type Service struct {
@@ -81,10 +94,10 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, queries: sqlc.New(pool)}
 }
 
-// ResolvePeriod resolves period ('today' | '7d' | '30d' | 'custom') into [start, end) bounds in local time.
+// ResolvePeriod resolves period ('today' | '7d' | '30d' | 'custom') into [start, end) bounds in WIB.
 func ResolvePeriod(period, fromStr, toStr string, now time.Time) (start, end time.Time, canonical, label string, err error) {
-	loc := now.Location()
-	y, m, d := now.Date()
+	loc := time.FixedZone("Asia/Jakarta", 7*60*60)
+	y, m, d := now.In(loc).Date()
 	todayStart := time.Date(y, m, d, 0, 0, 0, 0, loc)
 
 	switch strings.ToLower(strings.TrimSpace(period)) {
@@ -130,9 +143,9 @@ func (s *Service) GetSummary(ctx context.Context, tenantID pgtype.UUID, period, 
 	}
 
 	payRows, err := s.queries.ReportPaymentBreakdown(ctx, sqlc.ReportPaymentBreakdownParams{
-		TenantID:    tenantID,
-		OrderedAt:   fromTS,
-		OrderedAt_2: toTS,
+		TenantID: tenantID,
+		PaidAt:   fromTS,
+		PaidAt_2: toTS,
 	})
 	if err != nil {
 		return Summary{}, fmt.Errorf("report payment breakdown: %w", err)
@@ -156,6 +169,29 @@ func (s *Service) GetSummary(ctx context.Context, tenantID pgtype.UUID, period, 
 	})
 	if err != nil {
 		return Summary{}, fmt.Errorf("report write-off loss: %w", err)
+	}
+
+	writeOffRows, err := s.queries.ReportWriteOffs(ctx, sqlc.ReportWriteOffsParams{
+		TenantID:    tenantID,
+		CreatedAt:   fromTS,
+		CreatedAt_2: toTS,
+	})
+	if err != nil {
+		return Summary{}, fmt.Errorf("report write-offs: %w", err)
+	}
+	writeOffs := make([]WriteOffItem, 0, len(writeOffRows))
+	for _, wo := range writeOffRows {
+		writeOffs = append(writeOffs, WriteOffItem{
+			ID:          wo.ID.String(),
+			ProductName: wo.ProductName,
+			Type:        wo.Type,
+			Qty:         wo.Qty,
+			BaseUnit:    wo.BaseUnit,
+			Reason:      wo.Reason,
+			BatchCode:   wo.BatchCode,
+			LossAmount:  wo.LossAmount,
+			CreatedAt:   wo.CreatedAt.Time.UTC().Format(time.RFC3339),
+		})
 	}
 
 	matrixRows, err := s.queries.ReportSalesMatrix(ctx, sqlc.ReportSalesMatrixParams{
@@ -242,6 +278,7 @@ func (s *Service) GetSummary(ctx context.Context, tenantID pgtype.UUID, period, 
 		SalesMatrix:     salesMatrix,
 		LowStock:        lowStock,
 		ExpiringBatches: expiring,
+		WriteOffs:       writeOffs,
 	}, nil
 }
 

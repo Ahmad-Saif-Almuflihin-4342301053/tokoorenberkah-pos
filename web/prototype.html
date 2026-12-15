@@ -2031,11 +2031,11 @@
                   <div class="grid grid-cols-2 gap-2.5 lg:max-w-[360px] lg:ml-auto">
                     <div>
                       <label for="rep-start" class="block text-[11px] font-medium text-[var(--text-muted)]">Dari Tanggal</label>
-                      <input id="rep-start" x-model="reportStartDate" @change="selectedChartBarIndex = null" type="date" class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+                      <input id="rep-start" x-model="reportStartDate" @change="onReportDateChange()" type="date" class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
                     </div>
                     <div>
                       <label for="rep-end" class="block text-[11px] font-medium text-[var(--text-muted)]">Sampai Tanggal</label>
-                      <input id="rep-end" x-model="reportEndDate" @change="selectedChartBarIndex = null" type="date" class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+                      <input id="rep-end" x-model="reportEndDate" @change="onReportDateChange()" type="date" class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
                     </div>
                   </div>
                 </template>
@@ -4943,6 +4943,7 @@
         <div class="min-w-0">
           <h1 id="quickcheck-title" class="truncate text-base font-bold">Cek Cepat Barang</h1>
           <p class="truncate text-xs text-[var(--text-muted)]" x-text="quickCheck.product_name + ' · lengkapi HPP, harga jual & stok fisik.'"></p>
+          <p x-show="quickCheckQueueLabel" class="truncate text-[11px] font-semibold text-[#163300] dark:text-[#9FE870]" x-text="quickCheckQueueLabel"></p>
         </div>
         <button type="button" @click="closeQuickCheckDialog()" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
@@ -4998,7 +4999,7 @@
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="quickCheck.error"></p>
         </template>
         <button type="submit" :disabled="quickCheck.saving" :class="quickCheck.saving ? 'opacity-50 pointer-events-none' : ''" class="min-h-[48px] w-full rounded-full bg-[#9FE870] text-sm font-bold text-[#163300]">
-          <span x-text="quickCheck.saving ? 'Menyimpan...' : 'Simpan Cek & Lanjutkan'"></span>
+          <span x-text="quickCheckSubmitLabel"></span>
         </button>
       </form>
     </dialog>

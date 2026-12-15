@@ -306,6 +306,9 @@ func TestOrderHybridApprovalAndOwnerApprove(t *testing.T) {
 		t.Fatalf("expected PENDING, got %s", pendView.Status)
 	}
 	pendUUID, _ := db.ParseUUID(pendView.ID)
+	if _, err := env.pool.Exec(ctx, `UPDATE orders SET ordered_at = NOW() - INTERVAL '2 days' WHERE id = $1 AND tenant_id = $2`, pendUUID, owner.Principal.TenantID); err != nil {
+		t.Fatalf("age pending order: %v", err)
+	}
 	confirmed, err := env.ordSvc.ConfirmPendingOrder(ctx, staff.Principal, pendUUID, orders.CreateOrderInput{
 		PayMethod: "QRIS",
 		Items: []orders.CreateOrderItemInput{
@@ -318,6 +321,13 @@ func TestOrderHybridApprovalAndOwnerApprove(t *testing.T) {
 	confView := confirmed.(orders.OrderPublicView)
 	if confView.Status != "PAID" || confView.GrandTotal != 300000 {
 		t.Fatalf("unexpected confirmed pending order: %+v", confView)
+	}
+	confirmedAt, err := time.Parse(time.RFC3339, confView.OrderedAt)
+	if err != nil {
+		t.Fatalf("parse confirmed ordered_at %q: %v", confView.OrderedAt, err)
+	}
+	if time.Since(confirmedAt) > 5*time.Minute {
+		t.Fatalf("expected confirmed pending order ordered_at refreshed to now, got %s", confView.OrderedAt)
 	}
 
 	qrisShiftList, err := env.shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
@@ -520,6 +530,9 @@ func TestInstallmentsAndVoidOrder(t *testing.T) {
 	pv := part.(orders.OrderPublicView)
 	if pv.Status != "UNPAID" || pv.PaidTotal != 20000 {
 		t.Fatalf("expected UNPAID paid=20000, got status=%s paid=%d", pv.Status, pv.PaidTotal)
+	}
+	if pv.PaymentMethod == nil || *pv.PaymentMethod != "QRIS" {
+		t.Fatalf("expected installment QRIS to update payment_method, got %v", pv.PaymentMethod)
 	}
 
 	// Final installment 10.000 transitions to PAID

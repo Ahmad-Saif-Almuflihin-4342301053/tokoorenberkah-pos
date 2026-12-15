@@ -588,10 +588,11 @@ func (s *Service) AddInstallment(ctx context.Context, p auth.Principal, orderID 
 	}
 
 	updated, err := q.UpdateOrderPaymentProgress(ctx, sqlc.UpdateOrderPaymentProgressParams{
-		ID:        ord.ID,
-		TenantID:  p.TenantID,
-		PaidTotal: newPaid,
-		Status:    nextStatus,
+		ID:            ord.ID,
+		TenantID:      p.TenantID,
+		PaidTotal:     newPaid,
+		Status:        nextStatus,
+		PaymentMethod: pgtype.Text{String: pm, Valid: true},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update order payment progress: %w", err)

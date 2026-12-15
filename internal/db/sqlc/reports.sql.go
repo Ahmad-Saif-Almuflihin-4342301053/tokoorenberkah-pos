@@ -27,7 +27,7 @@ WHERE pb.tenant_id = $1
   AND p.is_active = TRUE
   AND pb.remaining_qty > 0
   AND pb.expiry_date IS NOT NULL
-  AND pb.expiry_date <= CURRENT_DATE + INTERVAL '30 days'
+  AND pb.expiry_date <= (NOW() AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '30 days'
 ORDER BY pb.expiry_date ASC
 LIMIT 50
 `
@@ -182,15 +182,15 @@ JOIN orders o ON o.id = op.order_id AND o.tenant_id = op.tenant_id
 WHERE op.tenant_id = $1
   AND op.status = 'CONFIRMED'
   AND o.status IN ('PAID', 'UNPAID')
-  AND o.ordered_at >= $2
-  AND o.ordered_at < $3
+  AND op.paid_at >= $2
+  AND op.paid_at < $3
 GROUP BY op.payment_method
 `
 
 type ReportPaymentBreakdownParams struct {
-	TenantID    pgtype.UUID        `json:"tenant_id"`
-	OrderedAt   pgtype.Timestamptz `json:"ordered_at"`
-	OrderedAt_2 pgtype.Timestamptz `json:"ordered_at_2"`
+	TenantID pgtype.UUID        `json:"tenant_id"`
+	PaidAt   pgtype.Timestamptz `json:"paid_at"`
+	PaidAt_2 pgtype.Timestamptz `json:"paid_at_2"`
 }
 
 type ReportPaymentBreakdownRow struct {
@@ -199,7 +199,7 @@ type ReportPaymentBreakdownRow struct {
 }
 
 func (q *Queries) ReportPaymentBreakdown(ctx context.Context, arg ReportPaymentBreakdownParams) ([]ReportPaymentBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, reportPaymentBreakdown, arg.TenantID, arg.OrderedAt, arg.OrderedAt_2)
+	rows, err := q.db.Query(ctx, reportPaymentBreakdown, arg.TenantID, arg.PaidAt, arg.PaidAt_2)
 	if err != nil {
 		return nil, err
 	}
@@ -364,4 +364,77 @@ func (q *Queries) ReportWriteOffLoss(ctx context.Context, arg ReportWriteOffLoss
 	var total_loss int64
 	err := row.Scan(&total_loss)
 	return total_loss, err
+}
+
+const reportWriteOffs = `-- name: ReportWriteOffs :many
+SELECT
+    sm.id,
+    p.name AS product_name,
+    CASE sm.movement_type
+        WHEN 'WRITE_OFF_DAMAGED' THEN 'EXPIRED_DAMAGED'
+        ELSE 'RETURN_SUPPLIER'
+    END AS type,
+    ABS(sm.qty_delta)::double precision AS qty,
+    p.base_unit,
+    sm.reason,
+    COALESCE(pb.batch_code, '') AS batch_code,
+    sm.loss_amount,
+    sm.created_at
+FROM stock_movements sm
+JOIN products p ON p.id = sm.product_id AND p.tenant_id = sm.tenant_id
+LEFT JOIN product_batches pb ON pb.id = sm.batch_id AND pb.tenant_id = sm.tenant_id
+WHERE sm.tenant_id = $1
+  AND sm.movement_type IN ('WRITE_OFF_DAMAGED', 'WRITE_OFF_RETURN')
+  AND sm.created_at >= $2
+  AND sm.created_at < $3
+ORDER BY sm.created_at DESC
+LIMIT 100
+`
+
+type ReportWriteOffsParams struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedAt_2 pgtype.Timestamptz `json:"created_at_2"`
+}
+
+type ReportWriteOffsRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	ProductName string             `json:"product_name"`
+	Type        string             `json:"type"`
+	Qty         float64            `json:"qty"`
+	BaseUnit    string             `json:"base_unit"`
+	Reason      string             `json:"reason"`
+	BatchCode   string             `json:"batch_code"`
+	LossAmount  int64              `json:"loss_amount"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ReportWriteOffs(ctx context.Context, arg ReportWriteOffsParams) ([]ReportWriteOffsRow, error) {
+	rows, err := q.db.Query(ctx, reportWriteOffs, arg.TenantID, arg.CreatedAt, arg.CreatedAt_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportWriteOffsRow{}
+	for rows.Next() {
+		var i ReportWriteOffsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductName,
+			&i.Type,
+			&i.Qty,
+			&i.BaseUnit,
+			&i.Reason,
+			&i.BatchCode,
+			&i.LossAmount,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

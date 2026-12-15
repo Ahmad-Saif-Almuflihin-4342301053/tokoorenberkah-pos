@@ -992,3 +992,74 @@ test('computeQuickCheckMargin multiplies base HPP by selected unit conversion', 
 
   assert.equal(computeQuickCheckMargin(0, 1000, 1).ready, false);
 });
+
+test('computeFinancialSummary keeps TRANSFER out of cash drawer', () => {
+  const now = new Date().toISOString();
+  const summary = computeFinancialSummary(
+    [
+      { status: 'PAID', payment_method: 'TRANSFER', grand_total: 10000, total_hpp: 6000, ordered_at: now },
+      { status: 'PAID', payment_method: 'CASH', grand_total: 4000, total_hpp: 2000, ordered_at: now },
+    ],
+    [],
+    'today',
+    new Date(),
+    null,
+    []
+  );
+  assert.equal(summary.cash, 4000);
+  assert.equal(summary.qris, 10000);
+});
+
+test('goToPayStep queues unaudited products before entering payment', () => {
+  const app = createPosApp();
+  app.dataSource = 'api';
+  app.role = 'OWNER';
+  app.products = [
+    {
+      id: 'p1',
+      name: 'Kopi Bubuk',
+      is_audited: false,
+      cost_price: 12000,
+      base_unit: 'PCS',
+      units: [{ unit: 'PCS', conversion: 1, retail_price: 15000 }],
+      stock: 5,
+    },
+    {
+      id: 'p2',
+      name: 'Gula Aren',
+      is_audited: false,
+      cost_price: 8000,
+      base_unit: 'PCS',
+      units: [{ unit: 'PCS', conversion: 1, retail_price: 10000 }],
+      stock: 3,
+    },
+  ];
+  app.cart = [{ product_id: 'p1' }, { product_id: 'p2' }, { product_id: 'p1' }];
+  app.$nextTick = () => {};
+  app.openDialog = () => {};
+  app.closeDialog = () => {};
+  app.refreshDynamicQris = () => {};
+
+  app.goToPayStep();
+  assert.equal(app.txStep, 1);
+  assert.equal(app.quickCheck.product_id, 'p1');
+  assert.equal(app.quickCheck.queue_index, 1);
+  assert.equal(app.quickCheck.queue_total, 2);
+  assert.equal(app.quickCheck.queue_remaining, 1);
+  assert.equal(app.quickCheck.cost_price, formatRupiahValue(12000));
+  assert.equal(app.quickCheck.retail_price, formatRupiahValue(15000));
+  assert.equal(app.quickCheckSubmitLabel, 'Simpan & Lanjut →');
+  assert.match(app.quickCheckQueueLabel, /Barang 1 dari 2 · Sisa 1 barang lagi/);
+
+  app.products = app.products.map((p) => (p.id === 'p1' ? { ...p, is_audited: true } : p));
+  app.openPayQuickCheckNext();
+  assert.equal(app.quickCheck.product_id, 'p2');
+  assert.equal(app.quickCheck.queue_index, 2);
+  assert.equal(app.quickCheck.queue_remaining, 0);
+  assert.equal(app.quickCheckSubmitLabel, 'Simpan & Lanjut Bayar');
+
+  app.products = app.products.map((p) => (p.id === 'p2' ? { ...p, is_audited: true } : p));
+  app.openPayQuickCheckNext();
+  assert.equal(app.txStep, 2);
+  assert.equal(app.payMethod, 'CASH');
+});

@@ -1148,12 +1148,12 @@ export function computeFinancialSummary(
     recordedHpp += hpp;
 
     if (o.status === 'PAID') {
-      if (o.payment_method === 'QRIS') qris += grand;
+      if (o.payment_method === 'QRIS' || o.payment_method === 'TRANSFER') qris += grand;
       else cash += grand;
     } else {
       const paid = Math.round(Number(o.paid_total || 0));
       if (paid > 0) {
-        if (o.payment_method === 'QRIS') qris += paid;
+        if (o.payment_method === 'QRIS' || o.payment_method === 'TRANSFER') qris += paid;
         else cash += paid;
       }
       receivable += Math.max(0, grand - paid);
@@ -2708,6 +2708,9 @@ export function createPosApp() {
       source: 'pos_quick_edit',
       saving: false,
       error: '',
+      queue_index: 0,
+      queue_total: 0,
+      queue_remaining: 0,
     },
 
     // Riwayat perubahan barang (product_field_changes) per product_id.
@@ -3164,6 +3167,7 @@ export function createPosApp() {
         }
         if (reportRes && typeof reportRes === 'object') {
           this.apiReportSummary = reportRes;
+          if (Array.isArray(reportRes.write_offs)) this.stockWriteOffs = reportRes.write_offs;
         }
         if (!prodRes?.notModified && Array.isArray(prodRes?.products)) {
           this.products = prodRes.products;
@@ -3202,6 +3206,7 @@ export function createPosApp() {
         if (shiftRes) this.applyApiShiftsPayload(shiftRes);
         if (reportRes && typeof reportRes === 'object') {
           this.apiReportSummary = reportRes;
+          if (Array.isArray(reportRes.write_offs)) this.stockWriteOffs = reportRes.write_offs;
         }
       } catch {}
     },
@@ -3535,6 +3540,24 @@ export function createPosApp() {
 
     goToPayStep() {
       if (this.cart.length === 0) return;
+      const unaudited = this.cartUnauditedProducts();
+      if (unaudited.length > 0) {
+        if (!this.canQuickCheck()) {
+          this.pushToast(
+            `Ada ${unaudited.length} barang belum dicek. Minta Owner/Manager menyelesaikan Cek Cepat Barang terlebih dulu.`
+          );
+          return;
+        }
+        this._payCheckActive = true;
+        this._payCheckTotal = unaudited.length;
+        this._payCheckQueue = unaudited.map((p) => String(p.id));
+        this.openPayQuickCheckNext();
+        return;
+      }
+      this.enterPayStep();
+    },
+
+    enterPayStep() {
       this.payMethod = 'CASH';
       this.cashReceivedInput = formatRupiahValue(this.cartTotal);
       this.dpAmountInput = '';
@@ -4125,7 +4148,7 @@ export function createPosApp() {
       }
       expiringList.sort((a, b) => a.days_left - b.days_left);
 
-      return {
+      const dashboard = {
         revenuePaid: todaySummary.todayPaidRevenue,
         grossProfit: todaySummary.todayPaidGrossProfit,
         periodOrderCount: fin.recordedOrderCount,
@@ -4161,6 +4184,43 @@ export function createPosApp() {
         lowStockList,
         expiringList,
         stockAlertCount: lowStockList.length + expiringList.length,
+      };
+      const apiPatch = this.apiReportDashboardPatch();
+      return apiPatch ? { ...dashboard, ...apiPatch } : dashboard;
+    },
+
+    apiReportDashboardPatch() {
+      if (this.dataSource !== 'api') return null;
+      const s = this.apiReportSummary;
+      if (!s || typeof s !== 'object') return null;
+      const cash = Number(s.cash_total || 0);
+      const qris = Number(s.qris_total || 0) + Number(s.transfer_total || 0);
+      const receivable = Number(s.receivable_total || 0);
+      const total = cash + qris + receivable;
+      const denom = Math.max(1, total);
+      const cashPct = total > 0 ? Math.round((cash / denom) * 100) : 0;
+      const qrisPct = total > 0 ? Math.round((qris / denom) * 100) : 0;
+      return {
+        periodOrderCount: Number(s.paid_count || 0) + Number(s.unpaid_count || 0),
+        periodRevenue: Number(s.recorded_revenue || 0),
+        periodHpp: Number(s.total_hpp || 0),
+        periodGrossProfit: Number(s.gross_profit || 0),
+        periodCashOut: 0,
+        periodWriteOffLoss: Number(s.write_off_loss || 0),
+        periodWriteOffs: Array.isArray(s.write_offs) ? s.write_offs : [],
+        periodNetProfit: Number(s.net_profit || 0),
+        periodWaitingCount: Number(s.waiting_count || 0),
+        periodWaitingTotal: 0,
+        paymentMix: {
+          cash,
+          qris,
+          receivable,
+          total,
+          cashPct,
+          qrisPct,
+          receivablePct: total > 0 ? Math.max(0, 100 - cashPct - qrisPct) : 0,
+        },
+        voidTotal: Number(s.void_total || 0),
       };
     },
 
@@ -4356,6 +4416,12 @@ export function createPosApp() {
         this.reportEndDate = toLocalDateKey(new Date());
       }
       this.selectedChartBarIndex = null;
+      if (this.dataSource === 'api' && this.apiAuthenticated) this.refreshApiLightState();
+    },
+
+    onReportDateChange() {
+      this.selectedChartBarIndex = null;
+      if (this.dataSource === 'api' && this.apiAuthenticated) this.refreshApiLightState();
     },
 
     // --- Transparent Shift Breakdown (Separates Cash Drawer vs Confirmed QRIS Bank!) ---
@@ -6493,6 +6559,70 @@ export function createPosApp() {
     },
 
     // --- Cek Cepat Barang (penahan alur untuk barang is_audited=false) ---
+    cartUnauditedProducts() {
+      const seen = new Set();
+      const list = [];
+      for (const item of this.cart || []) {
+        const key = String(item.product_id);
+        if (seen.has(key)) continue;
+        const prod = this.products.find((p) => String(p.id) === key);
+        if (!this.isUnaudited(prod)) continue;
+        seen.add(key);
+        list.push(prod);
+      }
+      return list;
+    },
+
+    get quickCheckQueueLabel() {
+      if (!this._payCheckActive) return '';
+      const index = Number(this.quickCheck.queue_index) || 0;
+      const total = Number(this.quickCheck.queue_total) || 0;
+      if (index < 1 || total < 1) return '';
+      const remaining = Number(this.quickCheck.queue_remaining) || 0;
+      return `Barang ${index} dari ${total}` + (remaining > 0 ? ` · Sisa ${remaining} barang lagi` : ' · Barang terakhir');
+    },
+
+    get quickCheckSubmitLabel() {
+      if (this.quickCheck.saving) return 'Menyimpan...';
+      if (this._payCheckActive) {
+        return (Number(this.quickCheck.queue_remaining) || 0) > 0
+          ? 'Simpan & Lanjut →'
+          : 'Simpan & Lanjut Bayar';
+      }
+      return 'Simpan Cek & Lanjutkan';
+    },
+
+    openPayQuickCheckNext() {
+      const queue = Array.isArray(this._payCheckQueue) ? this._payCheckQueue : [];
+      const productId = queue.shift();
+      if (!productId) {
+        this.finishPayQuickCheck();
+        return;
+      }
+      const product = this.products.find((p) => String(p.id) === productId);
+      if (!product || !this.isUnaudited(product)) {
+        this.openPayQuickCheckNext();
+        return;
+      }
+      const total = Number(this._payCheckTotal) || queue.length + 1;
+      const index = total - queue.length;
+      this.openQuickCheckDialog(product);
+      this.quickCheck = {
+        ...this.quickCheck,
+        queue_index: index,
+        queue_total: total,
+        queue_remaining: queue.length,
+      };
+    },
+
+    finishPayQuickCheck() {
+      this._payCheckActive = false;
+      this._payCheckQueue = [];
+      this._payCheckTotal = 0;
+      this.closeQuickCheckDialog();
+      this.enterPayStep();
+    },
+
     isUnaudited(product) {
       return Boolean(product) && this.dataSource === 'api' && product.is_audited === false;
     },
@@ -6580,11 +6710,26 @@ export function createPosApp() {
       };
       this._quickCheckContinue = typeof continueFn === 'function' ? continueFn : null;
       this.openDialog('quickCheckDialog');
+      this.$nextTick(() => {
+        const el = document.getElementById('qc-cost');
+        if (el) el.focus?.({ preventScroll: true });
+      });
     },
 
     closeQuickCheckDialog() {
       this._quickCheckContinue = null;
-      this.quickCheck = { ...this.quickCheck, open: false, saving: false, error: '' };
+      this._payCheckActive = false;
+      this._payCheckQueue = [];
+      this._payCheckTotal = 0;
+      this.quickCheck = {
+        ...this.quickCheck,
+        open: false,
+        saving: false,
+        error: '',
+        queue_index: 0,
+        queue_total: 0,
+        queue_remaining: 0,
+      };
       this.closeDialog('quickCheckDialog');
     },
 
@@ -6635,11 +6780,19 @@ export function createPosApp() {
           this.cart = this.cart.filter((item) => String(item.product_id) !== String(updated.id));
         }
         this.repriceCart();
+        this.quickCheck = { ...this.quickCheck, saving: false };
+        this.pushToast(`Cek cepat "${updated.name}" tersimpan.`);
+        if (this._payCheckActive) {
+          if (Array.isArray(this._payCheckQueue) && this._payCheckQueue.length > 0) {
+            this.openPayQuickCheckNext();
+          } else {
+            this.finishPayQuickCheck();
+          }
+          return;
+        }
         const next = this._quickCheckContinue;
         this._quickCheckContinue = null;
-        this.quickCheck = { ...this.quickCheck, saving: false };
         this.closeDialog('quickCheckDialog');
-        this.pushToast(`Cek cepat "${updated.name}" tersimpan.`);
         if (typeof next === 'function') next();
       } catch (err) {
         this.quickCheck = { ...this.quickCheck, saving: false, error: err.message || 'Gagal menyimpan cek cepat.' };

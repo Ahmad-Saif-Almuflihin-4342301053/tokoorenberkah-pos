@@ -199,6 +199,9 @@ func TestReportSummaryCSVAndSettings(t *testing.T) {
 	if len(sum.ExpiringBatches) != 1 || sum.ExpiringBatches[0].BatchCode != "B-EXP-1" {
 		t.Fatalf("expected 1 expiring batch, got %+v", sum.ExpiringBatches)
 	}
+	if len(sum.WriteOffs) != 1 || sum.WriteOffs[0].ProductName != "Susu UHT" || sum.WriteOffs[0].Type != "EXPIRED_DAMAGED" || sum.WriteOffs[0].LossAmount != 8000 {
+		t.Fatalf("expected 1 damaged write-off row, got %+v", sum.WriteOffs)
+	}
 	if len(sum.SalesMatrix) != 2 {
 		t.Fatalf("expected 2 SKU rows in sales_matrix, got %d", len(sum.SalesMatrix))
 	}
@@ -225,5 +228,27 @@ func TestReportSummaryCSVAndSettings(t *testing.T) {
 	shiftRecords, err := csv.NewReader(strings.NewReader(string(shiftBytes))).ReadAll()
 	if err != nil || len(shiftRecords) != 2 { // header + 1 shift
 		t.Fatalf("unexpected shift CSV records (%d): %v", len(shiftRecords), err)
+	}
+}
+
+func TestResolvePeriodUsesJakartaTimezone(t *testing.T) {
+	// 22:30 UTC on 14 Dec == 05:30 WIB on 15 Dec; "today" must follow WIB.
+	nowUTC := time.Date(2026, 12, 14, 22, 30, 0, 0, time.UTC)
+	start, end, canonical, _, err := reports.ResolvePeriod("today", "", "", nowUTC)
+	if err != nil {
+		t.Fatalf("ResolvePeriod: %v", err)
+	}
+	loc := time.FixedZone("Asia/Jakarta", 7*60*60)
+	wantStart := time.Date(2026, 12, 15, 0, 0, 0, 0, loc)
+	if canonical != "today" || !start.Equal(wantStart) || !end.Equal(wantStart.AddDate(0, 0, 1)) {
+		t.Fatalf("expected WIB day %s..%s, got %s..%s", wantStart, wantStart.AddDate(0, 0, 1), start, end)
+	}
+
+	start7d, _, _, _, err := reports.ResolvePeriod("7d", "", "", nowUTC)
+	if err != nil {
+		t.Fatalf("ResolvePeriod 7d: %v", err)
+	}
+	if !start7d.Equal(time.Date(2026, 12, 9, 0, 0, 0, 0, loc)) {
+		t.Fatalf("expected 7d start 2026-12-09 WIB, got %s", start7d)
 	}
 }
