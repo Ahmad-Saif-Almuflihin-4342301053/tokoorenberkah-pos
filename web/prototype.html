@@ -1182,6 +1182,22 @@
                             class="min-h-[42px] rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
                             Tutup Laci
                           </button>
+                          <template x-if="role === 'OWNER'">
+                            <div class="ml-auto flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                @click="openEditOpeningCashDialog()"
+                                class="min-h-[36px] rounded-full border border-white/25 px-3 text-[11px] font-bold text-white/85 transition hover:bg-white/10 active:scale-[0.98]">
+                                Edit Modal
+                              </button>
+                              <button
+                                type="button"
+                                @click="openDeleteShiftDialog()"
+                                class="min-h-[36px] rounded-full border border-white/25 px-3 text-[11px] font-bold text-[#FFD1D1] transition hover:bg-white/10 active:scale-[0.98]">
+                                Hapus Shift
+                              </button>
+                            </div>
+                          </template>
                         </div>
                       </div>
 
@@ -4061,6 +4077,51 @@
           Tutup Shift &amp; Simpan Setoran
         </button>
       </form>
+    </dialog>
+
+    <dialog x-ref="editOpeningCashDialog" closedby="any" aria-labelledby="edit-opening-title" class="wise-sheet">
+      <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+        <h1 id="edit-opening-title" class="text-base font-bold">Edit Modal Awal Shift</h1>
+        <button type="button" @click="closeDialog('editOpeningCashDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
+      </div>
+      <form @submit.prevent="submitEditOpeningCash()" class="space-y-3.5 p-5">
+        <p class="text-xs text-[var(--text-muted)]">
+          Perubahan modal awal hanya untuk shift yang masih terbuka dan otomatis menyesuaikan perkiraan uang di laci.
+        </p>
+        <div>
+          <label for="edit-opening-cash" class="block text-xs font-medium text-[var(--text-muted)]">Modal Awal Baru (Rp)</label>
+          <input id="edit-opening-cash" x-model="openingCashForm.opening_cash" @input="formatMoneyInput(openingCashForm, 'opening_cash', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
+        </div>
+        <template x-if="openingCashForm.error">
+          <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="openingCashForm.error"></p>
+        </template>
+        <button type="submit" :disabled="isSubmitting" class="min-h-[48px] w-full rounded-full bg-[#9FE870] text-sm font-bold text-[#163300]">
+          Simpan Modal Awal
+        </button>
+      </form>
+    </dialog>
+
+    <dialog x-ref="deleteShiftDialog" closedby="any" aria-labelledby="delete-shift-title" class="wise-sheet">
+      <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+        <h1 id="delete-shift-title" class="text-base font-bold">Hapus Shift Kosong</h1>
+        <button type="button" @click="closeDialog('deleteShiftDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
+      </div>
+      <div class="space-y-3.5 p-5">
+        <p class="text-sm text-[var(--text-body)]">
+          Hapus shift laci yang salah dibuka? Shift hanya bisa dihapus jika belum memiliki transaksi pembayaran maupun kas keluar.
+        </p>
+        <template x-if="deleteShiftError">
+          <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="deleteShiftError"></p>
+        </template>
+        <div class="flex gap-2.5">
+          <button type="button" @click="closeDialog('deleteShiftDialog')" class="min-h-[46px] flex-1 rounded-full border border-[var(--border-subtle)] text-sm font-bold text-[var(--text-body)]">
+            Batal
+          </button>
+          <button type="button" @click="submitDeleteShift()" :disabled="isSubmitting" class="min-h-[46px] flex-1 rounded-full bg-[var(--status-unpaid)] text-sm font-bold text-white">
+            Hapus Shift
+          </button>
+        </div>
+      </div>
     </dialog>
 
     <!-- Owner: Detail Histori Shift Laci (Transparent Breakdown + Separated QRIS) -->

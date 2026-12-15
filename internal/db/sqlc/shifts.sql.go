@@ -11,6 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustClosedShiftForVoid = `-- name: AdjustClosedShiftForVoid :one
+UPDATE cash_shifts
+SET expected_cash = expected_cash - $3,
+    variance = COALESCE(actual_cash, expected_cash - $3) - (expected_cash - $3)
+WHERE id = $1 AND tenant_id = $2 AND status = 'CLOSED'
+RETURNING id, tenant_id, opened_by, pic_name, status, opening_cash, expected_cash, actual_cash, variance, opened_at, closed_at
+`
+
+type AdjustClosedShiftForVoidParams struct {
+	ID           pgtype.UUID `json:"id"`
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	ExpectedCash int64       `json:"expected_cash"`
+}
+
+func (q *Queries) AdjustClosedShiftForVoid(ctx context.Context, arg AdjustClosedShiftForVoidParams) (CashShift, error) {
+	row := q.db.QueryRow(ctx, adjustClosedShiftForVoid, arg.ID, arg.TenantID, arg.ExpectedCash)
+	var i CashShift
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OpenedBy,
+		&i.PicName,
+		&i.Status,
+		&i.OpeningCash,
+		&i.ExpectedCash,
+		&i.ActualCash,
+		&i.Variance,
+		&i.OpenedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const closeShift = `-- name: CloseShift :one
 UPDATE cash_shifts
 SET status = 'CLOSED',
@@ -53,6 +86,42 @@ func (q *Queries) CloseShift(ctx context.Context, arg CloseShiftParams) (CashShi
 		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const countCashMovementsByShift = `-- name: CountCashMovementsByShift :one
+SELECT COUNT(*)::bigint AS total
+FROM cash_movements
+WHERE tenant_id = $1 AND shift_id = $2
+`
+
+type CountCashMovementsByShiftParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ShiftID  pgtype.UUID `json:"shift_id"`
+}
+
+func (q *Queries) CountCashMovementsByShift(ctx context.Context, arg CountCashMovementsByShiftParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCashMovementsByShift, arg.TenantID, arg.ShiftID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const countOrderPaymentsByCashShift = `-- name: CountOrderPaymentsByCashShift :one
+SELECT COUNT(*)::bigint AS total
+FROM order_payments
+WHERE tenant_id = $1 AND cash_shift_id = $2
+`
+
+type CountOrderPaymentsByCashShiftParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	CashShiftID pgtype.UUID `json:"cash_shift_id"`
+}
+
+func (q *Queries) CountOrderPaymentsByCashShift(ctx context.Context, arg CountOrderPaymentsByCashShiftParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrderPaymentsByCashShift, arg.TenantID, arg.CashShiftID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
 }
 
 const createCashMovement = `-- name: CreateCashMovement :one
@@ -148,6 +217,21 @@ func (q *Queries) CreateShift(ctx context.Context, arg CreateShiftParams) (CashS
 		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const deleteShiftByID = `-- name: DeleteShiftByID :exec
+DELETE FROM cash_shifts
+WHERE id = $1 AND tenant_id = $2 AND status = 'OPEN'
+`
+
+type DeleteShiftByIDParams struct {
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+func (q *Queries) DeleteShiftByID(ctx context.Context, arg DeleteShiftByIDParams) error {
+	_, err := q.db.Exec(ctx, deleteShiftByID, arg.ID, arg.TenantID)
+	return err
 }
 
 const getOpenShift = `-- name: GetOpenShift :one
@@ -485,4 +569,37 @@ func (q *Queries) SumShiftQrisSales(ctx context.Context, arg SumShiftQrisSalesPa
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const updateShiftOpeningCash = `-- name: UpdateShiftOpeningCash :one
+UPDATE cash_shifts
+SET opening_cash = $3,
+    expected_cash = expected_cash + ($3 - opening_cash)
+WHERE id = $1 AND tenant_id = $2 AND status = 'OPEN'
+RETURNING id, tenant_id, opened_by, pic_name, status, opening_cash, expected_cash, actual_cash, variance, opened_at, closed_at
+`
+
+type UpdateShiftOpeningCashParams struct {
+	ID          pgtype.UUID `json:"id"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	OpeningCash int64       `json:"opening_cash"`
+}
+
+func (q *Queries) UpdateShiftOpeningCash(ctx context.Context, arg UpdateShiftOpeningCashParams) (CashShift, error) {
+	row := q.db.QueryRow(ctx, updateShiftOpeningCash, arg.ID, arg.TenantID, arg.OpeningCash)
+	var i CashShift
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.OpenedBy,
+		&i.PicName,
+		&i.Status,
+		&i.OpeningCash,
+		&i.ExpectedCash,
+		&i.ActualCash,
+		&i.Variance,
+		&i.OpenedAt,
+		&i.ClosedAt,
+	)
+	return i, err
 }

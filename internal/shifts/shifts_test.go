@@ -152,3 +152,108 @@ func TestShiftLifecycleAndBlindCount(t *testing.T) {
 		t.Fatalf("expected ErrShiftClosed, got %v", err)
 	}
 }
+
+func TestOwnerShiftControls(t *testing.T) {
+	pool, authSvc, shiftSvc := openShiftTestEnv(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: fmt.Sprintf("Toko Kontrol %d", suffix),
+		FullName:  "Owner Kontrol",
+		Email:     fmt.Sprintf("kontrol-%d@serambi.test", suffix),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("RegisterTenantOwner: %v", err)
+	}
+	username := fmt.Sprintf("kontrol%d", suffix%100000)
+	if _, err := authSvc.CreateStaff(ctx, owner.Principal.TenantID, auth.CreateStaffInput{
+		FullName: "Kasir Kontrol",
+		Username: username,
+		PIN:      "864213",
+		Role:     "STAFF",
+	}); err != nil {
+		t.Fatalf("CreateStaff: %v", err)
+	}
+	staff, err := authSvc.LoginStaffPIN(ctx, owner.Principal.TenantSlug, username, "864213", "test-agent", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("LoginStaffPIN: %v", err)
+	}
+
+	opened, err := shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Owner Pagi",
+		OpeningCash: 100000,
+	})
+	if err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+	shiftID, err := db.ParseUUID(opened.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID: %v", err)
+	}
+
+	if _, err := shiftSvc.UpdateOpeningCash(ctx, staff.Principal, shiftID, shifts.UpdateOpeningCashInput{
+		OpeningCash: 150000,
+	}); !errors.Is(err, shifts.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for STAFF edit opening cash, got %v", err)
+	}
+	if _, err := shiftSvc.UpdateOpeningCash(ctx, owner.Principal, shiftID, shifts.UpdateOpeningCashInput{
+		OpeningCash: -1,
+	}); !errors.Is(err, shifts.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for negative opening cash, got %v", err)
+	}
+
+	updated, err := shiftSvc.UpdateOpeningCash(ctx, owner.Principal, shiftID, shifts.UpdateOpeningCashInput{
+		OpeningCash: 150000,
+	})
+	if err != nil {
+		t.Fatalf("UpdateOpeningCash: %v", err)
+	}
+	if updated.OpeningCash != 150000 {
+		t.Fatalf("expected opening_cash=150000, got %d", updated.OpeningCash)
+	}
+	if updated.ExpectedCash == nil || *updated.ExpectedCash != 150000 {
+		t.Fatalf("expected expected_cash proportionally updated to 150000, got %v", updated.ExpectedCash)
+	}
+
+	var metadata []byte
+	if err := pool.QueryRow(ctx,
+		`SELECT metadata FROM activity_logs WHERE tenant_id = $1 AND action = 'SHIFT_OPENING_CASH_UPDATED' ORDER BY created_at DESC LIMIT 1`,
+		owner.Principal.TenantID,
+	).Scan(&metadata); err != nil {
+		t.Fatalf("load audit log: %v", err)
+	}
+	if !strings.Contains(string(metadata), "old_opening_cash") || !strings.Contains(string(metadata), "150000") {
+		t.Fatalf("expected audit log with old/new opening cash, got %s", string(metadata))
+	}
+
+	if err := shiftSvc.DeleteShift(ctx, staff.Principal, shiftID); !errors.Is(err, shifts.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for STAFF delete shift, got %v", err)
+	}
+	if err := shiftSvc.DeleteShift(ctx, owner.Principal, shiftID); err != nil {
+		t.Fatalf("DeleteShift empty: %v", err)
+	}
+
+	second, err := shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Owner Kedua",
+		OpeningCash: 50000,
+	})
+	if err != nil {
+		t.Fatalf("OpenShift second: %v", err)
+	}
+	secondID, err := db.ParseUUID(second.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID second: %v", err)
+	}
+	if _, err := shiftSvc.RecordCashMovement(ctx, owner.Principal, secondID, shifts.RecordCashMovementInput{
+		MovementType: "CASH_OUT",
+		Amount:       5000,
+		Notes:        "Beli air galon",
+	}); err != nil {
+		t.Fatalf("RecordCashMovement: %v", err)
+	}
+	if err := shiftSvc.DeleteShift(ctx, owner.Principal, secondID); !errors.Is(err, shifts.ErrShiftNotEmpty) {
+		t.Fatalf("expected ErrShiftNotEmpty when shift has movements, got %v", err)
+	}
+}

@@ -834,6 +834,40 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						}
 						writeJSON(w, http.StatusOK, map[string]any{"shift": closed})
 					})
+
+					sr.With(RequireRole("OWNER")).Patch("/{id}/opening-cash", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						shiftID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID shift tidak valid.")
+							return
+						}
+						var body shifts.UpdateOpeningCashInput
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+							return
+						}
+						updated, err := deps.Shifts.UpdateOpeningCash(r.Context(), p, shiftID, body)
+						if err != nil {
+							writeShiftError(w, "update_opening_cash_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, map[string]any{"shift": updated})
+					})
+
+					sr.With(RequireRole("OWNER")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						shiftID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID shift tidak valid.")
+							return
+						}
+						if err := deps.Shifts.DeleteShift(r.Context(), p, shiftID); err != nil {
+							writeShiftError(w, "delete_shift_failed", err)
+							return
+						}
+						w.WriteHeader(http.StatusNoContent)
+					})
 				})
 			}
 
@@ -959,6 +993,10 @@ func writeShiftError(w http.ResponseWriter, fallbackCode string, err error) {
 		writeError(w, http.StatusConflict, "shift_already_open", err.Error())
 	case errors.Is(err, shifts.ErrShiftClosed):
 		writeError(w, http.StatusConflict, "shift_closed", err.Error())
+	case errors.Is(err, shifts.ErrShiftNotEmpty):
+		writeError(w, http.StatusConflict, "shift_not_empty", err.Error())
+	case errors.Is(err, shifts.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, shifts.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 	default:

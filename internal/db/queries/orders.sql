@@ -108,7 +108,8 @@ RETURNING *;
 UPDATE orders
 SET status = 'PAID',
     paid_total = grand_total,
-    approved_by = $3
+    approved_by = $3,
+    cash_shift_id = $4
 WHERE id = $1 AND tenant_id = $2
 RETURNING *;
 
@@ -166,7 +167,8 @@ RETURNING *;
 -- name: ConfirmOrderPaymentsByOrder :exec
 UPDATE order_payments
 SET status = 'CONFIRMED',
-    approved_by = $3
+    approved_by = $3,
+    cash_shift_id = COALESCE($4, cash_shift_id)
 WHERE tenant_id = $1 AND order_id = $2 AND status = 'PENDING_APPROVAL';
 
 -- name: LockSellableBatchesFEFO :many

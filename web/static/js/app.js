@@ -2730,6 +2730,9 @@ export function createPosApp() {
     // Shift modals
     openShiftForm: { pic_name: 'Karyawan 1', opening_cash: formatRupiahValue(200000), error: '' },
     closeShiftForm: { actual_cash: '', error: '' },
+    openingCashForm: { opening_cash: '', error: '' },
+    deleteShiftTarget: null,
+    deleteShiftError: '',
     movementForm: {
       amount: '',
       notes: '',
@@ -3322,7 +3325,7 @@ export function createPosApp() {
         cash_received: this.payMethod === 'CASH' ? Math.round(this.cashReceivedNum) : 0,
         dp_amount: this.payMethod === 'UNPAID' ? Math.round(this.dpAmountNum) : 0,
         dp_method: this.payMethod === 'UNPAID' ? this.dpMethod : 'CASH',
-        require_open_shift: false,
+        require_open_shift: this.role === 'STAFF',
         items: this.cart.map((c) => ({
           product_id: String(c.product_id),
           unit: c.unit,
@@ -5240,7 +5243,6 @@ export function createPosApp() {
       }
 
       if (
-        this.dataSource !== 'api' &&
         this.payMethod === 'CASH' &&
         this.role === 'STAFF' &&
         !this.staffCashExceedsLimit &&
@@ -5274,7 +5276,6 @@ export function createPosApp() {
           return;
         }
         if (
-          this.dataSource !== 'api' &&
           dpNow > 0 &&
           this.dpMethod === 'CASH' &&
           this.role === 'STAFF' &&
@@ -5602,6 +5603,14 @@ export function createPosApp() {
       const remaining = order.grand_total - order.paid_total;
       if (amt <= 0 || amt > remaining) {
         this.installmentError = `Nominal harus di antara Rp 1 s/d ${this.formatRp(remaining)}.`;
+        return;
+      }
+      if (
+        this.installmentMethod === 'CASH' &&
+        this.role === 'STAFF' &&
+        this.shift?.status !== 'OPEN'
+      ) {
+        this.installmentError = 'Shift laci belum dibuka untuk menerima cicilan tunai.';
         return;
       }
 
@@ -6836,6 +6845,79 @@ export function createPosApp() {
     openCloseShiftDialog() {
       this.closeShiftForm = { actual_cash: '', error: '' };
       this.openDialog('closeShiftDialog');
+    },
+
+    openEditOpeningCashDialog() {
+      if (this.role !== 'OWNER' || this.shift?.status !== 'OPEN') return;
+      this.openingCashForm = {
+        opening_cash: formatRupiahValue(this.shift.opening_cash || 0),
+        error: '',
+      };
+      this.openDialog('editOpeningCashDialog');
+    },
+
+    submitEditOpeningCash() {
+      if (this.role !== 'OWNER' || this.shift?.status !== 'OPEN') return;
+      if (String(this.openingCashForm.opening_cash || '').trim() === '') {
+        this.openingCashForm.error = 'Masukkan modal awal baru.';
+        return;
+      }
+      const opening = parseRupiahInput(this.openingCashForm.opening_cash);
+      if (!Number.isFinite(opening) || opening < 0) {
+        this.openingCashForm.error = 'Modal awal tidak boleh negatif.';
+        return;
+      }
+      this.withSubmitLock(async () => {
+        if (this.dataSource === 'api') {
+          try {
+            const res = await apiClient.updateShiftOpeningCash(this.shift.id, {
+              opening_cash: opening,
+            });
+            this.shift = this.normalizeApiShift(res?.shift);
+            this.closeDialog('editOpeningCashDialog');
+            this.pushToast(`Modal awal diperbarui menjadi ${this.formatRp(opening)}.`);
+          } catch (err) {
+            this.openingCashForm.error = err.message || 'Gagal memperbarui modal awal.';
+          }
+          return;
+        }
+        const delta = opening - (this.shift.opening_cash || 0);
+        this.shift.opening_cash = opening;
+        this.shift.expected_cash = Math.round(Number(this.shift.expected_cash || 0) + delta);
+        this.shift = { ...this.shift };
+        this.closeDialog('editOpeningCashDialog');
+        this.pushToast(`Modal awal diperbarui menjadi ${this.formatRp(opening)}.`);
+      });
+    },
+
+    openDeleteShiftDialog() {
+      if (this.role !== 'OWNER' || this.shift?.status !== 'OPEN') return;
+      this.deleteShiftTarget = this.shift;
+      this.deleteShiftError = '';
+      this.openDialog('deleteShiftDialog');
+    },
+
+    submitDeleteShift() {
+      if (this.role !== 'OWNER') return;
+      const target = this.deleteShiftTarget || this.shift;
+      if (!target?.id) return;
+      this.withSubmitLock(async () => {
+        if (this.dataSource === 'api') {
+          try {
+            await apiClient.deleteShift(target.id);
+          } catch (err) {
+            this.deleteShiftError = err.message || 'Gagal menghapus shift.';
+            return;
+          }
+        }
+        this.shiftHistory = (this.shiftHistory || []).filter(
+          (x) => String(x.id) !== String(target.id)
+        );
+        this.shift = null;
+        this.deleteShiftTarget = null;
+        this.closeDialog('deleteShiftDialog');
+        this.pushToast('Shift kosong berhasil dihapus.');
+      });
     },
 
     openShiftDetail(sh) {

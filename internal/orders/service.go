@@ -39,11 +39,11 @@ var (
 
 // CreateOrderItemInput represents one cart line sent by the client.
 type CreateOrderItemInput struct {
-	ProductID           string   `json:"product_id"`
-	Unit                string   `json:"unit"`
-	Qty                 float64  `json:"qty"`
-	PreferredBatchCode  string   `json:"selected_batch_code,omitempty"`
-	ManualPriceOverride *int64   `json:"manual_price_override,omitempty"`
+	ProductID           string  `json:"product_id"`
+	Unit                string  `json:"unit"`
+	Qty                 float64 `json:"qty"`
+	PreferredBatchCode  string  `json:"selected_batch_code,omitempty"`
+	ManualPriceOverride *int64  `json:"manual_price_override,omitempty"`
 }
 
 // CreateOrderInput represents a new POS checkout or pending queue submission.
@@ -247,25 +247,9 @@ func (s *Service) CreateOrder(ctx context.Context, p auth.Principal, idempotency
 		return CreateOrderResponse{}, err
 	}
 
-	var cashShiftID pgtype.UUID
-	if payMethodText.Valid && payMethodText.String == "CASH" && paidTotal > 0 && paymentStatus == "CONFIRMED" {
-		shift, err := q.LockOpenCashShiftByTenant(ctx, p.TenantID)
-		if err == nil {
-			cashShiftID = shift.ID
-			if err := q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
-				ID:           shift.ID,
-				TenantID:     p.TenantID,
-				ExpectedCash: paidTotal,
-			}); err != nil {
-				return CreateOrderResponse{}, fmt.Errorf("update shift expected cash: %w", err)
-			}
-		} else if errors.Is(err, pgx.ErrNoRows) {
-			if in.RequireOpenShift && !isMgmt && settings.FeatureBlindCashShift {
-				return CreateOrderResponse{}, ErrShiftNotOpen
-			}
-		} else {
-			return CreateOrderResponse{}, fmt.Errorf("lock open shift: %w", err)
-		}
+	cashShiftID, err := bindPaymentToOpenShift(ctx, q, p, payMethodText, paidTotal, paymentStatus, in.RequireOpenShift, settings, isMgmt)
+	if err != nil {
+		return CreateOrderResponse{}, err
 	}
 
 	seq, err := q.NextTenantCounter(ctx, sqlc.NextTenantCounterParams{
@@ -395,14 +379,9 @@ func (s *Service) ConfirmPendingOrder(ctx context.Context, p auth.Principal, ord
 		return nil, err
 	}
 
-	var cashShiftID pgtype.UUID
-	if payMethodText.Valid && payMethodText.String == "CASH" && paidTotal > 0 && paymentStatus == "CONFIRMED" {
-		if shift, err := q.LockOpenCashShiftByTenant(ctx, p.TenantID); err == nil {
-			cashShiftID = shift.ID
-			_ = q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
-				ID: shift.ID, TenantID: p.TenantID, ExpectedCash: paidTotal,
-			})
-		}
+	cashShiftID, err := bindPaymentToOpenShift(ctx, q, p, payMethodText, paidTotal, paymentStatus, true, settings, isMgmt)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := q.DeleteOrderItemsByOrder(ctx, sqlc.DeleteOrderItemsByOrderParams{
@@ -475,28 +454,49 @@ func (s *Service) ApproveOrder(ctx context.Context, p auth.Principal, orderID pg
 		return nil, fmt.Errorf("%w: nota bukan status Cek Mutasi/Menunggu Approval", ErrInvalidOrderState)
 	}
 
+	var cashShiftID pgtype.UUID
+	cashAmount := int64(0)
+	if ord.PaymentMethod.Valid && ord.PaymentMethod.String == "CASH" {
+		cashAmount = maxInt64(0, ord.GrandTotal-ord.PaidTotal)
+	}
+	shift, shiftErr := q.LockOpenCashShiftByTenant(ctx, p.TenantID)
+	switch {
+	case shiftErr == nil:
+		cashShiftID = shift.ID
+	case errors.Is(shiftErr, pgx.ErrNoRows):
+		if cashAmount > 0 {
+			return nil, ErrShiftNotOpen
+		}
+	default:
+		return nil, fmt.Errorf("lock open shift: %w", shiftErr)
+	}
+
 	updated, err := q.ApproveOrderRecord(ctx, sqlc.ApproveOrderRecordParams{
-		ID:         ord.ID,
-		TenantID:   p.TenantID,
-		ApprovedBy: p.UserID,
+		ID:          ord.ID,
+		TenantID:    p.TenantID,
+		ApprovedBy:  p.UserID,
+		CashShiftID: cashShiftID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("approve order: %w", err)
 	}
 
 	if err := q.ConfirmOrderPaymentsByOrder(ctx, sqlc.ConfirmOrderPaymentsByOrderParams{
-		TenantID:   p.TenantID,
-		OrderID:    ord.ID,
-		ApprovedBy: p.UserID,
+		TenantID:    p.TenantID,
+		OrderID:     ord.ID,
+		ApprovedBy:  p.UserID,
+		CashShiftID: cashShiftID,
 	}); err != nil {
 		return nil, fmt.Errorf("confirm order payments: %w", err)
 	}
 
-	if ord.PaymentMethod.Valid && ord.PaymentMethod.String == "CASH" {
-		if shift, err := q.LockOpenCashShiftByTenant(ctx, p.TenantID); err == nil {
-			_ = q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
-				ID: shift.ID, TenantID: p.TenantID, ExpectedCash: ord.GrandTotal - ord.PaidTotal,
-			})
+	if cashShiftID.Valid && cashAmount > 0 {
+		if err := q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
+			ID:           cashShiftID,
+			TenantID:     p.TenantID,
+			ExpectedCash: cashAmount,
+		}); err != nil {
+			return nil, fmt.Errorf("update shift expected cash: %w", err)
 		}
 	}
 
@@ -523,6 +523,7 @@ type VoidOrderInput struct {
 
 // AddInstallment records a partial or full payment on an UNPAID order.
 func (s *Service) AddInstallment(ctx context.Context, p auth.Principal, orderID pgtype.UUID, in AddInstallmentInput) (any, error) {
+	isMgmt := isManagementRole(p.Role)
 	pm := strings.ToUpper(strings.TrimSpace(in.PaymentMethod))
 	if pm == "" {
 		pm = "CASH"
@@ -557,16 +558,14 @@ func (s *Service) AddInstallment(ctx context.Context, p auth.Principal, orderID 
 		return nil, fmt.Errorf("%w: nominal melebihi sisa piutang (%d)", ErrInvalidInput, remaining)
 	}
 
-	var cashShiftID pgtype.UUID
-	if pm == "CASH" {
-		if shift, err := q.LockOpenCashShiftByTenant(ctx, p.TenantID); err == nil {
-			cashShiftID = shift.ID
-			_ = q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
-				ID:           shift.ID,
-				TenantID:     p.TenantID,
-				ExpectedCash: in.Amount,
-			})
-		}
+	settings, err := q.GetAppSettingsByTenantID(ctx, p.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("load settings: %w", err)
+	}
+
+	cashShiftID, err := bindPaymentToOpenShift(ctx, q, p, pgtype.Text{String: pm, Valid: true}, in.Amount, "CONFIRMED", true, settings, isMgmt)
+	if err != nil {
+		return nil, err
 	}
 
 	if _, err := q.CreateOrderPayment(ctx, sqlc.CreateOrderPaymentParams{
@@ -660,23 +659,8 @@ func (s *Service) VoidOrder(ctx context.Context, p auth.Principal, orderID pgtyp
 	}
 
 	if prevStatus == "PAID" || prevStatus == "UNPAID" {
-		cashByShift, err := q.SumOrderCashPaymentsByShift(ctx, sqlc.SumOrderCashPaymentsByShiftParams{
-			TenantID: p.TenantID,
-			OrderID:  ord.ID,
-		})
-		if err == nil {
-			for _, row := range cashByShift {
-				if !row.CashShiftID.Valid || row.Total <= 0 {
-					continue
-				}
-				if sh, err := q.LockShiftByID(ctx, sqlc.LockShiftByIDParams{ID: row.CashShiftID, TenantID: p.TenantID}); err == nil && sh.Status == "OPEN" {
-					_ = q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
-						ID:           sh.ID,
-						TenantID:     p.TenantID,
-						ExpectedCash: -row.Total,
-					})
-				}
-			}
+		if err := adjustShiftsOnVoid(ctx, q, p, ord.ID, ord.OrderNumber); err != nil {
+			return nil, err
 		}
 	}
 
@@ -712,6 +696,62 @@ func (s *Service) VoidOrder(ctx context.Context, p auth.Principal, orderID pgtyp
 		return nil, fmt.Errorf("commit void order: %w", err)
 	}
 	return view, nil
+}
+
+func adjustShiftsOnVoid(ctx context.Context, q *sqlc.Queries, p auth.Principal, orderID pgtype.UUID, orderNumber string) error {
+	cashByShift, err := q.SumOrderCashPaymentsByShift(ctx, sqlc.SumOrderCashPaymentsByShiftParams{
+		TenantID: p.TenantID,
+		OrderID:  orderID,
+	})
+	if err != nil {
+		return fmt.Errorf("sum order cash payments for void: %w", err)
+	}
+	for _, row := range cashByShift {
+		if !row.CashShiftID.Valid || row.Total <= 0 {
+			continue
+		}
+		sh, err := q.LockShiftByID(ctx, sqlc.LockShiftByIDParams{ID: row.CashShiftID, TenantID: p.TenantID})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("shift %s untuk void tidak ditemukan", row.CashShiftID.String())
+			}
+			return fmt.Errorf("lock shift for void: %w", err)
+		}
+		if sh.Status == "OPEN" {
+			if err := q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
+				ID:           sh.ID,
+				TenantID:     p.TenantID,
+				ExpectedCash: -row.Total,
+			}); err != nil {
+				return fmt.Errorf("adjust open shift expected cash: %w", err)
+			}
+			continue
+		}
+		adjusted, err := q.AdjustClosedShiftForVoid(ctx, sqlc.AdjustClosedShiftForVoidParams{
+			ID:           sh.ID,
+			TenantID:     p.TenantID,
+			ExpectedCash: row.Total,
+		})
+		if err != nil {
+			return fmt.Errorf("adjust closed shift after void: %w", err)
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"order_id":      orderID.String(),
+			"order_number":  orderNumber,
+			"amount":        row.Total,
+			"expected_cash": adjusted.ExpectedCash,
+			"variance":      adjusted.Variance.Int64,
+		})
+		_, _ = q.InsertActivityLog(ctx, sqlc.InsertActivityLogParams{
+			TenantID:   p.TenantID,
+			ActorID:    p.UserID,
+			Action:     "SHIFT_CLOSED_VOID_ADJUSTMENT",
+			EntityType: "cash_shift",
+			EntityID:   sh.ID.String(),
+			Metadata:   meta,
+		})
+	}
+	return nil
 }
 
 func restoreOrderStockOnVoid(ctx context.Context, q *sqlc.Queries, p auth.Principal, orderID pgtype.UUID, reason string) error {
@@ -1378,6 +1418,53 @@ func finalizeMoneyFields(payState paymentOutcome, grandTotal int64, in CreateOrd
 		return grandTotal, recv, recv - grandTotal, payMethod, "CONFIRMED", nil
 	}
 	return grandTotal, 0, 0, payMethod, "CONFIRMED", nil
+}
+
+func bindPaymentToOpenShift(
+	ctx context.Context,
+	q *sqlc.Queries,
+	p auth.Principal,
+	payMethod pgtype.Text,
+	paidTotal int64,
+	paymentStatus string,
+	requireStaffCash bool,
+	settings sqlc.AppSetting,
+	isMgmt bool,
+) (pgtype.UUID, error) {
+	var shiftID pgtype.UUID
+	if !payMethod.Valid || paidTotal <= 0 || paymentStatus != "CONFIRMED" {
+		return shiftID, nil
+	}
+
+	shift, err := q.LockOpenCashShiftByTenant(ctx, p.TenantID)
+	if err == nil {
+		if payMethod.String == "CASH" {
+			return shift.ID, addExpectedCashOnShift(ctx, q, p.TenantID, shift.ID, paidTotal)
+		}
+		return shift.ID, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, fmt.Errorf("lock open shift: %w", err)
+	}
+	if shouldRequireStaffCashShift(payMethod.String, requireStaffCash, settings, isMgmt) {
+		return pgtype.UUID{}, ErrShiftNotOpen
+	}
+	return shiftID, nil
+}
+
+func shouldRequireStaffCashShift(payMethod string, requireStaffCash bool, settings sqlc.AppSetting, isMgmt bool) bool {
+	return payMethod == "CASH" && !isMgmt && requireStaffCash && settings.FeatureBlindCashShift
+}
+
+func addExpectedCashOnShift(ctx context.Context, q *sqlc.Queries, tenantID, shiftID pgtype.UUID, amount int64) error {
+	if err := q.AddCashShiftExpectedCash(ctx, sqlc.AddCashShiftExpectedCashParams{
+		ID:           shiftID,
+		TenantID:     tenantID,
+		ExpectedCash: amount,
+	}); err != nil {
+		return fmt.Errorf("update shift expected cash: %w", err)
+	}
+	return nil
 }
 
 func persistOrderItemsAndPayments(

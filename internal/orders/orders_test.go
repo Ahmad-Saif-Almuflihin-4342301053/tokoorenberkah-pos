@@ -17,16 +17,18 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/qris"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/shifts"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type testEnv struct {
-	pool    *pgxpool.Pool
-	authSvc *auth.Service
-	catSvc  *catalog.Service
-	custSvc *customers.Service
-	ordSvc  *orders.Service
+	pool     *pgxpool.Pool
+	authSvc  *auth.Service
+	catSvc   *catalog.Service
+	custSvc  *customers.Service
+	ordSvc   *orders.Service
+	shiftSvc *shifts.Service
 }
 
 func openOrderTestEnv(t *testing.T) testEnv {
@@ -52,11 +54,12 @@ func openOrderTestEnv(t *testing.T) testEnv {
 		t.Fatalf("NewLocalStore: %v", err)
 	}
 	return testEnv{
-		pool:    pool,
-		authSvc: auth.NewService(pool, 14),
-		catSvc:  catalog.NewService(pool, store),
-		custSvc: customers.NewService(pool),
-		ordSvc:  orders.NewService(pool),
+		pool:     pool,
+		authSvc:  auth.NewService(pool, 14),
+		catSvc:   catalog.NewService(pool, store),
+		custSvc:  customers.NewService(pool),
+		ordSvc:   orders.NewService(pool),
+		shiftSvc: shifts.NewService(pool),
 	}
 }
 
@@ -226,6 +229,17 @@ func TestOrderHybridApprovalAndOwnerApprove(t *testing.T) {
 	owner, staff := setupTenantAndStaff(t, env, "hybrid")
 	prod := seedFEFOProduct(t, env, owner.Principal, "Beras Premium 5kg", 150000, 10, 0)
 
+	opened, err := env.shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Owner Hybrid",
+		OpeningCash: 100000,
+	})
+	if err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+	if opened.ID == "" {
+		t.Fatal("expected opened shift id")
+	}
+
 	// 1. STAFF CASH > default 500,000 limit (4 x 150,000 = 600,000) -> WAITING_APPROVAL
 	highCash, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("cash-high-%d", time.Now().UnixNano()), orders.CreateOrderInput{
 		PayMethod:    "CASH",
@@ -254,6 +268,21 @@ func TestOrderHybridApprovalAndOwnerApprove(t *testing.T) {
 	appView, ok := approved.(orders.OrderOwnerView)
 	if !ok || appView.Status != "PAID" {
 		t.Fatalf("expected PAID OrderOwnerView, got %+v", approved)
+	}
+
+	shiftList, err := env.shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts after approval: %v", err)
+	}
+	if shiftList.ActiveShift == nil {
+		t.Fatal("expected active shift after approval")
+	}
+	active := shiftList.ActiveShift
+	if active.CashInSales != 600000 {
+		t.Fatalf("expected approved cash sale 600000 counted in shift, got %d", active.CashInSales)
+	}
+	if active.ExpectedCash == nil || *active.ExpectedCash != 700000 {
+		t.Fatalf("expected shift expected_cash=700000 after approval, got %v", active.ExpectedCash)
 	}
 
 	// Approving again must return ErrInvalidOrderState
@@ -289,6 +318,20 @@ func TestOrderHybridApprovalAndOwnerApprove(t *testing.T) {
 	confView := confirmed.(orders.OrderPublicView)
 	if confView.Status != "PAID" || confView.GrandTotal != 300000 {
 		t.Fatalf("unexpected confirmed pending order: %+v", confView)
+	}
+
+	qrisShiftList, err := env.shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts after QRIS confirm: %v", err)
+	}
+	if qrisShiftList.ActiveShift == nil {
+		t.Fatal("expected active shift after QRIS confirm")
+	}
+	if qrisShiftList.ActiveShift.QrisInSales != 300000 {
+		t.Fatalf("expected QRIS sales 300000 on shift, got %d", qrisShiftList.ActiveShift.QrisInSales)
+	}
+	if qrisShiftList.ActiveShift.ExpectedCash == nil || *qrisShiftList.ActiveShift.ExpectedCash != 700000 {
+		t.Fatalf("QRIS must not change expected cash, got %v", qrisShiftList.ActiveShift.ExpectedCash)
 	}
 
 	if _, err := env.ordSvc.GetOrderQRIS(ctx, staff.Principal.TenantID, pendUUID); !errors.Is(err, orders.ErrQrisNotConfigured) {
@@ -436,6 +479,13 @@ func TestInstallmentsAndVoidOrder(t *testing.T) {
 		t.Fatalf("CreateCustomer: %v", err)
 	}
 
+	if _, err := env.shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Owner VoidInst",
+		OpeningCash: 200000,
+	}); err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+
 	// 1. Create UNPAID order for 6 pcs = 30.000, DP 10.000 CASH (consumes 4 from B-EARLY + 2 from B-LATE)
 	created, err := env.ordSvc.CreateOrder(ctx, staff.Principal, "idem-voidinst-1", orders.CreateOrderInput{
 		PayMethod:  "UNPAID",
@@ -508,6 +558,20 @@ func TestInstallmentsAndVoidOrder(t *testing.T) {
 	vv := voided.(orders.OrderOwnerView)
 	if vv.Status != "VOIDED" || vv.VoidReason != "Salah input qty pelanggan" {
 		t.Fatalf("unexpected voided order: %+v", vv)
+	}
+
+	shiftAfterVoid, err := env.shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts after void: %v", err)
+	}
+	if shiftAfterVoid.ActiveShift == nil {
+		t.Fatal("expected active shift after void")
+	}
+	if shiftAfterVoid.ActiveShift.CashInSales != 0 || shiftAfterVoid.ActiveShift.QrisInSales != 0 {
+		t.Fatalf("expected voided sales excluded from shift, got cash=%d qris=%d", shiftAfterVoid.ActiveShift.CashInSales, shiftAfterVoid.ActiveShift.QrisInSales)
+	}
+	if shiftAfterVoid.ActiveShift.ExpectedCash == nil || *shiftAfterVoid.ActiveShift.ExpectedCash != 200000 {
+		t.Fatalf("expected open shift expected_cash back to 200000 after void, got %v", shiftAfterVoid.ActiveShift.ExpectedCash)
 	}
 
 	prodsAfter, _, err := env.catSvc.ListProducts(ctx, owner.Principal.TenantID, "OWNER")
@@ -640,5 +704,144 @@ func TestUnpaidRequiresCustomerIdentity(t *testing.T) {
 	view := created.Order.(orders.OrderPublicView)
 	if view.Status != "UNPAID" {
 		t.Fatalf("expected UNPAID order, got %s", view.Status)
+	}
+}
+
+func TestStaffCashRequiresOpenShift(t *testing.T) {
+	env := openOrderTestEnv(t)
+	ctx := context.Background()
+	owner, staff := setupTenantAndStaff(t, env, "noshift")
+	prod := seedFEFOProduct(t, env, owner.Principal, "Teh Kotak", 10000, 10, 0)
+	item := []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "PCS", Qty: 1}}
+
+	_, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("cash-noshift-%d", time.Now().UnixNano()), orders.CreateOrderInput{
+		PayMethod:        "CASH",
+		CashReceived:     10000,
+		RequireOpenShift: true,
+		Items:            item,
+	})
+	if !errors.Is(err, orders.ErrShiftNotOpen) {
+		t.Fatalf("expected ErrShiftNotOpen on staff cash checkout, got %v", err)
+	}
+
+	pending, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("pend-noshift-%d", time.Now().UnixNano()), orders.CreateOrderInput{
+		SaveAsPending: true,
+		Items:         item,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder PENDING: %v", err)
+	}
+	pendID, err := db.ParseUUID(pending.Order.(orders.OrderPublicView).ID)
+	if err != nil {
+		t.Fatalf("ParseUUID pending: %v", err)
+	}
+	if _, err := env.ordSvc.ConfirmPendingOrder(ctx, staff.Principal, pendID, orders.CreateOrderInput{
+		PayMethod:    "CASH",
+		CashReceived: 10000,
+		Items:        item,
+	}); !errors.Is(err, orders.ErrShiftNotOpen) {
+		t.Fatalf("expected ErrShiftNotOpen on cash confirm, got %v", err)
+	}
+
+	cust, err := env.custSvc.CreateCustomer(ctx, owner.Principal.TenantID, customers.CreateCustomerInput{
+		Name:    "Pak Budi",
+		PhoneWA: "0812-1111-2222",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomer: %v", err)
+	}
+	debt, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("debt-noshift-%d", time.Now().UnixNano()), orders.CreateOrderInput{
+		PayMethod:  "UNPAID",
+		CustomerID: cust.ID,
+		Items:      []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "PCS", Qty: 2}},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder UNPAID: %v", err)
+	}
+	debtID, err := db.ParseUUID(debt.Order.(orders.OrderPublicView).ID)
+	if err != nil {
+		t.Fatalf("ParseUUID debt: %v", err)
+	}
+	if _, err := env.ordSvc.AddInstallment(ctx, staff.Principal, debtID, orders.AddInstallmentInput{
+		Amount:        5000,
+		PaymentMethod: "CASH",
+	}); !errors.Is(err, orders.ErrShiftNotOpen) {
+		t.Fatalf("expected ErrShiftNotOpen on cash installment, got %v", err)
+	}
+
+	if _, err := env.shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Kasir Pagi",
+		OpeningCash: 50000,
+	}); err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+	if _, err := env.ordSvc.ConfirmPendingOrder(ctx, staff.Principal, pendID, orders.CreateOrderInput{
+		PayMethod:    "CASH",
+		CashReceived: 10000,
+		Items:        item,
+	}); err != nil {
+		t.Fatalf("ConfirmPendingOrder after opening shift: %v", err)
+	}
+	if _, err := env.ordSvc.AddInstallment(ctx, staff.Principal, debtID, orders.AddInstallmentInput{
+		Amount:        5000,
+		PaymentMethod: "CASH",
+	}); err != nil {
+		t.Fatalf("AddInstallment after opening shift: %v", err)
+	}
+}
+
+func TestVoidClosedShiftAdjustsExpected(t *testing.T) {
+	env := openOrderTestEnv(t)
+	ctx := context.Background()
+	owner, staff := setupTenantAndStaff(t, env, "voidclosed")
+	prod := seedFEFOProduct(t, env, owner.Principal, "Kopi Bubuk", 50000, 10, 0)
+
+	opened, err := env.shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{
+		PICName:     "Owner Closed",
+		OpeningCash: 100000,
+	})
+	if err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+	created, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("cash-closed-%d", time.Now().UnixNano()), orders.CreateOrderInput{
+		PayMethod:    "CASH",
+		CashReceived: 50000,
+		Items:        []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "PCS", Qty: 1}},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder: %v", err)
+	}
+	ordID, err := db.ParseUUID(created.Order.(orders.OrderPublicView).ID)
+	if err != nil {
+		t.Fatalf("ParseUUID order: %v", err)
+	}
+	shiftID, err := db.ParseUUID(opened.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID shift: %v", err)
+	}
+	actual := int64(150000)
+	if _, err := env.shiftSvc.CloseShift(ctx, owner.Principal, shiftID, shifts.CloseShiftInput{ActualCash: &actual}); err != nil {
+		t.Fatalf("CloseShift: %v", err)
+	}
+	if _, err := env.ordSvc.VoidOrder(ctx, owner.Principal, ordID, "Salah input pelanggan"); err != nil {
+		t.Fatalf("VoidOrder: %v", err)
+	}
+
+	list, err := env.shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts after void: %v", err)
+	}
+	if list.ActiveShift != nil || len(list.History) != 1 {
+		t.Fatalf("expected one closed shift, got %+v", list)
+	}
+	closed := list.History[0]
+	if closed.CashInSales != 0 {
+		t.Fatalf("expected voided cash sale removed from closed shift, got %d", closed.CashInSales)
+	}
+	if closed.ExpectedCash == nil || *closed.ExpectedCash != 100000 {
+		t.Fatalf("expected closed shift expected_cash adjusted to 100000, got %v", closed.ExpectedCash)
+	}
+	if closed.Variance == nil || *closed.Variance != 50000 {
+		t.Fatalf("expected closed shift variance recomputed to 50000, got %v", closed.Variance)
 	}
 }

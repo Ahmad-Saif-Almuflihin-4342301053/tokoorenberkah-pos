@@ -92,6 +92,34 @@ WHERE op.tenant_id = $1
   AND op.status = 'CONFIRMED'
   AND o.status != 'VOIDED';
 
+-- name: UpdateShiftOpeningCash :one
+UPDATE cash_shifts
+SET opening_cash = $3,
+    expected_cash = expected_cash + ($3 - opening_cash)
+WHERE id = $1 AND tenant_id = $2 AND status = 'OPEN'
+RETURNING *;
+
+-- name: CountOrderPaymentsByCashShift :one
+SELECT COUNT(*)::bigint AS total
+FROM order_payments
+WHERE tenant_id = $1 AND cash_shift_id = $2;
+
+-- name: CountCashMovementsByShift :one
+SELECT COUNT(*)::bigint AS total
+FROM cash_movements
+WHERE tenant_id = $1 AND shift_id = $2;
+
+-- name: DeleteShiftByID :exec
+DELETE FROM cash_shifts
+WHERE id = $1 AND tenant_id = $2 AND status = 'OPEN';
+
+-- name: AdjustClosedShiftForVoid :one
+UPDATE cash_shifts
+SET expected_cash = expected_cash - $3,
+    variance = COALESCE(actual_cash, expected_cash - $3) - (expected_cash - $3)
+WHERE id = $1 AND tenant_id = $2 AND status = 'CLOSED'
+RETURNING *;
+
 -- name: InsertActivityLog :one
 INSERT INTO activity_logs (
     tenant_id,

@@ -32,19 +32,26 @@ const approveOrderRecord = `-- name: ApproveOrderRecord :one
 UPDATE orders
 SET status = 'PAID',
     paid_total = grand_total,
-    approved_by = $3
+    approved_by = $3,
+    cash_shift_id = $4
 WHERE id = $1 AND tenant_id = $2
 RETURNING id, tenant_id, order_number, idempotency_key, customer_id, customer_name, queue_label, status, channel, payment_method, grand_total, paid_total, total_hpp, cash_received, change_amount, cash_shift_id, created_by, approved_by, ordered_at, void_reason, voided_by, voided_at
 `
 
 type ApproveOrderRecordParams struct {
-	ID         pgtype.UUID `json:"id"`
-	TenantID   pgtype.UUID `json:"tenant_id"`
-	ApprovedBy pgtype.UUID `json:"approved_by"`
+	ID          pgtype.UUID `json:"id"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	ApprovedBy  pgtype.UUID `json:"approved_by"`
+	CashShiftID pgtype.UUID `json:"cash_shift_id"`
 }
 
 func (q *Queries) ApproveOrderRecord(ctx context.Context, arg ApproveOrderRecordParams) (Order, error) {
-	row := q.db.QueryRow(ctx, approveOrderRecord, arg.ID, arg.TenantID, arg.ApprovedBy)
+	row := q.db.QueryRow(ctx, approveOrderRecord,
+		arg.ID,
+		arg.TenantID,
+		arg.ApprovedBy,
+		arg.CashShiftID,
+	)
 	var i Order
 	err := row.Scan(
 		&i.ID,
@@ -76,18 +83,25 @@ func (q *Queries) ApproveOrderRecord(ctx context.Context, arg ApproveOrderRecord
 const confirmOrderPaymentsByOrder = `-- name: ConfirmOrderPaymentsByOrder :exec
 UPDATE order_payments
 SET status = 'CONFIRMED',
-    approved_by = $3
+    approved_by = $3,
+    cash_shift_id = COALESCE($4, cash_shift_id)
 WHERE tenant_id = $1 AND order_id = $2 AND status = 'PENDING_APPROVAL'
 `
 
 type ConfirmOrderPaymentsByOrderParams struct {
-	TenantID   pgtype.UUID `json:"tenant_id"`
-	OrderID    pgtype.UUID `json:"order_id"`
-	ApprovedBy pgtype.UUID `json:"approved_by"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	OrderID     pgtype.UUID `json:"order_id"`
+	ApprovedBy  pgtype.UUID `json:"approved_by"`
+	CashShiftID pgtype.UUID `json:"cash_shift_id"`
 }
 
 func (q *Queries) ConfirmOrderPaymentsByOrder(ctx context.Context, arg ConfirmOrderPaymentsByOrderParams) error {
-	_, err := q.db.Exec(ctx, confirmOrderPaymentsByOrder, arg.TenantID, arg.OrderID, arg.ApprovedBy)
+	_, err := q.db.Exec(ctx, confirmOrderPaymentsByOrder,
+		arg.TenantID,
+		arg.OrderID,
+		arg.ApprovedBy,
+		arg.CashShiftID,
+	)
 	return err
 }
 

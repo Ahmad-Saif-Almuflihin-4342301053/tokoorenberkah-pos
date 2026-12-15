@@ -20,6 +20,8 @@ var (
 	ErrShiftNotFound    = errors.New("shift laci kas tidak ditemukan")
 	ErrShiftClosed      = errors.New("shift laci kas sudah ditutup")
 	ErrInvalidInput     = errors.New("data shift atau kas keluar tidak valid")
+	ErrForbidden        = errors.New("aksi ini khusus OWNER")
+	ErrShiftNotEmpty    = errors.New("shift masih memiliki transaksi atau pergerakan kas")
 )
 
 type CashMovementView struct {
@@ -69,6 +71,10 @@ type RecordCashMovementInput struct {
 
 type CloseShiftInput struct {
 	ActualCash *int64 `json:"actual_cash"`
+}
+
+type UpdateOpeningCashInput struct {
+	OpeningCash int64 `json:"opening_cash"`
 }
 
 type Service struct {
@@ -308,6 +314,123 @@ func (s *Service) CloseShift(ctx context.Context, p auth.Principal, shiftID pgty
 	return view, nil
 }
 
+func (s *Service) UpdateOpeningCash(ctx context.Context, p auth.Principal, shiftID pgtype.UUID, in UpdateOpeningCashInput) (ShiftView, error) {
+	if !isOwnerRole(p.Role) {
+		return ShiftView{}, ErrForbidden
+	}
+	if in.OpeningCash < 0 {
+		return ShiftView{}, fmt.Errorf("%w: modal awal tidak boleh negatif", ErrInvalidInput)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ShiftView{}, fmt.Errorf("begin update opening cash: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := s.queries.WithTx(tx)
+
+	sh, err := q.LockShiftByID(ctx, sqlc.LockShiftByIDParams{ID: shiftID, TenantID: p.TenantID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ShiftView{}, ErrShiftNotFound
+		}
+		return ShiftView{}, fmt.Errorf("lock shift: %w", err)
+	}
+	if sh.Status != "OPEN" {
+		return ShiftView{}, ErrShiftClosed
+	}
+
+	updated, err := q.UpdateShiftOpeningCash(ctx, sqlc.UpdateShiftOpeningCashParams{
+		ID:          sh.ID,
+		TenantID:    p.TenantID,
+		OpeningCash: in.OpeningCash,
+	})
+	if err != nil {
+		return ShiftView{}, fmt.Errorf("update shift opening cash: %w", err)
+	}
+
+	insertAuditLog(ctx, q, p.TenantID, p.UserID, "SHIFT_OPENING_CASH_UPDATED", "cash_shift", sh.ID.String(), map[string]any{
+		"old_opening_cash": sh.OpeningCash,
+		"new_opening_cash": in.OpeningCash,
+		"old_expected":     sh.ExpectedCash,
+		"new_expected":     updated.ExpectedCash,
+	})
+
+	view, err := s.buildShiftView(ctx, q, p.TenantID, isManagementRole(p.Role), updated)
+	if err != nil {
+		return ShiftView{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ShiftView{}, fmt.Errorf("commit update opening cash: %w", err)
+	}
+	return view, nil
+}
+
+func (s *Service) DeleteShift(ctx context.Context, p auth.Principal, shiftID pgtype.UUID) error {
+	if !isOwnerRole(p.Role) {
+		return ErrForbidden
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin delete shift: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := s.queries.WithTx(tx)
+
+	sh, err := q.LockShiftByID(ctx, sqlc.LockShiftByIDParams{ID: shiftID, TenantID: p.TenantID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrShiftNotFound
+		}
+		return fmt.Errorf("lock shift: %w", err)
+	}
+	if sh.Status != "OPEN" {
+		return ErrShiftClosed
+	}
+
+	hasTransactions, err := shiftHasTransactions(ctx, q, p.TenantID, sh.ID)
+	if err != nil {
+		return err
+	}
+	if hasTransactions {
+		return ErrShiftNotEmpty
+	}
+
+	if err := q.DeleteShiftByID(ctx, sqlc.DeleteShiftByIDParams{ID: sh.ID, TenantID: p.TenantID}); err != nil {
+		return fmt.Errorf("delete shift: %w", err)
+	}
+
+	insertAuditLog(ctx, q, p.TenantID, p.UserID, "SHIFT_DELETED", "cash_shift", sh.ID.String(), map[string]any{
+		"pic_name":     sh.PicName,
+		"opening_cash": sh.OpeningCash,
+		"opened_at":    sh.OpenedAt.Time.UTC().Format(time.RFC3339),
+	})
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete shift: %w", err)
+	}
+	return nil
+}
+
+func shiftHasTransactions(ctx context.Context, q *sqlc.Queries, tenantID, shiftID pgtype.UUID) (bool, error) {
+	payments, err := q.CountOrderPaymentsByCashShift(ctx, sqlc.CountOrderPaymentsByCashShiftParams{
+		TenantID:    tenantID,
+		CashShiftID: shiftID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("count shift payments: %w", err)
+	}
+	movements, err := q.CountCashMovementsByShift(ctx, sqlc.CountCashMovementsByShiftParams{
+		TenantID: tenantID,
+		ShiftID:  shiftID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("count shift movements: %w", err)
+	}
+	return payments > 0 || movements > 0, nil
+}
+
 func (s *Service) buildShiftView(ctx context.Context, q *sqlc.Queries, tenantID pgtype.UUID, isMgmt bool, sh sqlc.CashShift) (ShiftView, error) {
 	shiftUUID := pgtype.UUID{Bytes: sh.ID.Bytes, Valid: true}
 	cashInSales, err := q.SumShiftCashSales(ctx, sqlc.SumShiftCashSalesParams{
@@ -405,6 +528,10 @@ func (s *Service) buildShiftView(ctx context.Context, q *sqlc.Queries, tenantID 
 func isManagementRole(role string) bool {
 	r := strings.ToUpper(strings.TrimSpace(role))
 	return r == "OWNER" || r == "MANAGER"
+}
+
+func isOwnerRole(role string) bool {
+	return strings.ToUpper(strings.TrimSpace(role)) == "OWNER"
 }
 
 func insertAuditLog(ctx context.Context, q *sqlc.Queries, tenantID, actorID pgtype.UUID, action, entityType, entityID string, meta map[string]any) {

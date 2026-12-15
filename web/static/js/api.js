@@ -194,6 +194,15 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateShiftOpeningCash: (shiftId, payload) =>
+    requestJson(`/api/v1/shifts/${encodeURIComponent(shiftId)}/opening-cash`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteShift: (shiftId) =>
+    requestJson(`/api/v1/shifts/${encodeURIComponent(shiftId)}`, {
+      method: 'DELETE',
+    }),
   getSettings: () => requestJson('/api/v1/settings'),
   updateSettings: (payload) =>
     requestJson('/api/v1/settings', {
