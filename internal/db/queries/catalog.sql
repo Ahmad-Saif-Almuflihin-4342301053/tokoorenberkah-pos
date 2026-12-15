@@ -80,12 +80,12 @@ WHERE id = $1 AND tenant_id = $2;
 -- name: ListProductUnitsByTenant :many
 SELECT * FROM product_units
 WHERE tenant_id = $1
-ORDER BY product_id ASC, conversion_qty DESC;
+ORDER BY product_id ASC, conversion_qty ASC, unit_name ASC;
 
 -- name: ListProductUnitsByProduct :many
 SELECT * FROM product_units
 WHERE tenant_id = $1 AND product_id = $2
-ORDER BY conversion_qty DESC;
+ORDER BY conversion_qty ASC, unit_name ASC;
 
 -- name: UpsertProductUnit :one
 INSERT INTO product_units (

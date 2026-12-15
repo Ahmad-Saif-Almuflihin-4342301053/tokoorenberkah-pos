@@ -785,6 +785,54 @@ function roundQty(n) {
   return Math.round(Number(n) * 1000) / 1000;
 }
 
+/**
+ * Parser desimal/kuantitas ramah locale Indonesia untuk input stok & qty.
+ * - Titik ribuan: "1.000" → 1000, "1.250.000" → 1250000
+ * - Koma desimal: "1,5" → 1.5, "1.250,5" → 1250.5
+ * Mengembalikan NaN untuk input rusak ("10,,5", "10 pcs") agar tidak diam-diam
+ * menjadi 0/null dan mereset stok di backend.
+ */
+export function parseDecimalInput(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return NaN;
+  if (!/^\d[\d.,]*$/.test(s)) return NaN;
+
+  let normalized;
+  if (s.includes(',')) {
+    if ((s.match(/,/g) || []).length > 1) return NaN;
+    const [intPart, fracPart] = s.split(',');
+    if (!fracPart) return NaN;
+    if (!/^\d+$/.test(intPart) && !/^\d{1,3}(\.\d{3})*$/.test(intPart)) return NaN;
+    normalized = `${intPart.replace(/\./g, '')}.${fracPart}`;
+  } else if (s.includes('.')) {
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+      normalized = s.replace(/\./g, '');
+    } else if (/^\d+\.\d+$/.test(s)) {
+      normalized = s;
+    } else {
+      return NaN;
+    }
+  } else {
+    normalized = s;
+  }
+
+  const n = Number(normalized);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** Stok opsional: kosong → 0, invalid → NaN (agar pemanggil bisa menolak). */
+function parseStockInput(raw) {
+  const s = String(raw ?? '').trim();
+  if (s === '') return 0;
+  return parseDecimalInput(s);
+}
+
+/** Satuan dasar sebuah produk (konversi 1), fallback ke units[0]. */
+function pickBaseUnit(product) {
+  const units = Array.isArray(product?.units) ? product.units : [];
+  return units.find((u) => Number(u.conversion) === 1) || units[0] || null;
+}
+
 function parseRupiahInput(val) {
   const digits = String(val ?? '').replace(/[^0-9]/g, '');
   return digits ? Math.max(0, parseInt(digits, 10)) : 0;
@@ -825,10 +873,41 @@ function formatRupiahInput(val) {
  * Nilai dibulatkan dulu ke integer, sehingga "15.500" (desimal 15,5 dari DB)
  * tidak terbaca sebagai lima belas ribu lima ratus (bug 1.000x).
  */
-function formatRupiahValue(val) {
-  const n = Number(val ?? '');
+export function formatRupiahValue(val) {
+  if (val === '' || val === null || val === undefined) return '';
+  const n = Number(val);
   if (!Number.isFinite(n)) return '';
-  return groupRupiahDigits(String(Math.round(n)));
+  return groupRupiahDigits(String(Math.max(0, Math.round(n))));
+}
+
+/**
+ * Posisi kursor (indeks karakter) di string terformat agar berada tepat setelah
+ * digit ke-`digitsBefore`. `digitsBefore <= 0` → kembali ke awal (posisi 0).
+ * Murni & bebas DOM agar mudah diuji unit.
+ */
+export function caretPositionAfterFormat(formatted, digitsBefore) {
+  if (!digitsBefore || digitsBefore <= 0) return 0;
+  let count = 0;
+  for (let i = 0; i < formatted.length; i++) {
+    if (/[0-9]/.test(formatted[i])) count++;
+    if (count >= digitsBefore) return i + 1;
+  }
+  return formatted.length;
+}
+
+/**
+ * Estimasi laba Cek Cepat. `costPerBase` adalah HPP per satuan dasar,
+ * sehingga harus dikali konversi satuan jual terpilih sebelum dibandingkan.
+ */
+export function computeQuickCheckMargin(retail, costPerBase, conversion = 1) {
+  const r = Number(retail) || 0;
+  const c = Number(costPerBase) || 0;
+  const conv = Number(conversion) > 0 ? Number(conversion) : 1;
+  const unitCost = Math.round(c * conv);
+  if (!(r > 0) || !(unitCost > 0)) {
+    return { amount: 0, ready: false, warning: false };
+  }
+  return { amount: r - unitCost, ready: true, warning: r <= unitCost };
 }
 
 export function isSameLocalDay(dateA, dateB = new Date()) {
@@ -2649,7 +2728,7 @@ export function createPosApp() {
     },
 
     // Shift modals
-    openShiftForm: { pic_name: 'Karyawan 1', opening_cash: '200000', error: '' },
+    openShiftForm: { pic_name: 'Karyawan 1', opening_cash: formatRupiahValue(200000), error: '' },
     closeShiftForm: { actual_cash: '', error: '' },
     movementForm: {
       amount: '',
@@ -3454,7 +3533,7 @@ export function createPosApp() {
     goToPayStep() {
       if (this.cart.length === 0) return;
       this.payMethod = 'CASH';
-      this.cashReceivedInput = String(this.cartTotal);
+      this.cashReceivedInput = formatRupiahValue(this.cartTotal);
       this.dpAmountInput = '';
       this.dpMethod = 'CASH';
       this.checkoutError = '';
@@ -3705,18 +3784,34 @@ export function createPosApp() {
       if (!target) return;
       const el = event?.target;
       const prev = target[key];
-      const next = formatRupiahInput(prev);
+      let next = formatRupiahInput(prev);
       if (prev === next) return;
+
+      const rawPrev = String(prev ?? '');
+      let digitsBefore = String(rawPrev).substring(0, el?.selectionStart ?? 0).replace(/[^0-9]/g, '').length;
+
+      // Backspace tepat setelah titik ribuan (mis. "16.|500") tidak benar-benar
+      // menghapus digit; browser hanya membuang pemisah. Deteksi kasus ini dan
+      // hapus digit di kiri pemisah agar nilainya ikut berkurang ("1.500").
+      if (
+        el &&
+        /^[0-9.]*$/.test(rawPrev) &&
+        (el.selectionStart ?? 0) < rawPrev.length &&
+        next.split('.').length > rawPrev.split('.').length &&
+        rawPrev.replace(/[^0-9]/g, '') === next.replace(/[^0-9]/g, '') &&
+        digitsBefore > 0
+      ) {
+        const digits = next.replace(/[^0-9]/g, '').split('');
+        digits.splice(digitsBefore - 1, 1);
+        next = formatRupiahInput(digits.join(''));
+        digitsBefore = Math.max(0, digitsBefore - 1);
+      }
+
       target[key] = next;
       if (el && typeof el.setSelectionRange === 'function') {
-        const digitsBefore = String(prev ?? '').substring(0, el.selectionStart ?? 0).replace(/[^0-9]/g, '').length;
         this.$nextTick(() => {
-          let count = 0, newPos = 0;
-          for (let i = 0; i < next.length; i++) {
-            if (/[0-9]/.test(next[i])) count++;
-            newPos = i + 1;
-            if (count >= digitsBefore) break;
-          }
+          if (el.value !== next) el.value = next;
+          const newPos = caretPositionAfterFormat(next, digitsBefore);
           try { el.setSelectionRange(newPos, newPos); } catch (e) {}
         });
       }
@@ -4410,7 +4505,7 @@ export function createPosApp() {
 
     compactProductPriceSummary(p) {
       if (!p || !Array.isArray(p.units) || p.units.length === 0) return '-';
-      const first = p.units[0];
+      const first = pickBaseUnit(p);
       const baseStr = formatUnitPriceBreakdown(first, p.base_unit);
       const extraCount = p.units.length - 1;
       const hasWs = p.units.some((u) => Number(u.wholesale_price || 0) > 0);
@@ -4424,7 +4519,7 @@ export function createPosApp() {
       if (!p || !Array.isArray(p.units) || p.units.length === 0) {
         return { priceText: '-', unitText: '', extraUnits: 0 };
       }
-      const first = p.units[0];
+      const first = pickBaseUnit(p);
       return {
         priceText: formatRp(first.retail_price),
         unitText: `/${first.unit}`,
@@ -4621,7 +4716,7 @@ export function createPosApp() {
     addProductDirect(product) {
       this.addMatchToCart({
         product,
-        selectedUnit: product.units[0],
+        selectedUnit: pickBaseUnit(product),
         qty: 1,
       });
     },
@@ -4780,7 +4875,7 @@ export function createPosApp() {
 
     get customerPriceSignedPct() {
       const raw = Math.abs(Number(String(this.customerPriceForm.percent_value || '0').replace(/[^\d.,]/g, '').replace(',', '.')));
-      const safe = Number.isFinite(raw) ? raw : 0;
+      const safe = Number.isFinite(raw) ? Math.round(raw) : 0;
       if (this.customerPriceForm.pricing_mode === 'MARKUP') return safe;
       if (this.customerPriceForm.pricing_mode === 'DISCOUNT') return -Math.min(99, safe);
       return 0;
@@ -5493,7 +5588,7 @@ export function createPosApp() {
       this.closeDialog('orderDetailDialog');
       this.closeDialog('reportDialog');
       this.installmentTargetOrder = order;
-      this.installmentAmount = String(order.grand_total - order.paid_total);
+      this.installmentAmount = formatRupiahValue(order.grand_total - order.paid_total);
       this.installmentMethod = 'CASH';
       this.installmentError = '';
       this.openDialog('installmentDialog');
@@ -5966,13 +6061,20 @@ export function createPosApp() {
 
       const name = f.name.trim();
       const cost = parseRupiahInput(f.cost_price);
-      let stock = Math.max(0, roundQty(String(f.stock || '0').replace(',', '.')));
-      const minStock = Math.max(0, roundQty(String(f.min_stock || '0').replace(',', '.')));
+      const stockNum = parseStockInput(f.stock);
+      const minStockNum = parseStockInput(f.min_stock);
 
       if (!name) {
         f.error = 'Nama barang wajib diisi.';
         return;
       }
+
+      if (Number.isNaN(stockNum) || Number.isNaN(minStockNum)) {
+        f.error = 'Stok & batas minimum harus angka valid (mis. 10 atau 1,5).';
+        return;
+      }
+      let stock = Math.max(0, roundQty(stockNum));
+      const minStock = Math.max(0, roundQty(minStockNum));
 
       const parsedUnits = parseAndValidateUnits(f.units);
       if (parsedUnits.error) {
@@ -6103,11 +6205,16 @@ export function createPosApp() {
       const name = f.name.trim();
       const rack = (f.rack || 'RAK A1').trim().toUpperCase();
       const cost = parseRupiahInput(f.cost_price);
-      const minStock = Math.max(0, roundQty(String(f.min_stock || '0').replace(',', '.')));
+      const minStockNum = parseStockInput(f.min_stock);
       if (!name) {
         f.error = 'Nama barang wajib diisi.';
         return;
       }
+      if (Number.isNaN(minStockNum)) {
+        f.error = 'Batas minimum harus angka valid (mis. 5 atau 1,5).';
+        return;
+      }
+      const minStock = Math.max(0, roundQty(minStockNum));
 
       const parsedUnits = parseAndValidateUnits(f.units);
       if (parsedUnits.error) {
@@ -6190,8 +6297,9 @@ export function createPosApp() {
       ) {
         return;
       }
-      const defaultUnit = target?.units?.[0]?.unit || target?.base_unit || 'PCS';
-      const defaultConv = target?.units?.[0]?.conversion || 1;
+      const baseUnit = pickBaseUnit(target);
+      const defaultUnit = baseUnit?.unit || target?.base_unit || 'PCS';
+      const defaultConv = baseUnit?.conversion || 1;
       this.stockInProductOpen = false;
       this.stockInForm = {
         product_id: target.id,
@@ -6244,13 +6352,14 @@ export function createPosApp() {
     get stockInSelectedUnit() {
       const prod = this.stockInSelectedProduct;
       if (!prod || !Array.isArray(prod.units) || prod.units.length === 0) return null;
-      return prod.units.find((u) => u.unit === this.stockInForm.unit_name) || prod.units[0];
+      return prod.units.find((u) => u.unit === this.stockInForm.unit_name) || pickBaseUnit(prod);
     },
 
     get stockInConversionPreview() {
       const prod = this.stockInSelectedProduct;
       const unitObj = this.stockInSelectedUnit;
-      const qty = roundQty(String(this.stockInForm.qty || '0').replace(',', '.'));
+      const parsedQty = parseDecimalInput(this.stockInForm.qty);
+      const qty = Number.isFinite(parsedQty) ? roundQty(parsedQty) : 0;
       const buyPrice = parseRupiahInput(this.stockInForm.unit_buy_price);
       const conv = unitObj ? Number(unitObj.conversion || 1) : 1;
       const res = computeStockInConversion(qty, buyPrice, conv);
@@ -6265,7 +6374,7 @@ export function createPosApp() {
     onStockInProductChange() {
       const prod = this.stockInSelectedProduct;
       if (!prod) return;
-      const firstUnit = prod.units?.[0];
+      const firstUnit = pickBaseUnit(prod);
       this.stockInForm.unit_name = firstUnit ? firstUnit.unit : prod.base_unit;
       const conv = firstUnit ? Number(firstUnit.conversion || 1) : 1;
       this.stockInForm.unit_buy_price = formatRupiahValue((prod.cost_price || 0) * conv);
@@ -6286,10 +6395,15 @@ export function createPosApp() {
 
     submitStockIn() {
       const prod = this.stockInSelectedProduct;
-      const qtyInput = roundQty(String(this.stockInForm.qty || '0').replace(',', '.'));
+      const parsedQty = parseDecimalInput(this.stockInForm.qty);
+      const qtyInput = Number.isFinite(parsedQty) ? roundQty(parsedQty) : NaN;
       this.stockInForm.error = '';
-      if (!prod || qtyInput <= 0) {
-        this.stockInForm.error = 'Pilih barang & isi jumlah masuk > 0.';
+      if (!prod) {
+        this.stockInForm.error = 'Pilih barang yang akan distok.';
+        return;
+      }
+      if (!Number.isFinite(qtyInput) || qtyInput <= 0) {
+        this.stockInForm.error = 'Jumlah masuk harus angka valid dan lebih dari 0.';
         return;
       }
       if (prod.track_expiry && !/^\d{4}-\d{2}-\d{2}$/.test(String(this.stockInForm.expiry_date || ''))) {
@@ -6391,10 +6505,13 @@ export function createPosApp() {
     get quickCheckMargin() {
       const retail = parseRupiahInput(this.quickCheck.retail_price);
       const cost = parseRupiahInput(this.quickCheck.cost_price);
-      if (!(retail > 0) || !(cost > 0)) {
-        return { amount: 0, ready: false, warning: false };
-      }
-      return { amount: retail - cost, ready: true, warning: retail <= cost };
+      const selected = (this.quickCheck.units || []).find(
+        (u) =>
+          String(u.unit ?? '').trim().toUpperCase() ===
+          String(this.quickCheck.unit_name ?? '').trim().toUpperCase()
+      );
+      const conv = selected ? Number(selected.conversion) || 1 : 1;
+      return computeQuickCheckMargin(retail, cost, conv);
     },
 
     // Saran rak untuk datalist Cek Cepat (rak yang sudah dipakai barang aktif).
@@ -6473,7 +6590,7 @@ export function createPosApp() {
       f.error = '';
       const cost = parseRupiahInput(f.cost_price);
       const retail = parseRupiahInput(f.retail_price);
-      const stock = Math.max(0, roundQty(String(f.stock ?? '0').trim().replace(',', '.')));
+      const stockNum = parseStockInput(f.stock);
       if (!(cost > 0)) {
         f.error = 'HPP/Modal wajib diisi lebih dari 0.';
         return;
@@ -6482,6 +6599,11 @@ export function createPosApp() {
         f.error = 'Harga Jual wajib diisi lebih dari 0.';
         return;
       }
+      if (Number.isNaN(stockNum)) {
+        f.error = 'Stok fisik harus angka valid (mis. 10 atau 1,5).';
+        return;
+      }
+      const stock = Math.max(0, roundQty(stockNum));
       f.saving = true;
       try {
         const updated = await apiClient.quickEditProduct(
@@ -6587,7 +6709,8 @@ export function createPosApp() {
       if (this.role !== 'OWNER') return;
       const f = this.writeOffForm;
       f.error = '';
-      const qty = roundQty(String(f.qty || '0').replace(',', '.'));
+      const parsedQty = parseDecimalInput(f.qty);
+      const qty = Number.isFinite(parsedQty) ? roundQty(parsedQty) : NaN;
       if (!Number.isFinite(qty) || qty <= 0 || qty > f.max_qty) {
         f.error = `Jumlah keluar harus antara 1 sampai ${f.max_qty} ${f.base_unit}.`;
         return;
@@ -6678,7 +6801,7 @@ export function createPosApp() {
       }
       this.openShiftForm = {
         pic_name: this.role === 'OWNER' ? 'Owner' : 'Karyawan 1',
-        opening_cash: '200000',
+        opening_cash: formatRupiahValue(200000),
         error: '',
       };
       this.openDialog('openShiftDialog');

@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="./static/css/app.css?v=20261207e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261209a"></script>
+  <script type="module" src="./static/js/app.js?v=20261215a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -2515,7 +2515,7 @@
                                   id="cm-pct"
                                   x-model="customerPriceForm.percent_value"
                                   type="text"
-                                  inputmode="decimal"
+                                  inputmode="numeric"
                                   placeholder="10"
                                   class="min-h-[38px] w-20 rounded-xl bg-[var(--canvas-subtle)] px-3 text-right text-sm font-extrabold tabular-nums">
                                 <span class="text-xs font-bold text-[var(--text-muted)]">%</span>
@@ -4008,7 +4008,7 @@
       <form @submit.prevent="submitCashMovement()" class="space-y-3.5 overflow-y-auto p-5">
         <div>
           <label for="mv-amount" class="block text-xs font-medium text-[var(--text-muted)]">Nominal Keluar (Rp)</label>
-          <input id="mv-amount" x-model="movementForm.amount" @input="formatMoneyInput(movementForm, 'amount', $event)" type="text" inputmode="numeric" placeholder="50000" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
+          <input id="mv-amount" x-model="movementForm.amount" @input="formatMoneyInput(movementForm, 'amount', $event)" type="text" inputmode="numeric" placeholder="50.000" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-lg font-bold tabular-nums">
         </div>
         <div>
           <label for="mv-notes" class="block text-xs font-medium text-[var(--text-muted)]">Keterangan</label>
@@ -4052,7 +4052,7 @@
         </p>
         <div>
           <label for="close-actual" class="block text-xs font-medium text-[var(--text-muted)]">Uang Fisik di Laci (Rp)</label>
-          <input id="close-actual" x-model="closeShiftForm.actual_cash" @input="formatMoneyInput(closeShiftForm, 'actual_cash', $event)" type="text" inputmode="numeric" placeholder="725000" class="mt-1 min-h-[48px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xl font-extrabold tabular-nums">
+          <input id="close-actual" x-model="closeShiftForm.actual_cash" @input="formatMoneyInput(closeShiftForm, 'actual_cash', $event)" type="text" inputmode="numeric" placeholder="725.000" class="mt-1 min-h-[48px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xl font-extrabold tabular-nums">
         </div>
         <template x-if="closeShiftForm.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="closeShiftForm.error"></p>

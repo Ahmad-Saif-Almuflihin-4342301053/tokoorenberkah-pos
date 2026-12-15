@@ -499,7 +499,7 @@ func (q *Queries) ListProductFieldChangesByProduct(ctx context.Context, arg List
 const listProductUnitsByProduct = `-- name: ListProductUnitsByProduct :many
 SELECT id, tenant_id, product_id, unit_name, conversion_qty, barcode, retail_price, wholesale_min_qty, wholesale_price FROM product_units
 WHERE tenant_id = $1 AND product_id = $2
-ORDER BY conversion_qty DESC
+ORDER BY conversion_qty ASC, unit_name ASC
 `
 
 type ListProductUnitsByProductParams struct {
@@ -540,7 +540,7 @@ func (q *Queries) ListProductUnitsByProduct(ctx context.Context, arg ListProduct
 const listProductUnitsByTenant = `-- name: ListProductUnitsByTenant :many
 SELECT id, tenant_id, product_id, unit_name, conversion_qty, barcode, retail_price, wholesale_min_qty, wholesale_price FROM product_units
 WHERE tenant_id = $1
-ORDER BY product_id ASC, conversion_qty DESC
+ORDER BY product_id ASC, conversion_qty ASC, unit_name ASC
 `
 
 func (q *Queries) ListProductUnitsByTenant(ctx context.Context, tenantID pgtype.UUID) ([]ProductUnit, error) {

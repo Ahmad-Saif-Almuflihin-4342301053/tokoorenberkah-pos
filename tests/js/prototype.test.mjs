@@ -48,6 +48,10 @@ import {
   TUTORIAL_GROUPS,
   computeTourCardPlacement,
   buildEscPosReceiptBase64,
+  parseDecimalInput,
+  caretPositionAfterFormat,
+  formatRupiahValue,
+  computeQuickCheckMargin,
 } from '../../web/static/js/app.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -934,4 +938,44 @@ test('buildEscPosReceiptBase64 formats test slip & order receipt in 32 and 48 co
   assert.match(txtOrder, /TOTAL/);
   assert.match(txtOrder, /33\.000/);
   assert.match(txtOrder, /KEMBALI/);
+});
+
+test('parseDecimalInput handles Indonesian thousands/decimal separators safely', () => {
+  assert.equal(parseDecimalInput('1000'), 1000);
+  assert.equal(parseDecimalInput('1.000'), 1000);
+  assert.equal(parseDecimalInput('1.250.000'), 1250000);
+  assert.equal(parseDecimalInput('1,5'), 1.5);
+  assert.equal(parseDecimalInput('1.250,5'), 1250.5);
+  assert.equal(parseDecimalInput(''), NaN);
+  assert.equal(parseDecimalInput('10,,5'), NaN);
+  assert.equal(parseDecimalInput('10 pcs'), NaN);
+});
+
+test('caretPositionAfterFormat keeps caret after the right digit', () => {
+  assert.equal(caretPositionAfterFormat('1.500', 0), 0);
+  assert.equal(caretPositionAfterFormat('1.500', 1), 1);
+  assert.equal(caretPositionAfterFormat('1.500', 2), 3);
+  assert.equal(caretPositionAfterFormat('1.500', 4), 5);
+  assert.equal(caretPositionAfterFormat('1.500', 99), 5);
+});
+
+test('formatRupiahValue returns empty for blank and clamps negatives', () => {
+  assert.equal(formatRupiahValue(''), '');
+  assert.equal(formatRupiahValue(null), '');
+  assert.equal(formatRupiahValue(undefined), '');
+  assert.equal(formatRupiahValue(-5000), '0');
+  assert.equal(formatRupiahValue(16500), '16.500');
+});
+
+test('computeQuickCheckMargin multiplies base HPP by selected unit conversion', () => {
+  const loss = computeQuickCheckMargin(22000, 1000, 24);
+  assert.equal(loss.amount, -2000);
+  assert.equal(loss.ready, true);
+  assert.equal(loss.warning, true);
+
+  const profit = computeQuickCheckMargin(30000, 1000, 24);
+  assert.equal(profit.amount, 6000);
+  assert.equal(profit.warning, false);
+
+  assert.equal(computeQuickCheckMargin(0, 1000, 1).ready, false);
 });
