@@ -15,6 +15,15 @@
   </script>
   <title>Toko Oren Berkah — Kasir &amp; Inventaris</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23163300'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='800' fill='%239FE870'%3EOB%3C/text%3E%3C/svg%3E">
+  <script type="text/javascript">
+    if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      (function (c, l, a, r, i, t, y) {
+        c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+        t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
+        y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+      })(window, document, 'clarity', 'script', 'ztd0shw1or');
+    }
+  </script>
   <link rel="stylesheet" href="./static/css/app.css?v=20261207e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
@@ -132,7 +141,7 @@
                         </div>
                         <div>
                           <label for="auth-phone" class="block text-xs font-medium text-[var(--text-muted)]">No. WhatsApp</label>
-                          <input id="auth-phone" x-model="authForm.phone" type="tel" placeholder="0812..." class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm">
+                          <input id="auth-phone" x-model="authForm.phone" type="tel" placeholder="0812..." data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm">
                         </div>
                       </div>
                     </div>
@@ -649,7 +658,7 @@
 
                         <div class="grid grid-cols-3 gap-2 border-t border-white/15 pt-3.5 sm:gap-5">
                           <div class="min-w-0">
-                            <div class="text-sm sm:text-lg font-bold text-[#9FE870] tabular-nums whitespace-nowrap" x-text="formatRp(ownerDashboard.grossProfit)"></div>
+                            <div class="text-sm sm:text-lg font-bold text-[#9FE870] tabular-nums whitespace-nowrap" data-clarity-mask="true" x-text="formatRp(ownerDashboard.grossProfit)"></div>
                             <div class="mt-0.5 truncate text-[10px] sm:text-[11px] text-white/70">Laba Kotor</div>
                           </div>
                           <button type="button" @click="activeTab = 'laci'" class="min-w-0 text-left transition hover:opacity-80">
@@ -768,7 +777,7 @@
                           <li class="flex items-center justify-between gap-2 py-2.5 pl-3 text-xs" style="border-left: 3px solid var(--status-pending);">
                             <div class="min-w-0">
                               <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="al.product_name"></div>
-                              <div class="text-[var(--text-muted)]" x-text="'Stok lama habis · HPP ' + formatRp(al.old_cost) + ' → ' + formatRp(al.new_cost)"></div>
+                              <div class="text-[var(--text-muted)]" data-clarity-mask="true" x-text="'Stok lama habis · HPP ' + formatRp(al.old_cost) + ' → ' + formatRp(al.new_cost)"></div>
                             </div>
                             <div class="flex shrink-0 items-center gap-1.5">
                               <button type="button" @click="openProductByAlert(al)" class="min-h-[34px] rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300]">Cek Harga</button>
@@ -1049,11 +1058,11 @@
                           <div class="space-y-1 border-t border-[var(--border-subtle)] pt-2 pl-3 text-xs" style="border-left: 3px solid var(--status-paid);">
                             <div class="flex items-center justify-between">
                               <span class="text-[var(--text-muted)]">Total Modal (HPP)</span>
-                              <strong class="tabular-nums text-[var(--text-body)]" x-text="formatRp(activeOrderDetail.total_hpp || 0)"></strong>
+                              <strong class="tabular-nums text-[var(--text-body)]" data-clarity-mask="true" x-text="formatRp(activeOrderDetail.total_hpp || 0)"></strong>
                             </div>
                             <div class="flex items-center justify-between font-bold">
                               <span class="text-[var(--text-primary)]" x-text="'Laba Kotor (' + orderProfitMarginPct(activeOrderDetail) + ')'"></span>
-                              <strong :class="(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0)) >= 0 ? 'text-[var(--status-paid)]' : 'text-[var(--status-unpaid)]'" class="tabular-nums" x-text="formatRp(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0))"></strong>
+                              <strong :class="(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0)) >= 0 ? 'text-[var(--status-paid)]' : 'text-[var(--status-unpaid)]'" class="tabular-nums" data-clarity-mask="true" x-text="formatRp(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0))"></strong>
                             </div>
                           </div>
                         </template>
@@ -1524,7 +1533,10 @@
                   <div class="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-3">
                     <div>
                       <div class="text-base font-extrabold text-[var(--text-primary)]" x-text="activeProductDetail.name"></div>
-                      <div class="mt-0.5 font-mono text-xs text-[var(--text-muted)]" x-text="activeProductDetail.rack + (activeProductDetail.alias ? ' · Spidol: ' + activeProductDetail.alias : '') + (role === 'OWNER' ? ' · HPP: ' + formatRp(activeProductDetail.cost_price) : '')"></div>
+                      <div class="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                        <span x-text="activeProductDetail.rack + (activeProductDetail.alias ? ' · Spidol: ' + activeProductDetail.alias : '')"></span>
+                        <span x-show="role === 'OWNER'" data-clarity-mask="true" x-text="' · HPP: ' + formatRp(activeProductDetail.cost_price)"></span>
+                      </div>
                     </div>
                     <div class="flex items-center gap-2">
                       <template x-if="role === 'OWNER'">
@@ -1680,7 +1692,7 @@
                           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
                             <div class="text-xs text-[var(--text-muted)]">
                               <span class="font-mono font-bold text-[var(--text-primary)]" x-text="p.sku"></span>
-                              <span x-show="role === 'OWNER'" x-text="' · HPP Modal: ' + formatRp(p.cost_price) + '/' + p.base_unit"></span>
+                              <span x-show="role === 'OWNER'" data-clarity-mask="true" x-text="' · HPP Modal: ' + formatRp(p.cost_price) + '/' + p.base_unit"></span>
                               <span x-text="' · Min Stok: ' + p.min_stock + ' ' + p.base_unit"></span>
                             </div>
                             <div class="flex items-center gap-2">
@@ -1959,7 +1971,7 @@
                               </template>
                               <template x-if="activeReportKey === 'slow'">
                                 <div>
-                                  <strong class="tabular-nums" x-text="formatRp(p.capital_tied)"></strong>
+                                  <strong class="tabular-nums" data-clarity-mask="true" x-text="formatRp(p.capital_tied)"></strong>
                                   <div class="text-[11px] text-[var(--text-muted)]">Modal tertahan</div>
                                 </div>
                               </template>
@@ -2126,11 +2138,11 @@
                             </div>
                             <div class="flex items-center justify-between">
                               <span class="text-[var(--text-muted)]">− HPP Modal Barang</span>
-                              <span class="font-semibold tabular-nums text-[var(--text-body)]" x-text="'−' + formatRp(ownerDashboard.periodHpp)"></span>
+                              <span class="font-semibold tabular-nums text-[var(--text-body)]" data-clarity-mask="true" x-text="'−' + formatRp(ownerDashboard.periodHpp)"></span>
                             </div>
                             <div class="flex items-center justify-between">
                               <span class="text-[var(--text-muted)]">= Laba Kotor Barang</span>
-                              <strong class="tabular-nums text-[var(--text-primary)]" x-text="formatRp(ownerDashboard.periodGrossProfit)"></strong>
+                              <strong class="tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(ownerDashboard.periodGrossProfit)"></strong>
                             </div>
                             <div class="flex items-center justify-between">
                               <span class="text-[var(--text-muted)]">− Kas Keluar Operasional (Laci)</span>
@@ -2278,7 +2290,7 @@
                       @click="openReportDrilldown('slow')"
                       class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-3.5 sm:p-4 text-left transition hover:opacity-85 active:scale-[0.99]">
                       <div class="text-xs font-medium text-[var(--text-muted)]">Modal Tertahan</div>
-                      <div class="mt-1 text-lg sm:text-xl font-extrabold tabular-nums whitespace-nowrap text-[var(--text-primary)]" x-text="formatRp(ownerDashboard.slowCapitalTotal)"></div>
+                      <div class="mt-1 text-lg sm:text-xl font-extrabold tabular-nums whitespace-nowrap text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(ownerDashboard.slowCapitalTotal)"></div>
                       <div class="mt-1 text-[11px] font-semibold text-[var(--text-muted)]" x-text="ownerDashboard.slowList.length + ' macam barang belum laku ›'"></div>
                     </button>
 
@@ -2412,7 +2424,7 @@
                         class="flex w-full items-center justify-between gap-3 py-3 pl-3 pr-1 text-left transition">
                         <div class="min-w-0">
                           <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="c.name"></div>
-                          <div class="truncate text-xs text-[var(--text-muted)] tabular-nums" x-text="c.phone_wa ? c.phone_wa : 'Tanpa nomor WA'"></div>
+                          <div class="truncate text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="c.phone_wa ? c.phone_wa : 'Tanpa nomor WA'"></div>
                         </div>
                         <span
                           class="shrink-0 text-xs font-bold tabular-nums"
@@ -2457,7 +2469,7 @@
                           </div>
                           <div>
                             <label for="cm-wa" class="block text-xs font-medium text-[var(--text-muted)]">Nomor WhatsApp</label>
-                            <input id="cm-wa" x-model="customerPriceForm.phone_wa" type="tel" placeholder="628..." class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm tabular-nums">
+                            <input id="cm-wa" x-model="customerPriceForm.phone_wa" type="tel" placeholder="628..." data-clarity-mask="true" class="mt-1 min-h-[44px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm tabular-nums">
                           </div>
                         </div>
                       </div>
@@ -2588,7 +2600,7 @@
                           <div class="flex flex-wrap items-center justify-between gap-2 border-y border-[var(--border-subtle)] py-2 text-xs">
                             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span class="text-[var(--text-muted)]">Harga Normal: <strong class="tabular-nums text-[var(--text-primary)]" x-text="formatRp(customerPriceReference.normalPrice)"></strong></span>
-                              <span class="text-[var(--text-muted)]">HPP: <strong class="tabular-nums text-[var(--text-primary)]" x-text="formatRp(customerPriceReference.hppPrice)"></strong></span>
+                              <span class="text-[var(--text-muted)]">HPP: <strong class="tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(customerPriceReference.hppPrice)"></strong></span>
                             </div>
                             <template x-if="customerPriceSignedPct !== 0">
                               <span class="font-semibold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="'Pola ' + (customerPriceSignedPct > 0 ? '+' : '') + customerPriceSignedPct + '%: ' + formatRp(customerPriceReference.modePrice)"></span>
@@ -2620,6 +2632,7 @@
                             <p
                               class="text-xs font-semibold tabular-nums"
                               :class="customerPriceReference.isBelowHpp ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'"
+                              data-clarity-mask="true"
                               x-text="customerPriceReference.isBelowHpp ? 'Peringatan: Harga ini di bawah HPP (' + formatRp(customerPriceReference.hppPrice) + ')!' : ((customerPriceReference.deltaFromNormal >= 0 ? '+' : '') + formatRp(customerPriceReference.deltaFromNormal) + ' dari normal · Estimasi laba ' + formatRp(customerPriceReference.profit) + '/' + (customerPriceForm.add_unit || 'unit'))">
                             </p>
                           </template>
@@ -2632,7 +2645,7 @@
                               <li class="flex items-center justify-between gap-3 py-2.5 text-xs">
                                 <div class="min-w-0">
                                   <div class="truncate font-bold text-[var(--text-primary)]" x-text="entry.productName + ' (' + entry.unit + ')'"></div>
-                                  <div class="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                                  <div class="mt-0.5 text-[11px] text-[var(--text-muted)]" data-clarity-mask="true">
                                     Normal <span class="tabular-nums" x-text="formatRp(entry.normalPrice)"></span> · HPP <span class="tabular-nums" x-text="formatRp(entry.hppPrice)"></span> →
                                     <strong class="tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formatRp(entry.customPrice)"></strong>
                                     <span class="tabular-nums" x-text="' (Laba ' + formatRp(entry.profit) + ')'"></span>
@@ -3159,7 +3172,7 @@
                               @click="selectCustomerFromCombo(c.id)"
                               class="flex w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
                               <span class="w-full truncate font-semibold text-[var(--text-primary)]" x-text="c.name"></span>
-                              <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
+                              <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
                             </button>
                           </template>
                           <template x-if="filteredCustomerOptions.length === 0">
@@ -3590,7 +3603,7 @@
                             @click="selectCustomerFromCombo(c.id)"
                             class="flex w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
                             <span class="w-full truncate font-semibold text-[var(--text-primary)]" x-text="c.name"></span>
-                            <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
+                            <span class="w-full truncate text-[10px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="(c.phone_wa || 'Tanpa nomor WA') + (customerPricingBadge(c) === 'Normal' ? '' : ' · ' + customerPricingBadge(c))"></span>
                           </button>
                         </template>
                         <template x-if="filteredCustomerOptions.length === 0">
@@ -3934,11 +3947,11 @@
                   <div class="font-bold tracking-wide text-[var(--text-muted)] uppercase">Rincian Modal &amp; Laba (Khusus Owner)</div>
                   <div class="flex items-center justify-between">
                     <span class="text-[var(--text-muted)]">Total Modal (HPP)</span>
-                    <strong class="tabular-nums text-[var(--text-body)]" x-text="formatRp(activeOrderDetail.total_hpp || 0)"></strong>
+                    <strong class="tabular-nums text-[var(--text-body)]" data-clarity-mask="true" x-text="formatRp(activeOrderDetail.total_hpp || 0)"></strong>
                   </div>
                   <div class="flex items-center justify-between font-bold">
                     <span class="text-[var(--text-primary)]" x-text="'Laba Kotor Nota (' + orderProfitMarginPct(activeOrderDetail) + ')'"></span>
-                    <strong :class="(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0)) >= 0 ? 'text-[var(--status-paid)]' : 'text-[var(--status-unpaid)]'" class="text-sm tabular-nums" x-text="formatRp(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0))"></strong>
+                    <strong :class="(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0)) >= 0 ? 'text-[var(--status-paid)]' : 'text-[var(--status-unpaid)]'" class="text-sm tabular-nums" data-clarity-mask="true" x-text="formatRp(Number(activeOrderDetail.grand_total || 0) - Number(activeOrderDetail.total_hpp || 0))"></strong>
                   </div>
                 </div>
               </template>
@@ -4125,7 +4138,7 @@
       <template x-if="activeShiftDetail">
         <div class="space-y-4 overflow-y-auto p-5 text-sm">
           <div class="divide-y divide-[var(--border-subtle)] rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xs">
-            <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Modal Awal</span><strong class="tabular-nums" x-text="formatRp(activeShiftDetail.opening_cash)"></strong></div>
+            <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Modal Awal</span><strong class="tabular-nums" data-clarity-mask="true" x-text="formatRp(activeShiftDetail.opening_cash)"></strong></div>
             <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Tunai Masuk (Penjualan &amp; DP)</span><strong class="tabular-nums text-[var(--status-paid)]" x-text="'+' + formatRp(shiftBreakdown(activeShiftDetail).cashInTotal)"></strong></div>
             <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Total Kas Keluar</span><strong class="tabular-nums text-[var(--status-unpaid)]" x-text="'−' + formatRp(shiftCashOutTotal(activeShiftDetail))"></strong></div>
             <div class="flex justify-between py-2.5"><span class="font-semibold">Perkiraan Sistem di Laci</span><strong class="tabular-nums" x-text="formatRp(activeShiftDetail.expected_cash)"></strong></div>
@@ -4326,7 +4339,7 @@
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label for="ap-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP (Modal)</label>
-            <input id="ap-cost" x-model="addProductForm.cost_price" @input="formatMoneyInput(addProductForm, 'cost_price', $event)" type="text" inputmode="numeric" placeholder="12.000" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs tabular-nums">
+            <input id="ap-cost" x-model="addProductForm.cost_price" @input="formatMoneyInput(addProductForm, 'cost_price', $event)" type="text" inputmode="numeric" placeholder="12.000" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs tabular-nums">
           </div>
           <div>
             <label for="ap-stock" class="block text-xs font-medium text-[var(--text-muted)]">Stok Awal</label>
@@ -4559,7 +4572,7 @@
       <div class="space-y-4 overflow-y-auto p-5">
         <template x-if="activeReceiptOrder">
           <div class="space-y-3">
-            <pre class="whitespace-pre-wrap rounded-2xl bg-[var(--canvas-subtle)] p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]" x-text="buildWhatsAppText(activeReceiptOrder)"></pre>
+            <pre class="whitespace-pre-wrap rounded-2xl bg-[var(--canvas-subtle)] p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]" data-clarity-mask="true" x-text="buildWhatsAppText(activeReceiptOrder)"></pre>
             <div data-tour="receipt-actions" class="grid grid-cols-2 gap-2.5">
               <a :href="buildWhatsAppUrl(activeReceiptOrder)" target="_blank" rel="noopener noreferrer" class="flex min-h-[46px] items-center justify-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300]">Kirim Nota WA</a>
               <button
@@ -4714,7 +4727,7 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div data-tour="edit-product-hpp">
             <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP / Modal Terbaru (Rp)</label>
-            <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold tabular-nums">
+            <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold tabular-nums">
           </div>
           <div>
             <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Menipis</label>
@@ -5012,7 +5025,7 @@
         </div>
         <div>
           <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.base_unit || 'PCS') + ' *'"></label>
-          <input id="qc-cost" x-model="quickCheck.cost_price" @input="formatMoneyInput(quickCheck, 'cost_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
+          <input id="qc-cost" x-model="quickCheck.cost_price" @input="formatMoneyInput(quickCheck, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
         </div>
         <div>
           <label for="qc-retail" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual / ' + (quickCheck.unit_label || 'satuan') + ' *'"></label>
@@ -5181,7 +5194,7 @@
                     </template>
                     <template x-if="activeReportKey === 'slow'">
                       <div>
-                        <strong class="tabular-nums" x-text="formatRp(p.capital_tied)"></strong>
+                        <strong class="tabular-nums" data-clarity-mask="true" x-text="formatRp(p.capital_tied)"></strong>
                         <div class="text-[11px] text-[var(--text-muted)]">Modal tertahan</div>
                       </div>
                     </template>
@@ -5406,7 +5419,7 @@
         </div>
         <div>
           <label for="qc-wa" class="block text-xs font-medium text-[var(--text-muted)]">Nomor WhatsApp</label>
-          <input id="qc-wa" x-model="quickCustomerForm.phone_wa" type="tel" inputmode="numeric" placeholder="62812..." class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+          <input id="qc-wa" x-model="quickCustomerForm.phone_wa" type="tel" inputmode="numeric" placeholder="62812..." data-clarity-mask="true" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
         </div>
         <template x-if="role === 'OWNER'">
           <div class="space-y-1.5">
@@ -5427,7 +5440,7 @@
         <div>
           <div style="text-align:center;font-weight:bold;" x-text="store.name"></div>
           <div style="text-align:center;" x-text="store.address"></div>
-          <div style="text-align:center;" x-text="'Telp: ' + store.phone"></div>
+          <div style="text-align:center;" data-clarity-mask="true" x-text="'Telp: ' + store.phone"></div>
           <div>--------------------------------</div>
           <div x-text="'No: ' + activeReceiptOrder.order_number"></div>
           <div x-text="'Plg: ' + activeReceiptOrder.customer_name"></div>
