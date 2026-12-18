@@ -25,6 +25,11 @@ type Config struct {
 	TrialDays          int
 	StorageDriver      string
 	LocalStorageDir    string
+	S3Endpoint         string
+	S3Bucket           string
+	S3Region           string
+	S3AccessKeyID      string
+	S3SecretAccessKey  string
 	AllowedOrigins     []string
 	GoogleClientID     string
 	GoogleClientSecret string
@@ -42,6 +47,11 @@ func Load() Config {
 		TrialDays:          envPositiveInt("TRIAL_DAYS", 14),
 		StorageDriver:      envOrDefault("STORAGE_DRIVER", "local"),
 		LocalStorageDir:    envOrDefault("LOCAL_STORAGE_DIR", "storage/public"),
+		S3Endpoint:         strings.TrimSpace(os.Getenv("S3_ENDPOINT")),
+		S3Bucket:           strings.TrimSpace(os.Getenv("S3_BUCKET")),
+		S3Region:           envOrDefault("S3_REGION", "us-east-1"),
+		S3AccessKeyID:      strings.TrimSpace(os.Getenv("S3_ACCESS_KEY_ID")),
+		S3SecretAccessKey:  strings.TrimSpace(os.Getenv("S3_SECRET_ACCESS_KEY")),
 		AllowedOrigins:     splitOrigins(os.Getenv("ALLOWED_ORIGINS")),
 		GoogleClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 		GoogleClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),

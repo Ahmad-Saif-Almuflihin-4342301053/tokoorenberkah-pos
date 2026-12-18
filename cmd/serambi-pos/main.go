@@ -74,9 +74,23 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	var mediaStore storage.Store = localStore
+	if cfg.S3Endpoint != "" && cfg.S3Bucket != "" {
+		s3Store, err := storage.NewS3Store(storage.S3Config{
+			Endpoint:        cfg.S3Endpoint,
+			Bucket:          cfg.S3Bucket,
+			Region:          cfg.S3Region,
+			AccessKeyID:     cfg.S3AccessKeyID,
+			SecretAccessKey: cfg.S3SecretAccessKey,
+		})
+		if err != nil {
+			return err
+		}
+		mediaStore = s3Store
+	}
 
 	authSvc := auth.NewService(pool, cfg.TrialDays)
-	catalogSvc := catalog.NewService(pool, localStore)
+	catalogSvc := catalog.NewService(pool, mediaStore)
 	customerSvc := customers.NewService(pool)
 	orderSvc := orders.NewService(pool, cfg.FeatureGates)
 	shiftSvc := shifts.NewService(pool)
@@ -90,7 +104,7 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		Orders:      orderSvc,
 		Shifts:      shiftSvc,
 		Reports:     reportSvc,
-		MediaStore:  localStore,
+		MediaStore:  mediaStore,
 		MediaServer: localStore.FileServer(),
 		StaticFS:    web.StaticFS,
 	})
