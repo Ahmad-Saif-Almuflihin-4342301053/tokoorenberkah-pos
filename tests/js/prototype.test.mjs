@@ -1351,3 +1351,167 @@ test('buildEscPosBytes prints DISKON before TOTAL only when discount_total > 0',
   ).toString('latin1');
   assert.ok(!withoutDiscount.includes('Diskon'), 'must not print Diskon when discount is zero');
 });
+
+test('API post-transaction sync updates local state directly and avoids redundant full resyncs', async () => {
+  const prevFetch = globalThis.fetch;
+  const calledUrls = [];
+  const makeJsonRes = (data) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => data,
+  });
+
+  const shiftStub = {
+    id: 'sh-1',
+    status: 'OPEN',
+    pic_name: 'Kasir',
+    opening_cash: 100000,
+    cash_in_sales: 0,
+    qris_in_sales: 0,
+    cash_out_total: 0,
+    expected_cash: 100000,
+    opened_at: '2026-12-20T08:00:00Z',
+    movements: [],
+  };
+
+  let nextOrderResponse = null;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calledUrls.push(u);
+    if (u === '/api/v1/shifts') {
+      return makeJsonRes({ active_shift: shiftStub, history: [] });
+    }
+    if (u === '/api/v1/orders' || /\/api\/v1\/orders\/.+\/(approve|installments|void|confirm)$/.test(u)) {
+      return makeJsonRes({ order: nextOrderResponse, replayed: false });
+    }
+    throw new Error(`Unexpected redundant API call: ${u}`);
+  };
+
+  try {
+    const app = createPosApp();
+    app.dataSource = 'api';
+    app.apiAuthenticated = true;
+    app.role = 'OWNER';
+    app.activeTab = 'kasir';
+    app.withSubmitLock = async (fn) => fn();
+    app.closeTxDialog = () => {};
+    app.clearCart = () => {
+      app.cart = [];
+    };
+    app.openDialog = () => {};
+    app.closeDialog = () => {};
+    app.pushToast = () => {};
+    app.saveState = () => {};
+    app.products = [
+      {
+        id: 'p-1',
+        sku: 'SKU-1',
+        name: 'Cup Puding',
+        base_unit: 'PCS',
+        stock: 50,
+        cost_price: 500,
+        is_audited: true,
+        units: [{ unit: 'PCS', conversion: 1, retail_price: 1000 }],
+        batches: [
+          { code: 'B-OLD', remaining_qty: 20, unit_cost: 500, expiry_date: '2026-12-30' },
+          { code: 'B-NEW', remaining_qty: 30, unit_cost: 600, expiry_date: '2027-02-01' },
+        ],
+      },
+    ];
+    app.customers = [{ id: 'c-1', name: 'Warung Maju', phone_wa: '081234567890', default_tier: 'RETAIL' }];
+    app.selectedCustomerId = 'c-1';
+    app.shift = structuredClone(shiftStub);
+
+    // 1. submitCheckout (CASH PAID) updates order, batch stock, and shift immediately; hits only POST /orders + GET /shifts
+    calledUrls.length = 0;
+    app.cart = [{ product_id: 'p-1', name: 'Cup Puding', unit: 'PCS', conversion: 1, qty: 25, unit_price: 1000, unit_hpp: 500 }];
+    app.payMethod = 'CASH';
+    app.cashReceivedInput = '25000';
+    nextOrderResponse = {
+      id: 'ord-1',
+      order_number: 'ORD-001',
+      customer_id: 'c-1',
+      customer_name: 'Warung Maju',
+      status: 'PAID',
+      payment_method: 'CASH',
+      grand_total: 25000,
+      paid_total: 25000,
+      items: [
+        {
+          product_id: 'p-1',
+          unit: 'PCS',
+          conversion: 1,
+          qty: 25,
+          unit_price: 1000,
+          line_total: 25000,
+          batch_allocations: [
+            { batch_code: 'B-OLD', qty_base: 20, unit_cost: 500 },
+            { batch_code: 'B-NEW', qty_base: 5, unit_cost: 600 },
+          ],
+        },
+      ],
+    };
+    await app.submitCheckout();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calledUrls, ['/api/v1/orders', '/api/v1/shifts']);
+    assert.equal(app.products[0].stock, 25);
+    assert.equal(app.products[0].batches.find((b) => b.code === 'B-OLD').remaining_qty, 0);
+    assert.equal(app.products[0].batches.find((b) => b.code === 'B-NEW').remaining_qty, 25);
+    assert.equal(app.orders[0].id, 'ord-1');
+
+    // 2. submitVoid restores API batch_allocations ({ batch_code, qty_base }) and only calls POST /void + GET /shifts
+    calledUrls.length = 0;
+    app.voidTargetOrder = structuredClone(app.orders[0]);
+    app.voidReason = 'Salah input jumlah barang oleh kasir';
+    nextOrderResponse = { ...app.voidTargetOrder, status: 'VOIDED' };
+    await app.submitVoid();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calledUrls, ['/api/v1/orders/ord-1/void', '/api/v1/shifts']);
+    assert.equal(app.products[0].stock, 50);
+    assert.equal(app.products[0].batches.find((b) => b.code === 'B-OLD').remaining_qty, 20);
+    assert.equal(app.products[0].batches.find((b) => b.code === 'B-NEW').remaining_qty, 30);
+
+    // 3. approveOrder updates shift locally and hits only POST /approve + GET /shifts
+    calledUrls.length = 0;
+    const waitingOrder = {
+      id: 'ord-2',
+      order_number: 'ORD-002',
+      status: 'WAITING_APPROVAL',
+      payment_method: 'CASH',
+      grand_total: 15000,
+      paid_total: 0,
+      items: [],
+    };
+    app.orders = [waitingOrder];
+    nextOrderResponse = { ...waitingOrder, status: 'PAID', paid_total: 15000 };
+    await app.approveOrder(waitingOrder);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calledUrls, ['/api/v1/orders/ord-2/approve', '/api/v1/shifts']);
+    assert.equal(app.orders[0].status, 'PAID');
+
+    // 4. submitInstallment off laporan tab hits only POST /installments + GET /shifts (skips reports/summary)
+    calledUrls.length = 0;
+    const unpaidOrder = {
+      id: 'ord-3',
+      order_number: 'ORD-003',
+      status: 'UNPAID',
+      payment_method: 'CASH',
+      grand_total: 20000,
+      paid_total: 5000,
+      items: [],
+    };
+    app.orders = [unpaidOrder];
+    app.installmentTargetOrder = unpaidOrder;
+    app.installmentAmount = '15000';
+    app.installmentMethod = 'CASH';
+    nextOrderResponse = { ...unpaidOrder, status: 'PAID', paid_total: 20000 };
+    await app.submitInstallment();
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calledUrls, ['/api/v1/orders/ord-3/installments', '/api/v1/shifts']);
+    assert.equal(app.orders[0].status, 'PAID');
+    assert.equal(app.orders[0].paid_total, 20000);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

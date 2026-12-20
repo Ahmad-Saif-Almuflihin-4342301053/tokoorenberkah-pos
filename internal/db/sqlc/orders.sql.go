@@ -557,6 +557,52 @@ func (q *Queries) ListOrderItemBatchesByOrder(ctx context.Context, arg ListOrder
 	return items, nil
 }
 
+const listOrderItemBatchesByOrderIDs = `-- name: ListOrderItemBatchesByOrderIDs :many
+SELECT oib.order_item_id, oib.batch_code, oib.qty_base, oib.unit_cost
+FROM order_item_batches oib
+JOIN order_items oi ON oi.id = oib.order_item_id
+WHERE oib.tenant_id = $1
+  AND oi.tenant_id = $1
+  AND oi.order_id = ANY($2::uuid[])
+`
+
+type ListOrderItemBatchesByOrderIDsParams struct {
+	TenantID pgtype.UUID   `json:"tenant_id"`
+	Column2  []pgtype.UUID `json:"column_2"`
+}
+
+type ListOrderItemBatchesByOrderIDsRow struct {
+	OrderItemID pgtype.UUID    `json:"order_item_id"`
+	BatchCode   string         `json:"batch_code"`
+	QtyBase     pgtype.Numeric `json:"qty_base"`
+	UnitCost    pgtype.Numeric `json:"unit_cost"`
+}
+
+func (q *Queries) ListOrderItemBatchesByOrderIDs(ctx context.Context, arg ListOrderItemBatchesByOrderIDsParams) ([]ListOrderItemBatchesByOrderIDsRow, error) {
+	rows, err := q.db.Query(ctx, listOrderItemBatchesByOrderIDs, arg.TenantID, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderItemBatchesByOrderIDsRow{}
+	for rows.Next() {
+		var i ListOrderItemBatchesByOrderIDsRow
+		if err := rows.Scan(
+			&i.OrderItemID,
+			&i.BatchCode,
+			&i.QtyBase,
+			&i.UnitCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderItemBatchesByTenant = `-- name: ListOrderItemBatchesByTenant :many
 SELECT id, tenant_id, order_item_id, batch_id, batch_code, qty_base, unit_cost FROM order_item_batches
 WHERE tenant_id = $1
@@ -684,6 +730,50 @@ func (q *Queries) ListOrderItemsByOrder(ctx context.Context, arg ListOrderItemsB
 	return items, nil
 }
 
+const listOrderItemsByOrderIDs = `-- name: ListOrderItemsByOrderIDs :many
+SELECT id, tenant_id, order_id, product_id, sku, name, unit_name, conversion_qty, qty, unit_price, price_reason, unit_hpp, line_total FROM order_items
+WHERE tenant_id = $1 AND order_id = ANY($2::uuid[])
+`
+
+type ListOrderItemsByOrderIDsParams struct {
+	TenantID pgtype.UUID   `json:"tenant_id"`
+	Column2  []pgtype.UUID `json:"column_2"`
+}
+
+func (q *Queries) ListOrderItemsByOrderIDs(ctx context.Context, arg ListOrderItemsByOrderIDsParams) ([]OrderItem, error) {
+	rows, err := q.db.Query(ctx, listOrderItemsByOrderIDs, arg.TenantID, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderItem{}
+	for rows.Next() {
+		var i OrderItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OrderID,
+			&i.ProductID,
+			&i.Sku,
+			&i.Name,
+			&i.UnitName,
+			&i.ConversionQty,
+			&i.Qty,
+			&i.UnitPrice,
+			&i.PriceReason,
+			&i.UnitHpp,
+			&i.LineTotal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderItemsByTenant = `-- name: ListOrderItemsByTenant :many
 SELECT id, tenant_id, order_id, product_id, sku, name, unit_name, conversion_qty, qty, unit_price, price_reason, unit_hpp, line_total FROM order_items
 WHERE tenant_id = $1
@@ -727,10 +817,16 @@ const listOrdersByTenant = `-- name: ListOrdersByTenant :many
 SELECT id, tenant_id, order_number, idempotency_key, customer_id, customer_name, queue_label, status, channel, payment_method, grand_total, paid_total, total_hpp, cash_received, change_amount, cash_shift_id, created_by, approved_by, ordered_at, void_reason, voided_by, voided_at FROM orders
 WHERE tenant_id = $1
 ORDER BY ordered_at DESC
+LIMIT $2
 `
 
-func (q *Queries) ListOrdersByTenant(ctx context.Context, tenantID pgtype.UUID) ([]Order, error) {
-	rows, err := q.db.Query(ctx, listOrdersByTenant, tenantID)
+type ListOrdersByTenantParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	Limit    int32       `json:"limit"`
+}
+
+func (q *Queries) ListOrdersByTenant(ctx context.Context, arg ListOrdersByTenantParams) ([]Order, error) {
+	rows, err := q.db.Query(ctx, listOrdersByTenant, arg.TenantID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -776,15 +872,17 @@ const listOrdersByTenantAndStatus = `-- name: ListOrdersByTenantAndStatus :many
 SELECT id, tenant_id, order_number, idempotency_key, customer_id, customer_name, queue_label, status, channel, payment_method, grand_total, paid_total, total_hpp, cash_received, change_amount, cash_shift_id, created_by, approved_by, ordered_at, void_reason, voided_by, voided_at FROM orders
 WHERE tenant_id = $1 AND status = $2
 ORDER BY ordered_at DESC
+LIMIT $3
 `
 
 type ListOrdersByTenantAndStatusParams struct {
 	TenantID pgtype.UUID `json:"tenant_id"`
 	Status   string      `json:"status"`
+	Limit    int32       `json:"limit"`
 }
 
 func (q *Queries) ListOrdersByTenantAndStatus(ctx context.Context, arg ListOrdersByTenantAndStatusParams) ([]Order, error) {
-	rows, err := q.db.Query(ctx, listOrdersByTenantAndStatus, arg.TenantID, arg.Status)
+	rows, err := q.db.Query(ctx, listOrdersByTenantAndStatus, arg.TenantID, arg.Status, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

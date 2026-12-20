@@ -23,12 +23,14 @@ FOR UPDATE;
 -- name: ListOrdersByTenant :many
 SELECT * FROM orders
 WHERE tenant_id = $1
-ORDER BY ordered_at DESC;
+ORDER BY ordered_at DESC
+LIMIT $2;
 
 -- name: ListOrdersByTenantAndStatus :many
 SELECT * FROM orders
 WHERE tenant_id = $1 AND status = $2
-ORDER BY ordered_at DESC;
+ORDER BY ordered_at DESC
+LIMIT $3;
 
 -- name: GetOrdersFingerprintByTenant :one
 SELECT
@@ -46,6 +48,10 @@ FROM orders
 WHERE tenant_id = $1
   AND ($2 = '' OR status = $2);
 
+-- name: ListOrderItemsByOrderIDs :many
+SELECT * FROM order_items
+WHERE tenant_id = $1 AND order_id = ANY($2::uuid[]);
+
 -- name: ListOrderItemsByTenant :many
 SELECT * FROM order_items
 WHERE tenant_id = $1;
@@ -53,6 +59,14 @@ WHERE tenant_id = $1;
 -- name: ListOrderItemsByOrder :many
 SELECT * FROM order_items
 WHERE tenant_id = $1 AND order_id = $2;
+
+-- name: ListOrderItemBatchesByOrderIDs :many
+SELECT oib.order_item_id, oib.batch_code, oib.qty_base, oib.unit_cost
+FROM order_item_batches oib
+JOIN order_items oi ON oi.id = oib.order_item_id
+WHERE oib.tenant_id = $1
+  AND oi.tenant_id = $1
+  AND oi.order_id = ANY($2::uuid[]);
 
 -- name: ListOrderItemBatchesByTenant :many
 SELECT * FROM order_item_batches

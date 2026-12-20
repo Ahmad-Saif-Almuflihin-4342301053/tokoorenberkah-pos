@@ -845,55 +845,100 @@ func restoreOrderStockOnVoid(ctx context.Context, q *sqlc.Queries, p auth.Princi
 	return nil
 }
 
-// ListOrders returns tenant orders (with optional status filter), role-redacted HPP, and strong ETag.
-func (s *Service) ListOrders(ctx context.Context, tenantID pgtype.UUID, role, statusFilter string) ([]any, string, error) {
+const (
+	// DefaultOrdersLimit is the default maximum number of latest orders returned by ListOrders.
+	DefaultOrdersLimit = 200
+	// MaxOrdersLimit is the hard upper bound enforced for ListOrders.
+	MaxOrdersLimit = 500
+)
+
+// NormalizeOrdersLimit clamps an orders query limit to [1, MaxOrdersLimit],
+// falling back to DefaultOrdersLimit when limit <= 0.
+func NormalizeOrdersLimit(limit int) int32 {
+	if limit <= 0 {
+		return DefaultOrdersLimit
+	}
+	if limit > MaxOrdersLimit {
+		return MaxOrdersLimit
+	}
+	return int32(limit)
+}
+
+func resolveOrdersLimit(limit []int) int32 {
+	if len(limit) == 0 {
+		return DefaultOrdersLimit
+	}
+	return NormalizeOrdersLimit(limit[0])
+}
+
+// ListOrders returns tenant orders (with optional status filter and limit, defaulting to 200 latest and capped at 500),
+// role-redacted HPP, and strong ETag.
+func (s *Service) ListOrders(ctx context.Context, tenantID pgtype.UUID, role, statusFilter string, limit ...int) ([]any, string, error) {
+	resolvedLimit := resolveOrdersLimit(limit)
 	var rawOrders []sqlc.Order
 	var err error
 	if st := strings.ToUpper(strings.TrimSpace(statusFilter)); st != "" {
 		rawOrders, err = s.queries.ListOrdersByTenantAndStatus(ctx, sqlc.ListOrdersByTenantAndStatusParams{
 			TenantID: tenantID,
 			Status:   st,
+			Limit:    resolvedLimit,
 		})
 	} else {
-		rawOrders, err = s.queries.ListOrdersByTenant(ctx, tenantID)
+		rawOrders, err = s.queries.ListOrdersByTenant(ctx, sqlc.ListOrdersByTenantParams{
+			TenantID: tenantID,
+			Limit:    resolvedLimit,
+		})
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("list orders: %w", err)
 	}
 
-	allItems, err := s.queries.ListOrderItemsByTenant(ctx, tenantID)
-	if err != nil {
-		return nil, "", fmt.Errorf("list order items: %w", err)
-	}
-	itemsByOrder := make(map[string][]sqlc.OrderItem)
-	for _, it := range allItems {
-		oid := it.OrderID.String()
-		itemsByOrder[oid] = append(itemsByOrder[oid], it)
-	}
-
 	isMgmt := isManagementRole(role)
-	batchesByItem := make(map[string][]ItemBatchView)
-	if isMgmt {
-		allBatches, err := s.queries.ListOrderItemBatchesByTenant(ctx, tenantID)
-		if err != nil {
-			return nil, "", fmt.Errorf("list order item batches: %w", err)
-		}
-		for _, b := range allBatches {
-			iid := b.OrderItemID.String()
-			batchesByItem[iid] = append(batchesByItem[iid], ItemBatchView{
-				BatchCode: b.BatchCode,
-				QtyBase:   db.FloatFromNumeric(b.QtyBase),
-				UnitCost:  db.FloatFromNumeric(b.UnitCost),
-			})
-		}
-	}
-
 	out := make([]any, 0, len(rawOrders))
-	for _, o := range rawOrders {
-		out = append(out, assembleOrderView(isMgmt, o, itemsByOrder[o.ID.String()], batchesByItem))
+	if len(rawOrders) > 0 {
+		orderIDs := make([]pgtype.UUID, len(rawOrders))
+		for i, o := range rawOrders {
+			orderIDs[i] = o.ID
+		}
+
+		allItems, err := s.queries.ListOrderItemsByOrderIDs(ctx, sqlc.ListOrderItemsByOrderIDsParams{
+			TenantID: tenantID,
+			Column2:  orderIDs,
+		})
+		if err != nil {
+			return nil, "", fmt.Errorf("list order items: %w", err)
+		}
+		itemsByOrder := make(map[string][]sqlc.OrderItem, len(rawOrders))
+		for _, it := range allItems {
+			oid := it.OrderID.String()
+			itemsByOrder[oid] = append(itemsByOrder[oid], it)
+		}
+
+		batchesByItem := make(map[string][]ItemBatchView)
+		if isMgmt {
+			allBatches, err := s.queries.ListOrderItemBatchesByOrderIDs(ctx, sqlc.ListOrderItemBatchesByOrderIDsParams{
+				TenantID: tenantID,
+				Column2:  orderIDs,
+			})
+			if err != nil {
+				return nil, "", fmt.Errorf("list order item batches: %w", err)
+			}
+			for _, b := range allBatches {
+				iid := b.OrderItemID.String()
+				batchesByItem[iid] = append(batchesByItem[iid], ItemBatchView{
+					BatchCode: b.BatchCode,
+					QtyBase:   db.FloatFromNumeric(b.QtyBase),
+					UnitCost:  db.FloatFromNumeric(b.UnitCost),
+				})
+			}
+		}
+
+		for _, o := range rawOrders {
+			out = append(out, assembleOrderView(isMgmt, o, itemsByOrder[o.ID.String()], batchesByItem))
+		}
 	}
 
-	etag, err := s.OrdersETag(ctx, tenantID, role, statusFilter)
+	etag, err := s.OrdersETag(ctx, tenantID, role, statusFilter, int(resolvedLimit))
 	if err != nil {
 		return nil, "", err
 	}
@@ -901,9 +946,10 @@ func (s *Service) ListOrders(ctx context.Context, tenantID pgtype.UUID, role, st
 }
 
 // OrdersETag derives a stable ETag from tenant order aggregates (counts, money sums,
-// status breakdown, latest ordered/voided timestamps) in one cheap query, instead of
-// hashing the full response payload.
-func (s *Service) OrdersETag(ctx context.Context, tenantID pgtype.UUID, role, statusFilter string) (string, error) {
+// status breakdown, latest ordered/voided timestamps) and resolved limit in one cheap query,
+// instead of hashing the full response payload.
+func (s *Service) OrdersETag(ctx context.Context, tenantID pgtype.UUID, role, statusFilter string, limit ...int) (string, error) {
+	resolvedLimit := resolveOrdersLimit(limit)
 	st := strings.ToUpper(strings.TrimSpace(statusFilter))
 	fp, err := s.queries.GetOrdersFingerprintByTenant(ctx, sqlc.GetOrdersFingerprintByTenantParams{
 		TenantID: tenantID,
@@ -926,11 +972,11 @@ func (s *Service) OrdersETag(ctx context.Context, tenantID pgtype.UUID, role, st
 	}
 
 	payload := fmt.Sprintf(
-		"n=%d|oa=%s|va=%s|gt=%d|pt=%d|paid=%d|wa=%d|unpaid=%d|pending=%d|voided=%d|view=%s|filter=%s",
+		"n=%d|oa=%s|va=%s|gt=%d|pt=%d|paid=%d|wa=%d|unpaid=%d|pending=%d|voided=%d|view=%s|filter=%s|limit=%d",
 		fp.OrderCount, maxOrdered, maxVoided,
 		fp.SumGrandTotal, fp.SumPaidTotal,
 		fp.PaidCount, fp.WaitingApprovalCount, fp.UnpaidCount,
-		fp.PendingCount, fp.VoidedCount, viewScope, st,
+		fp.PendingCount, fp.VoidedCount, viewScope, st, resolvedLimit,
 	)
 	sum := sha256.Sum256([]byte(payload))
 	return `"` + hex.EncodeToString(sum[:12]) + `"`, nil

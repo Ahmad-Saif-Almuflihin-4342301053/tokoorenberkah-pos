@@ -87,7 +87,7 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 func (s *Service) ListShifts(ctx context.Context, tenantID pgtype.UUID, role string) (ListShiftsResponse, error) {
-	rows, err := s.queries.ListShifts(ctx, sqlc.ListShiftsParams{
+	rows, err := s.queries.ListShiftsWithSales(ctx, sqlc.ListShiftsWithSalesParams{
 		TenantID: tenantID,
 		Limit:    50,
 	})
@@ -95,15 +95,54 @@ func (s *Service) ListShifts(ctx context.Context, tenantID pgtype.UUID, role str
 		return ListShiftsResponse{}, fmt.Errorf("list shifts: %w", err)
 	}
 
-	isMgmt := isManagementRole(role)
 	resp := ListShiftsResponse{
 		History: make([]ShiftView, 0),
 	}
+	if len(rows) == 0 {
+		return resp, nil
+	}
+
+	shiftIDs := make([]pgtype.UUID, len(rows))
+	for i, row := range rows {
+		shiftIDs[i] = row.ID
+	}
+
+	allMovements, err := s.queries.ListCashMovementsByShifts(ctx, sqlc.ListCashMovementsByShiftsParams{
+		TenantID: tenantID,
+		Column2:  shiftIDs,
+	})
+	if err != nil {
+		return ListShiftsResponse{}, fmt.Errorf("list cash movements: %w", err)
+	}
+
+	movementsByShift := make(map[pgtype.UUID][]sqlc.ListCashMovementsByShiftsRow, len(rows))
+	for _, m := range allMovements {
+		movementsByShift[m.ShiftID] = append(movementsByShift[m.ShiftID], m)
+	}
+
+	isMgmt := isManagementRole(role)
 	for _, row := range rows {
-		view, err := s.buildShiftView(ctx, s.queries, tenantID, isMgmt, row)
-		if err != nil {
-			return ListShiftsResponse{}, err
+		rawMovements := movementsByShift[row.ID]
+		movements := make([]CashMovementView, 0, len(rawMovements))
+		var cashOutTotal int64
+		for _, m := range rawMovements {
+			cashOutTotal += m.Amount
+			movements = append(movements, formatCashMovementView(m.ID, m.ShiftID, m.MovementType, m.Amount, m.Notes, m.ActorName, row.PicName, m.ProofKey, m.CreatedAt))
 		}
+		sh := sqlc.CashShift{
+			ID:           row.ID,
+			TenantID:     row.TenantID,
+			OpenedBy:     row.OpenedBy,
+			PicName:      row.PicName,
+			Status:       row.Status,
+			OpeningCash:  row.OpeningCash,
+			ExpectedCash: row.ExpectedCash,
+			ActualCash:   row.ActualCash,
+			Variance:     row.Variance,
+			OpenedAt:     row.OpenedAt,
+			ClosedAt:     row.ClosedAt,
+		}
+		view := formatShiftView(isMgmt, sh, row.CashInSales, row.QrisInSales, cashOutTotal, movements)
 		if row.Status == "OPEN" && resp.ActiveShift == nil {
 			v := view
 			resp.ActiveShift = &v
@@ -459,28 +498,36 @@ func (s *Service) buildShiftView(ctx context.Context, q *sqlc.Queries, tenantID 
 	var cashOutTotal int64
 	for _, m := range rawMovements {
 		cashOutTotal += m.Amount
-		var proofPtr *string
-		if m.ProofKey != "" {
-			pk := m.ProofKey
-			proofPtr = &pk
-		}
-		actor := strings.TrimSpace(m.ActorName)
-		if actor == "" {
-			actor = sh.PicName
-		}
-		movements = append(movements, CashMovementView{
-			ID:           m.ID.String(),
-			ShiftID:      m.ShiftID.String(),
-			Type:         m.MovementType,
-			Amount:       m.Amount,
-			Notes:        m.Notes,
-			Actor:        actor,
-			ProofKey:     m.ProofKey,
-			ProofDataURL: proofPtr,
-			CreatedAt:    m.CreatedAt.Time.UTC().Format(time.RFC3339),
-		})
+		movements = append(movements, formatCashMovementView(m.ID, m.ShiftID, m.MovementType, m.Amount, m.Notes, m.ActorName, sh.PicName, m.ProofKey, m.CreatedAt))
 	}
 
+	return formatShiftView(isMgmt, sh, cashInSales, qrisInSales, cashOutTotal, movements), nil
+}
+
+func formatCashMovementView(id, shiftID pgtype.UUID, movementType string, amount int64, notes, actorName, fallbackPIC, proofKey string, createdAt pgtype.Timestamptz) CashMovementView {
+	var proofPtr *string
+	if proofKey != "" {
+		pk := proofKey
+		proofPtr = &pk
+	}
+	actor := strings.TrimSpace(actorName)
+	if actor == "" {
+		actor = fallbackPIC
+	}
+	return CashMovementView{
+		ID:           id.String(),
+		ShiftID:      shiftID.String(),
+		Type:         movementType,
+		Amount:       amount,
+		Notes:        notes,
+		Actor:        actor,
+		ProofKey:     proofKey,
+		ProofDataURL: proofPtr,
+		CreatedAt:    createdAt.Time.UTC().Format(time.RFC3339),
+	}
+}
+
+func formatShiftView(isMgmt bool, sh sqlc.CashShift, cashInSales, qrisInSales, cashOutTotal int64, movements []CashMovementView) ShiftView {
 	var closedAtPtr *string
 	if sh.ClosedAt.Valid {
 		formatted := sh.ClosedAt.Time.UTC().Format(time.RFC3339)
@@ -522,7 +569,7 @@ func (s *Service) buildShiftView(ctx context.Context, q *sqlc.Queries, tenantID 
 		OpenedAt:     sh.OpenedAt.Time.UTC().Format(time.RFC3339),
 		ClosedAt:     closedAtPtr,
 		Movements:    movements,
-	}, nil
+	}
 }
 
 func isManagementRole(role string) bool {

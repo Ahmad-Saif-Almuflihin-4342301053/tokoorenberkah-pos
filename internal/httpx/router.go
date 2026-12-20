@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -633,7 +634,13 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 					or.With(StaffAccessMiddleware(deps.Auth, cfg.FeatureGates)).Get("/", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
-						etag, err := deps.Orders.OrdersETag(r.Context(), p.TenantID, p.Role, statusFilter)
+						limit := orders.DefaultOrdersLimit
+						if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+							if parsed, err := strconv.Atoi(rawLimit); err == nil {
+								limit = int(orders.NormalizeOrdersLimit(parsed))
+							}
+						}
+						etag, err := deps.Orders.OrdersETag(r.Context(), p.TenantID, p.Role, statusFilter, limit)
 						if err != nil {
 							writeError(w, http.StatusInternalServerError, "orders_list_error", "Gagal memuat daftar transaksi.")
 							return
@@ -643,7 +650,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 							w.WriteHeader(http.StatusNotModified)
 							return
 						}
-						list, _, err := deps.Orders.ListOrders(r.Context(), p.TenantID, p.Role, statusFilter)
+						list, _, err := deps.Orders.ListOrders(r.Context(), p.TenantID, p.Role, statusFilter, limit)
 						if err != nil {
 							writeError(w, http.StatusInternalServerError, "orders_list_error", "Gagal memuat daftar transaksi.")
 							return

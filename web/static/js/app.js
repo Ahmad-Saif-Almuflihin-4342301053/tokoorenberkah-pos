@@ -853,14 +853,15 @@ export function restoreToBatches(product, allocations, fallbackBaseQty = 0) {
   if (!product) return;
   if (Array.isArray(allocations) && allocations.length > 0 && Array.isArray(product.batches)) {
     for (const al of allocations) {
-      const qty = roundQty(Number(al.qty || 0));
-      if (qty <= 0) continue;
-      const existing = product.batches.find((b) => b.code === al.code);
+      const qty = roundQty(Number(al.qty ?? al.qty_base ?? 0));
+      const code = al.code || al.batch_code;
+      if (qty <= 0 || !code) continue;
+      const existing = product.batches.find((b) => b.code === code);
       if (existing) {
         existing.remaining_qty = roundQty(Number(existing.remaining_qty || 0) + qty);
       } else {
         product.batches.push({
-          code: al.code,
+          code,
           expiry_date: '',
           remaining_qty: qty,
           unit_cost: Number(al.unit_cost || product.cost_price || 0),
@@ -2190,6 +2191,73 @@ export function createPosApp() {
         this.startOrdersPolling();
       } catch (err) {
         this.pushToast(err.message || 'Gagal memuat data toko.');
+      }
+    },
+
+    async refreshApiShiftOnly() {
+      if (this.dataSource !== 'api' || !this.apiAuthenticated) return;
+      try {
+        const shiftRes = await apiClient.listShifts();
+        if (shiftRes) this.applyApiShiftsPayload(shiftRes);
+      } catch {}
+    },
+
+    applyOrderStockDelta(order, direction) {
+      const items = Array.isArray(order?.items) ? order.items : [];
+      if (items.length === 0 || (direction !== 1 && direction !== -1)) return;
+      let changed = false;
+      for (const it of items) {
+        const prod = this.products.find((p) => String(p.id) === String(it.product_id));
+        if (!prod) continue;
+        const unitObj = Array.isArray(prod.units)
+          ? prod.units.find((u) => u.unit === it.unit)
+          : null;
+        const conv = unitObj ? Number(unitObj.conversion || 1) : Number(it.conversion || 1);
+        const baseQty = roundQty(Number(it.qty || 0) * conv);
+        const allocs = Array.isArray(it.batch_allocations) ? it.batch_allocations : [];
+        if (direction === 1) {
+          restoreToBatches(prod, allocs, baseQty);
+          changed = true;
+          continue;
+        }
+        if (allocs.length > 0 && Array.isArray(prod.batches) && prod.batches.length > 0) {
+          let matchedAny = false;
+          for (const al of allocs) {
+            const qty = roundQty(Number(al.qty ?? al.qty_base ?? 0));
+            const code = al.code || al.batch_code;
+            if (qty <= 0 || !code) continue;
+            const existing = prod.batches.find((b) => b.code === code);
+            if (existing) {
+              existing.remaining_qty = roundQty(Math.max(0, Number(existing.remaining_qty || 0) - qty));
+              matchedAny = true;
+            }
+          }
+          if (matchedAny) {
+            prod.stock = roundQty(
+              prod.batches.reduce((s, b) => s + Math.max(0, Number(b.remaining_qty || 0)), 0)
+            );
+          } else {
+            prod.stock = roundQty(Math.max(0, Number(prod.stock || 0) - baseQty));
+          }
+        } else {
+          deductFromBatchesFefo(prod, baseQty);
+        }
+        changed = true;
+      }
+      if (changed) this.products = [...this.products];
+    },
+
+    applyOrderShiftDelta(paymentMethod, amountDelta) {
+      if (this.shift?.status !== 'OPEN') return;
+      const delta = Math.round(Number(amountDelta || 0));
+      if (!delta) return;
+      if (paymentMethod === 'CASH') {
+        this.shift.cash_in_sales = Math.max(0, Math.round((this.shift.cash_in_sales || 0) + delta));
+        this.shift.expected_cash = Math.max(0, Math.round(Number(this.shift.expected_cash || 0) + delta));
+        this.shift = { ...this.shift };
+      } else if (paymentMethod === 'QRIS' || paymentMethod === 'TRANSFER') {
+        this.shift.qris_in_sales = Math.max(0, Math.round((this.shift.qris_in_sales || 0) + delta));
+        this.shift = { ...this.shift };
       }
     },
 
@@ -4355,11 +4423,17 @@ export function createPosApp() {
             const order = this.normalizeApiOrder(res?.order);
             this._pendingIdemKey = '';
             this.upsertOrderRecord(order);
+            if (!res?.replayed && order.status !== 'PENDING') {
+              this.applyOrderStockDelta(order, -1);
+            }
+            if (!res?.replayed && order.status !== 'WAITING_APPROVAL' && Number(order.paid_total || 0) > 0) {
+              this.applyOrderShiftDelta(order.payment_method, Number(order.paid_total || 0));
+              this.refreshApiShiftOnly();
+            }
             this.closeTxDialog(true);
             this.clearCart();
             this.activeReceiptOrder = order;
             this.openDialog('receiptDialog');
-            this.syncApiCatalogAndCustomers();
 
             if (order.status === 'WAITING_APPROVAL') {
               this.pushToast('Disimpan ke Cek Owner · Barang ditahan sampai Owner konfirmasi.');
@@ -4621,9 +4695,19 @@ export function createPosApp() {
       this.withSubmitLock(async () => {
         if (this.dataSource === 'api') {
           try {
+            const prevStatus = order.status;
+            const prevPaid = Number(order.paid_total || 0);
             const res = await apiClient.approveOrder(order.id);
             const updated = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(updated);
+            const paidDelta =
+              prevStatus !== 'PAID' && updated.status === 'PAID'
+                ? Math.max(0, Number(updated.paid_total || 0) - prevPaid)
+                : 0;
+            if (paidDelta > 0) {
+              this.applyOrderShiftDelta(updated.payment_method, paidDelta);
+              this.refreshApiShiftOnly();
+            }
             if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(updated.id)) {
               this.activeOrderDetail = updated;
             }
@@ -4682,12 +4766,15 @@ export function createPosApp() {
       this.withSubmitLock(async () => {
         if (this.dataSource === 'api') {
           try {
+            const prevPaid = Number(order.paid_total || 0);
             const res = await apiClient.addInstallment(order.id, {
               amount: amt,
               payment_method: this.installmentMethod,
             });
             const updated = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(updated);
+            const paidDelta = Math.max(0, Number(updated.paid_total || 0) - prevPaid) || amt;
+            this.applyOrderShiftDelta(this.installmentMethod || updated.payment_method, paidDelta);
             if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(updated.id)) {
               this.activeOrderDetail = updated;
             }
@@ -4697,7 +4784,12 @@ export function createPosApp() {
                 ? `Piutang ${updated.order_number} resmi LUNAS.`
                 : `Cicilan ${this.formatRp(amt)} tercatat.`
             );
-            this.refreshApiLightState();
+            const isMgmt = this.role === 'OWNER' || this.role === 'MANAGER';
+            if (isMgmt && this.activeTab === 'laporan') {
+              this.refreshApiLightState();
+            } else {
+              this.refreshApiShiftOnly();
+            }
           } catch (err) {
             this.installmentError = err.message || 'Gagal mencatat cicilan.';
           }
@@ -4747,15 +4839,27 @@ export function createPosApp() {
       this.withSubmitLock(async () => {
         if (this.dataSource === 'api') {
           try {
+            const prevStatus = order.status;
+            const prevPaid = Number(order.paid_total || 0);
+            const prevMethod = order.payment_method;
+            const prevItems = Array.isArray(order.items) ? order.items : [];
             const res = await apiClient.voidOrder(order.id, { reason });
             const voided = this.normalizeApiOrder(res?.order);
             this.upsertOrderRecord(voided);
+            if (['PAID', 'UNPAID', 'WAITING_APPROVAL'].includes(prevStatus)) {
+              const itemsToRestore =
+                Array.isArray(voided.items) && voided.items.length > 0 ? voided.items : prevItems;
+              this.applyOrderStockDelta({ items: itemsToRestore }, 1);
+            }
+            if (['PAID', 'UNPAID'].includes(prevStatus) && prevPaid > 0) {
+              this.applyOrderShiftDelta(prevMethod, -prevPaid);
+              this.refreshApiShiftOnly();
+            }
             if (this.activeOrderDetail && String(this.activeOrderDetail.id) === String(voided.id)) {
               this.activeOrderDetail = voided;
             }
             this.closeDialog('voidDialog');
             this.pushToast('Transaksi dibatalkan · Stok & kas diperbarui.');
-            this.syncApiCatalogAndCustomers();
           } catch (err) {
             this.pushToast(err.message || 'Gagal membatalkan transaksi.');
           }

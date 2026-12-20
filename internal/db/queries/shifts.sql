@@ -10,6 +10,56 @@ WHERE tenant_id = $1
 ORDER BY opened_at DESC
 LIMIT $2;
 
+-- name: ListShiftsWithSales :many
+WITH recent_shifts AS (
+    SELECT
+        id,
+        tenant_id,
+        opened_by,
+        pic_name,
+        status,
+        opening_cash,
+        expected_cash,
+        actual_cash,
+        variance,
+        opened_at,
+        closed_at
+    FROM cash_shifts
+    WHERE tenant_id = $1
+    ORDER BY opened_at DESC
+    LIMIT $2
+)
+SELECT
+    cs.id,
+    cs.tenant_id,
+    cs.opened_by,
+    cs.pic_name,
+    cs.status,
+    cs.opening_cash,
+    cs.expected_cash,
+    cs.actual_cash,
+    cs.variance,
+    cs.opened_at,
+    cs.closed_at,
+    COALESCE(sales.cash_in_sales, 0)::bigint AS cash_in_sales,
+    COALESCE(sales.qris_in_sales, 0)::bigint AS qris_in_sales
+FROM recent_shifts cs
+LEFT JOIN (
+    SELECT
+        op.cash_shift_id,
+        COALESCE(SUM(op.amount) FILTER (WHERE op.payment_method = 'CASH'), 0)::bigint AS cash_in_sales,
+        COALESCE(SUM(op.amount) FILTER (WHERE op.payment_method = 'QRIS'), 0)::bigint AS qris_in_sales
+    FROM order_payments op
+    JOIN orders o ON o.id = op.order_id AND o.tenant_id = op.tenant_id
+    WHERE op.tenant_id = $1
+      AND op.cash_shift_id IN (SELECT id FROM recent_shifts)
+      AND op.status = 'CONFIRMED'
+      AND op.payment_method IN ('CASH', 'QRIS')
+      AND o.status != 'VOIDED'
+    GROUP BY op.cash_shift_id
+) sales ON sales.cash_shift_id = cs.id
+ORDER BY cs.opened_at DESC;
+
 -- name: GetShiftByID :one
 SELECT * FROM cash_shifts
 WHERE id = $1 AND tenant_id = $2
@@ -48,6 +98,24 @@ SELECT cm.*, COALESCE(u.full_name, '') AS actor_name
 FROM cash_movements cm
 LEFT JOIN users u ON u.id = cm.created_by
 WHERE cm.tenant_id = $1 AND cm.shift_id = $2
+ORDER BY cm.created_at DESC;
+
+-- name: ListCashMovementsByShifts :many
+SELECT
+    cm.id,
+    cm.tenant_id,
+    cm.shift_id,
+    cm.movement_type,
+    cm.amount,
+    cm.notes,
+    cm.proof_key,
+    cm.created_by,
+    cm.created_at,
+    COALESCE(u.full_name, '') AS actor_name
+FROM cash_movements cm
+LEFT JOIN users u ON u.id = cm.created_by
+WHERE cm.tenant_id = $1
+  AND cm.shift_id = ANY($2::uuid[])
 ORDER BY cm.created_at DESC;
 
 -- name: ListCashMovementsByTenant :many

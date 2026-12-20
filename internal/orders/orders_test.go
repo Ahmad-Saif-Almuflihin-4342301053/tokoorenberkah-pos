@@ -858,3 +858,127 @@ func TestVoidClosedShiftAdjustsExpected(t *testing.T) {
 		t.Fatalf("expected closed shift variance recomputed to 50000, got %v", closed.Variance)
 	}
 }
+
+func TestNormalizeOrdersLimit(t *testing.T) {
+	cases := []struct {
+		in   int
+		want int32
+	}{
+		{-100, orders.DefaultOrdersLimit},
+		{-1, orders.DefaultOrdersLimit},
+		{0, orders.DefaultOrdersLimit},
+		{1, 1},
+		{50, 50},
+		{200, 200},
+		{500, orders.MaxOrdersLimit},
+		{501, orders.MaxOrdersLimit},
+		{10000, orders.MaxOrdersLimit},
+	}
+	for _, tc := range cases {
+		if got := orders.NormalizeOrdersLimit(tc.in); got != tc.want {
+			t.Fatalf("NormalizeOrdersLimit(%d) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestListOrdersLimitAndClamping(t *testing.T) {
+	env := openOrderTestEnv(t)
+	ctx := context.Background()
+	owner, staff := setupTenantAndStaff(t, env, "limit")
+	prod := seedFEFOProduct(t, env, owner.Principal, "Air Mineral", 5000, 10, 0)
+
+	// Create 3 real orders with items & FEFO batch allocations, oldest to newest.
+	orderIDs := make([]string, 3)
+	for i := 0; i < 3; i++ {
+		res, err := env.ordSvc.CreateOrder(ctx, staff.Principal, fmt.Sprintf("limit-real-%d-%d", time.Now().UnixNano(), i), orders.CreateOrderInput{
+			PayMethod:    "CASH",
+			CashReceived: 5000,
+			Items:        []orders.CreateOrderItemInput{{ProductID: prod.ID, Unit: "PCS", Qty: 1}},
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder(%d): %v", i, err)
+		}
+		ov := res.Order.(orders.OrderPublicView)
+		orderIDs[i] = ov.ID
+		oid, err := db.ParseUUID(ov.ID)
+		if err != nil {
+			t.Fatalf("ParseUUID(%s): %v", ov.ID, err)
+		}
+		// Keep newest orders ahead of synthetic history rows inserted below.
+		if _, err := env.pool.Exec(ctx,
+			`UPDATE orders SET ordered_at = NOW() + make_interval(mins => $3) WHERE id = $1 AND tenant_id = $2`,
+			oid, owner.Principal.TenantID, i+1,
+		); err != nil {
+			t.Fatalf("set ordered_at(%d): %v", i, err)
+		}
+	}
+
+	// Insert 205 older historical rows so total = 208 (> default 200).
+	if _, err := env.pool.Exec(ctx, `
+		INSERT INTO orders (tenant_id, order_number, idempotency_key, status, channel, grand_total, paid_total, created_by, ordered_at)
+		SELECT $1, 'HIST-' || lpad(gs::text, 4, '0'), 'hist-idem-' || gs, 'PAID', 'POS', 1000, 1000, $2, NOW() - make_interval(mins => 300 - gs)
+		FROM generate_series(1, 205) AS gs
+	`, owner.Principal.TenantID, owner.Principal.UserID); err != nil {
+		t.Fatalf("seed historical orders: %v", err)
+	}
+
+	// Limit=2 returns only the 2 newest orders with their items and owner batch allocations.
+	top2, etag2, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "OWNER", "", 2)
+	if err != nil {
+		t.Fatalf("ListOrders(limit=2): %v", err)
+	}
+	if len(top2) != 2 {
+		t.Fatalf("expected 2 orders for limit=2, got %d", len(top2))
+	}
+	first := top2[0].(orders.OrderOwnerView)
+	second := top2[1].(orders.OrderOwnerView)
+	if first.ID != orderIDs[2] || second.ID != orderIDs[1] {
+		t.Fatalf("unexpected newest order IDs: got [%s, %s], want [%s, %s]", first.ID, second.ID, orderIDs[2], orderIDs[1])
+	}
+	if len(first.Items) != 1 || len(first.Items[0].BatchAllocations) != 1 {
+		t.Fatalf("expected items and batch allocations on latest order, got %+v", first.Items)
+	}
+
+	// Default (omitted), 0, and negative fall back to 200.
+	defList, etagDef, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "OWNER", "")
+	if err != nil {
+		t.Fatalf("ListOrders(default): %v", err)
+	}
+	if len(defList) != orders.DefaultOrdersLimit {
+		t.Fatalf("expected default limit %d, got %d", orders.DefaultOrdersLimit, len(defList))
+	}
+	if etagDef == etag2 {
+		t.Fatalf("expected distinct ETags for default limit vs limit=2, both %s", etagDef)
+	}
+	if zeroList, etagZero, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "OWNER", "", 0); err != nil || len(zeroList) != orders.DefaultOrdersLimit || etagZero != etagDef {
+		t.Fatalf("expected limit=0 to match default (200, %s), got len=%d etag=%s err=%v", etagDef, len(zeroList), etagZero, err)
+	}
+	if negList, etagNeg, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "OWNER", "", -5); err != nil || len(negList) != orders.DefaultOrdersLimit || etagNeg != etagDef {
+		t.Fatalf("expected limit=-5 to match default (200, %s), got len=%d etag=%s err=%v", etagDef, len(negList), etagNeg, err)
+	}
+
+	// Status filter + limit work together.
+	paidOne, _, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "STAFF", "PAID", 1)
+	if err != nil {
+		t.Fatalf("ListOrders(PAID, limit=1): %v", err)
+	}
+	if len(paidOne) != 1 || paidOne[0].(orders.OrderPublicView).ID != orderIDs[2] {
+		t.Fatalf("unexpected PAID limit=1 result: %+v", paidOne)
+	}
+
+	// Over-limit clamps to MaxOrdersLimit (500), matching ETag for 500.
+	etag500, err := env.ordSvc.OrdersETag(ctx, owner.Principal.TenantID, "OWNER", "", orders.MaxOrdersLimit)
+	if err != nil {
+		t.Fatalf("OrdersETag(500): %v", err)
+	}
+	clamped, etagOver, err := env.ordSvc.ListOrders(ctx, owner.Principal.TenantID, "OWNER", "", 9999)
+	if err != nil {
+		t.Fatalf("ListOrders(9999): %v", err)
+	}
+	if len(clamped) != 208 {
+		t.Fatalf("expected all 208 orders when clamped to 500, got %d", len(clamped))
+	}
+	if etagOver != etag500 {
+		t.Fatalf("expected clamped ETag %s to match limit=500 ETag %s", etagOver, etag500)
+	}
+}

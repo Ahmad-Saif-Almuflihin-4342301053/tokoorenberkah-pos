@@ -393,6 +393,74 @@ func (q *Queries) ListCashMovementsByShift(ctx context.Context, arg ListCashMove
 	return items, nil
 }
 
+const listCashMovementsByShifts = `-- name: ListCashMovementsByShifts :many
+SELECT
+    cm.id,
+    cm.tenant_id,
+    cm.shift_id,
+    cm.movement_type,
+    cm.amount,
+    cm.notes,
+    cm.proof_key,
+    cm.created_by,
+    cm.created_at,
+    COALESCE(u.full_name, '') AS actor_name
+FROM cash_movements cm
+LEFT JOIN users u ON u.id = cm.created_by
+WHERE cm.tenant_id = $1
+  AND cm.shift_id = ANY($2::uuid[])
+ORDER BY cm.created_at DESC
+`
+
+type ListCashMovementsByShiftsParams struct {
+	TenantID pgtype.UUID   `json:"tenant_id"`
+	Column2  []pgtype.UUID `json:"column_2"`
+}
+
+type ListCashMovementsByShiftsRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	ShiftID      pgtype.UUID        `json:"shift_id"`
+	MovementType string             `json:"movement_type"`
+	Amount       int64              `json:"amount"`
+	Notes        string             `json:"notes"`
+	ProofKey     string             `json:"proof_key"`
+	CreatedBy    pgtype.UUID        `json:"created_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ActorName    string             `json:"actor_name"`
+}
+
+func (q *Queries) ListCashMovementsByShifts(ctx context.Context, arg ListCashMovementsByShiftsParams) ([]ListCashMovementsByShiftsRow, error) {
+	rows, err := q.db.Query(ctx, listCashMovementsByShifts, arg.TenantID, arg.Column2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCashMovementsByShiftsRow{}
+	for rows.Next() {
+		var i ListCashMovementsByShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ShiftID,
+			&i.MovementType,
+			&i.Amount,
+			&i.Notes,
+			&i.ProofKey,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCashMovementsByTenant = `-- name: ListCashMovementsByTenant :many
 SELECT cm.id, cm.tenant_id, cm.shift_id, cm.movement_type, cm.amount, cm.notes, cm.proof_key, cm.created_by, cm.created_at, COALESCE(u.full_name, '') AS actor_name
 FROM cash_movements cm
@@ -484,6 +552,112 @@ func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]CashS
 			&i.Variance,
 			&i.OpenedAt,
 			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShiftsWithSales = `-- name: ListShiftsWithSales :many
+WITH recent_shifts AS (
+    SELECT
+        id,
+        tenant_id,
+        opened_by,
+        pic_name,
+        status,
+        opening_cash,
+        expected_cash,
+        actual_cash,
+        variance,
+        opened_at,
+        closed_at
+    FROM cash_shifts
+    WHERE tenant_id = $1
+    ORDER BY opened_at DESC
+    LIMIT $2
+)
+SELECT
+    cs.id,
+    cs.tenant_id,
+    cs.opened_by,
+    cs.pic_name,
+    cs.status,
+    cs.opening_cash,
+    cs.expected_cash,
+    cs.actual_cash,
+    cs.variance,
+    cs.opened_at,
+    cs.closed_at,
+    COALESCE(sales.cash_in_sales, 0)::bigint AS cash_in_sales,
+    COALESCE(sales.qris_in_sales, 0)::bigint AS qris_in_sales
+FROM recent_shifts cs
+LEFT JOIN (
+    SELECT
+        op.cash_shift_id,
+        COALESCE(SUM(op.amount) FILTER (WHERE op.payment_method = 'CASH'), 0)::bigint AS cash_in_sales,
+        COALESCE(SUM(op.amount) FILTER (WHERE op.payment_method = 'QRIS'), 0)::bigint AS qris_in_sales
+    FROM order_payments op
+    JOIN orders o ON o.id = op.order_id AND o.tenant_id = op.tenant_id
+    WHERE op.tenant_id = $1
+      AND op.cash_shift_id IN (SELECT id FROM recent_shifts)
+      AND op.status = 'CONFIRMED'
+      AND op.payment_method IN ('CASH', 'QRIS')
+      AND o.status != 'VOIDED'
+    GROUP BY op.cash_shift_id
+) sales ON sales.cash_shift_id = cs.id
+ORDER BY cs.opened_at DESC
+`
+
+type ListShiftsWithSalesParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	Limit    int32       `json:"limit"`
+}
+
+type ListShiftsWithSalesRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	OpenedBy     pgtype.UUID        `json:"opened_by"`
+	PicName      string             `json:"pic_name"`
+	Status       string             `json:"status"`
+	OpeningCash  int64              `json:"opening_cash"`
+	ExpectedCash int64              `json:"expected_cash"`
+	ActualCash   pgtype.Int8        `json:"actual_cash"`
+	Variance     pgtype.Int8        `json:"variance"`
+	OpenedAt     pgtype.Timestamptz `json:"opened_at"`
+	ClosedAt     pgtype.Timestamptz `json:"closed_at"`
+	CashInSales  int64              `json:"cash_in_sales"`
+	QrisInSales  int64              `json:"qris_in_sales"`
+}
+
+func (q *Queries) ListShiftsWithSales(ctx context.Context, arg ListShiftsWithSalesParams) ([]ListShiftsWithSalesRow, error) {
+	rows, err := q.db.Query(ctx, listShiftsWithSales, arg.TenantID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShiftsWithSalesRow{}
+	for rows.Next() {
+		var i ListShiftsWithSalesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.OpenedBy,
+			&i.PicName,
+			&i.Status,
+			&i.OpeningCash,
+			&i.ExpectedCash,
+			&i.ActualCash,
+			&i.Variance,
+			&i.OpenedAt,
+			&i.ClosedAt,
+			&i.CashInSales,
+			&i.QrisInSales,
 		); err != nil {
 			return nil, err
 		}

@@ -257,3 +257,146 @@ func TestOwnerShiftControls(t *testing.T) {
 		t.Fatalf("expected ErrShiftNotEmpty when shift has movements, got %v", err)
 	}
 }
+
+func TestListShiftsBatchingAndTotals(t *testing.T) {
+	pool, authSvc, shiftSvc := openShiftTestEnv(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: fmt.Sprintf("Toko Batch Shift %d", suffix),
+		FullName:  "Owner Batch",
+		Email:     fmt.Sprintf("batch-shift-%d@serambi.test", suffix),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("RegisterTenantOwner: %v", err)
+	}
+
+	// Empty tenant returns nil ActiveShift and empty non-nil History slice.
+	emptyResp, err := shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts empty: %v", err)
+	}
+	if emptyResp.ActiveShift != nil || emptyResp.History == nil || len(emptyResp.History) != 0 {
+		t.Fatalf("unexpected empty ListShifts response: %+v", emptyResp)
+	}
+
+	insertOrderAndPayment := func(shiftID string, orderNum, orderStatus, payMethod, payStatus string, amount int64) {
+		t.Helper()
+		shUUID, err := db.ParseUUID(shiftID)
+		if err != nil {
+			t.Fatalf("ParseUUID shiftID: %v", err)
+		}
+		var orderID string
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO orders (tenant_id, order_number, idempotency_key, status, payment_method, grand_total, paid_total, cash_shift_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, $7)
+			RETURNING id::text
+		`, owner.Principal.TenantID, orderNum, "idem-"+orderNum, orderStatus, payMethod, amount, shUUID).Scan(&orderID); err != nil {
+			t.Fatalf("insert order %s: %v", orderNum, err)
+		}
+		orderUUID, err := db.ParseUUID(orderID)
+		if err != nil {
+			t.Fatalf("ParseUUID orderID: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO order_payments (tenant_id, order_id, payment_method, amount, status, cash_shift_id)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, owner.Principal.TenantID, orderUUID, payMethod, amount, payStatus, shUUID); err != nil {
+			t.Fatalf("insert order_payment %s: %v", orderNum, err)
+		}
+	}
+
+	// Shift 1 (closed): CASH 50k, QRIS 30k, VOIDED CASH 99k (ignored), PENDING_APPROVAL CASH 44k (ignored), TRANSFER 15k (ignored), 2 movements (10k + 5k)
+	s1, err := shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{PICName: "PIC Satu", OpeningCash: 100000})
+	if err != nil {
+		t.Fatalf("OpenShift s1: %v", err)
+	}
+	s1ID, _ := db.ParseUUID(s1.ID)
+	if _, err := shiftSvc.RecordCashMovement(ctx, owner.Principal, s1ID, shifts.RecordCashMovementInput{MovementType: "CASH_OUT", Amount: 10000, Notes: "Beli es batu"}); err != nil {
+		t.Fatalf("s1 mv1: %v", err)
+	}
+	if _, err := shiftSvc.RecordCashMovement(ctx, owner.Principal, s1ID, shifts.RecordCashMovementInput{MovementType: "CASH_DROP", Amount: 5000, Notes: "Setor kas kecil"}); err != nil {
+		t.Fatalf("s1 mv2: %v", err)
+	}
+	insertOrderAndPayment(s1.ID, fmt.Sprintf("S1-C-%d", suffix), "PAID", "CASH", "CONFIRMED", 50000)
+	insertOrderAndPayment(s1.ID, fmt.Sprintf("S1-Q-%d", suffix), "PAID", "QRIS", "CONFIRMED", 30000)
+	insertOrderAndPayment(s1.ID, fmt.Sprintf("S1-V-%d", suffix), "VOIDED", "CASH", "CONFIRMED", 99000)
+	insertOrderAndPayment(s1.ID, fmt.Sprintf("S1-P-%d", suffix), "WAITING_APPROVAL", "CASH", "PENDING_APPROVAL", 44000)
+	insertOrderAndPayment(s1.ID, fmt.Sprintf("S1-T-%d", suffix), "PAID", "TRANSFER", "CONFIRMED", 15000)
+	actual1 := int64(135000)
+	if _, err := shiftSvc.CloseShift(ctx, owner.Principal, s1ID, shifts.CloseShiftInput{ActualCash: &actual1}); err != nil {
+		t.Fatalf("CloseShift s1: %v", err)
+	}
+
+	// Shift 2 (closed): no payments, no movements
+	s2, err := shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{PICName: "PIC Dua", OpeningCash: 80000})
+	if err != nil {
+		t.Fatalf("OpenShift s2: %v", err)
+	}
+	s2ID, _ := db.ParseUUID(s2.ID)
+	actual2 := int64(80000)
+	if _, err := shiftSvc.CloseShift(ctx, owner.Principal, s2ID, shifts.CloseShiftInput{ActualCash: &actual2}); err != nil {
+		t.Fatalf("CloseShift s2: %v", err)
+	}
+
+	// Shift 3 (active open): QRIS 20k, 1 movement (7k)
+	s3, err := shiftSvc.OpenShift(ctx, owner.Principal, shifts.OpenShiftInput{PICName: "PIC Tiga", OpeningCash: 200000})
+	if err != nil {
+		t.Fatalf("OpenShift s3: %v", err)
+	}
+	s3ID, _ := db.ParseUUID(s3.ID)
+	if _, err := shiftSvc.RecordCashMovement(ctx, owner.Principal, s3ID, shifts.RecordCashMovementInput{MovementType: "CASH_OUT", Amount: 7000, Notes: "Beli plastik"}); err != nil {
+		t.Fatalf("s3 mv1: %v", err)
+	}
+	insertOrderAndPayment(s3.ID, fmt.Sprintf("S3-Q-%d", suffix), "PAID", "QRIS", "CONFIRMED", 20000)
+
+	// Verify OWNER view
+	list, err := shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListShifts OWNER: %v", err)
+	}
+	if list.ActiveShift == nil || list.ActiveShift.ID != s3.ID {
+		t.Fatalf("expected ActiveShift=%s, got %+v", s3.ID, list.ActiveShift)
+	}
+	if list.ActiveShift.CashInSales != 0 || list.ActiveShift.QrisInSales != 20000 || list.ActiveShift.CashOutTotal != 7000 {
+		t.Fatalf("unexpected s3 totals: %+v", list.ActiveShift)
+	}
+	if list.ActiveShift.ExpectedCash == nil || *list.ActiveShift.ExpectedCash != 193000 {
+		t.Fatalf("expected s3 expected_cash=193000, got %v", list.ActiveShift.ExpectedCash)
+	}
+	if len(list.ActiveShift.Movements) != 1 || list.ActiveShift.Movements[0].ShiftID != s3.ID {
+		t.Fatalf("unexpected s3 movements: %+v", list.ActiveShift.Movements)
+	}
+
+	if len(list.History) != 2 || list.History[0].ID != s2.ID || list.History[1].ID != s1.ID {
+		t.Fatalf("expected history [s2, s1], got %+v", list.History)
+	}
+
+	gotS2 := list.History[0]
+	if gotS2.CashInSales != 0 || gotS2.QrisInSales != 0 || gotS2.CashOutTotal != 0 || gotS2.Movements == nil || len(gotS2.Movements) != 0 {
+		t.Fatalf("unexpected s2 totals/movements: %+v", gotS2)
+	}
+
+	gotS1 := list.History[1]
+	if gotS1.CashInSales != 50000 || gotS1.QrisInSales != 30000 || gotS1.CashOutTotal != 15000 {
+		t.Fatalf("unexpected s1 totals: cash=%d qris=%d out=%d", gotS1.CashInSales, gotS1.QrisInSales, gotS1.CashOutTotal)
+	}
+	if gotS1.ExpectedCash == nil || *gotS1.ExpectedCash != 135000 || gotS1.Variance == nil || *gotS1.Variance != 0 {
+		t.Fatalf("unexpected s1 expected/variance: expected=%v variance=%v", gotS1.ExpectedCash, gotS1.Variance)
+	}
+	if len(gotS1.Movements) != 2 || gotS1.Movements[0].Notes != "Setor kas kecil" || gotS1.Movements[1].Notes != "Beli es batu" {
+		t.Fatalf("unexpected s1 movements order/content: %+v", gotS1.Movements)
+	}
+
+	// Verify STAFF blind count redaction across active + history
+	staffList, err := shiftSvc.ListShifts(ctx, owner.Principal.TenantID, "STAFF")
+	if err != nil {
+		t.Fatalf("ListShifts STAFF: %v", err)
+	}
+	staffJSON, _ := json.Marshal(staffList)
+	if strings.Contains(string(staffJSON), "expected_cash") || strings.Contains(string(staffJSON), "variance") {
+		t.Fatalf("STAFF ListShifts leaked blind-count fields: %s", string(staffJSON))
+	}
+}
