@@ -1866,7 +1866,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   const stockInMatch = html.match(/<dialog x-ref="stockInDialog"[\s\S]*?<\/dialog>/);
   assert.ok(stockInMatch, 'stockInDialog must exist');
   assert.ok(stockInMatch[0].includes('wise-drawer-right'));
-  assert.ok(stockInMatch[0].includes('@close="closeStockInProductCombo()"'));
+  assert.ok(stockInMatch[0].includes("@close=\"closeStockInProductCombo(); closeComboMenu('si-unit')\""));
   assert.ok(stockInMatch[0].includes('@click="openStockInProductCombo()"'));
   assert.ok(stockInMatch[0].includes('▾'));
   const siCostInput = stockInMatch[0].match(/<input id="si-cost"[^>]*>/);
@@ -1943,4 +1943,28 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   assert.equal(app.products[0].is_audited, true);
   app.openStockInDialog(app.products[0]);
   assert.equal(app.stockInForm.qty, '1');
+
+  // 11. P0 avatar drawer fix + redundant buttons removed + inline new unit in stockIn
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'web/static/js/app.js'), 'utf8');
+  assert.ok(!appSrc.includes('attachDialogFallbacks('), 'Dead attachDialogFallbacks call must be removed');
+  assert.ok(!pDlg[0].includes('>Tutup</button>'), 'purchaseDialog should not have redundant Tutup button');
+  assert.ok(!pDlg[0].includes('>Batal</button>'), 'purchaseDialog should not have redundant Batal button');
+  assert.ok(!supplierTab[0].includes('>Menu</button>'), 'supplier tab should not have redundant Menu button');
+  assert.ok(!supplierTab[0].includes('>Batal</button>'), 'supplier tab should not have redundant Batal button');
+
+  assert.ok(stockInMatch[0].includes("openComboMenu('si-unit')"));
+  assert.ok(stockInMatch[0].includes('stockInIsNewUnit'));
+  assert.ok(stockInMatch[0].includes('id="si-new-conv"'));
+
+  app.openStockInDialog(app.products[0]);
+  app.stockInForm.unit_name = 'RENCENG';
+  assert.equal(app.stockInIsNewUnit, true);
+  app.stockInForm.new_unit_conversion = '10';
+  app.stockInForm.qty = '2';
+  app.stockInForm.unit_buy_price = '12000';
+  assert.equal(app.stockInConversionPreview.baseQty, 20);
+  app.withSubmitLock = (fn) => fn();
+  await app.submitStockIn();
+  assert.equal(app.products[0].stock, 30);
+  assert.ok(app.products[0].units.some((u) => u.unit === 'RENCENG' && u.conversion === 10));
 });

@@ -1969,6 +1969,7 @@ export function createPosApp() {
     stockInForm: {
       product_id: '',
       unit_name: '',
+      new_unit_conversion: '',
       qty: '',
       unit_buy_price: '',
       sell_price: '',
@@ -2099,7 +2100,6 @@ export function createPosApp() {
       this.syncColorScheme();
       this.initApiAuth();
       this.$nextTick(() => {
-        attachDialogFallbacks();
         attachSwipeableBottomSheets((msg) => {
           this.liveMessage = msg;
         });
@@ -6002,6 +6002,7 @@ export function createPosApp() {
       this.stockInForm = {
         product_id: target.id,
         unit_name: defaultUnit,
+        new_unit_conversion: '',
         qty: '1',
         unit_buy_price: formatRupiahValue(Math.round((target.cost_price || 0) * defaultConv)),
         sell_price: '',
@@ -6047,24 +6048,38 @@ export function createPosApp() {
       this.closeStockInProductCombo();
     },
 
+    get stockInIsNewUnit() {
+      const prod = this.stockInSelectedProduct;
+      const name = String(this.stockInForm?.unit_name || '').trim().toUpperCase();
+      if (!prod || !name) return false;
+      const existing = Array.isArray(prod.units) ? prod.units : [];
+      return !existing.some((u) => String(u?.unit || '').trim().toUpperCase() === name);
+    },
+
     get stockInSelectedUnit() {
       const prod = this.stockInSelectedProduct;
       if (!prod || !Array.isArray(prod.units) || prod.units.length === 0) return null;
-      return prod.units.find((u) => u.unit === this.stockInForm.unit_name) || pickBaseUnit(prod);
+      const name = String(this.stockInForm.unit_name || '').trim().toUpperCase();
+      return prod.units.find((u) => String(u?.unit || '').trim().toUpperCase() === name) || pickBaseUnit(prod);
     },
 
     get stockInConversionPreview() {
       const prod = this.stockInSelectedProduct;
-      const unitObj = this.stockInSelectedUnit;
+      const isNew = this.stockInIsNewUnit;
+      const unitObj = isNew ? null : this.stockInSelectedUnit;
       const parsedQty = parseDecimalInput(this.stockInForm.qty);
       const qty = Number.isFinite(parsedQty) ? roundQty(parsedQty) : 0;
       const buyPrice = parseRupiahInput(this.stockInForm.unit_buy_price);
-      const conv = unitObj ? Number(unitObj.conversion || 1) : 1;
+      const newConvRaw = isNew ? parseDecimalInput(this.stockInForm.new_unit_conversion) : NaN;
+      const conv = isNew
+        ? (Number.isFinite(newConvRaw) && newConvRaw > 0 ? roundQty(newConvRaw) : 1)
+        : (unitObj ? Number(unitObj.conversion || 1) : 1);
       const res = computeStockInConversion(qty, buyPrice, conv);
+      const typedName = String(this.stockInForm.unit_name || '').trim().toUpperCase();
       return {
         ...res,
         conversion: conv,
-        unitName: unitObj?.unit || prod?.base_unit || 'PCS',
+        unitName: (isNew ? typedName : unitObj?.unit) || prod?.base_unit || 'PCS',
         baseUnit: prod?.base_unit || 'PCS',
       };
     },
@@ -6108,12 +6123,48 @@ export function createPosApp() {
         this.stockInForm.error = 'Barang berkadaluarsa wajib diisi tanggal EXP-nya.';
         return;
       }
+      const typedUnitName = String(this.stockInForm.unit_name || '').trim().toUpperCase();
+      const isNewUnit = this.stockInIsNewUnit;
+      let newUnitObj = null;
+      if (isNewUnit) {
+        const parsedConv = parseDecimalInput(this.stockInForm.new_unit_conversion);
+        if (!Number.isFinite(parsedConv) || parsedConv <= 0) {
+          this.stockInForm.error = `Isi konversi untuk satuan baru ${typedUnitName} harus lebih dari 0.`;
+          return;
+        }
+        const conv = roundQty(parsedConv);
+        const baseObj = pickBaseUnit(prod);
+        const baseRetail = Number(baseObj?.retail_price || 0);
+        newUnitObj = {
+          unit: typedUnitName,
+          conversion: conv,
+          retail_price: Math.round(baseRetail * conv),
+          wholesale_min_qty: 0,
+          wholesale_price: 0,
+        };
+      }
       const preview = this.stockInConversionPreview;
+      const unitNameToSend = isNewUnit ? typedUnitName : this.stockInForm.unit_name;
       if (this.dataSource === 'api' && this.apiAuthenticated) {
         this.withSubmitLock(async () => {
           try {
+            if (newUnitObj) {
+              const nextUnits = [...(Array.isArray(prod.units) ? prod.units : []), newUnitObj];
+              await apiClient.updateProduct(prod.id, {
+                alias: prod.alias || '',
+                name: prod.name,
+                rack: prod.rack,
+                cost_price: Number(prod.cost_price || 0),
+                min_stock: Number(prod.min_stock || 0),
+                track_expiry: Boolean(prod.track_expiry),
+                photo_url: prod.photo_url || '',
+                is_active: prod.is_active !== false,
+                units: nextUnits,
+                batches: prod.batches || [],
+              });
+            }
             const updated = await apiClient.stockInProduct(prod.id, {
-              unit_name: this.stockInForm.unit_name,
+              unit_name: unitNameToSend,
               qty: qtyInput,
               unit_buy_price: parseRupiahInput(this.stockInForm.unit_buy_price),
               sell_price: parseRupiahInput(this.stockInForm.sell_price),
@@ -6133,6 +6184,9 @@ export function createPosApp() {
         return;
       }
       this.withSubmitLock(() => {
+        if (newUnitObj) {
+          prod.units = [...(Array.isArray(prod.units) ? prod.units : []), newUnitObj];
+        }
         const addedBaseQty = preview.baseQty;
         const unitCostPerBase = preview.unitCostPerBase > 0 ? preview.unitCostPerBase : prod.cost_price;
         const customSellPrice = parseRupiahInput(this.stockInForm.sell_price);
