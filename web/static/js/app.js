@@ -1521,6 +1521,160 @@ export function resolveRolePermissions(role, overrides = null) {
   return merged;
 }
 
+const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
+const ALLOWED_RECEIPT_TYPES = new Set(['image/webp', 'image/png', 'image/jpeg']);
+const ALLOWED_RECEIPT_EXT_RE = /\.(webp|png|jpe?g)$/i;
+
+export function computePurchaseItemSubtotal(item) {
+  if (!item) return 0;
+  const qty = typeof item.qty === 'number' ? item.qty : parseDecimalInput(item.qty);
+  const cost = typeof item.unit_cost === 'number' ? item.unit_cost : parseRupiahInput(item.unit_cost);
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0) return 0;
+  return Math.round(qty * cost);
+}
+
+function createEmptyPurchaseForm() {
+  return {
+    id: '',
+    supplier_id: '',
+    defer_supplier: false,
+    invoice_no: '',
+    purchase_date: toLocalDateKey(new Date()),
+    payment_status: 'UNPAID',
+    notes: '',
+    apply_stock: false,
+    receipt_file: null,
+    receipt_preview_url: '',
+    items: [],
+  };
+}
+
+function createEmptyPurchaseDraftItem() {
+  return {
+    product_id: '',
+    raw_item_name: '',
+    unit_name: 'pcs',
+    qty: 1,
+    unit_cost: 0,
+    expiry_date: '',
+  };
+}
+
+function createEmptySupplierForm() {
+  return {
+    id: '',
+    name: '',
+    phone: '',
+    address: '',
+    notes: '',
+  };
+}
+
+function buildDemoPurchasesSeed() {
+  const daysAgo = (n) => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - n);
+    return toLocalDateKey(dt);
+  };
+  const suppliers = [
+    {
+      id: 'sup-demo-1',
+      name: 'UD Berkah Plastik',
+      phone: '081234567801',
+      address: 'Jl. Pasar Baru No. 14',
+      notes: 'Grosir kemasan & cup, kirim tiap Selasa',
+      is_active: true,
+    },
+    {
+      id: 'sup-demo-2',
+      name: 'CV Sinar Tepung Mandiri',
+      phone: '081298765402',
+      address: 'Komp. Gudang Utama Blok C2',
+      notes: 'Tempo 7 hari untuk pembelian > Rp 1 juta',
+      is_active: true,
+    },
+    {
+      id: 'sup-demo-3',
+      name: 'Grosir Sembako Jaya',
+      phone: '085611223344',
+      address: 'Jl. Raya Niaga No. 88',
+      notes: 'Minyak, gula, dan bahan kering',
+      is_active: true,
+    },
+  ];
+  const purchases = [
+    {
+      id: 'pur-demo-1',
+      supplier_id: '',
+      supplier_name: '',
+      invoice_no: 'STRUK-DEMO-01',
+      purchase_date: daysAgo(0),
+      total_amount: 435000,
+      payment_status: 'PAID',
+      status: 'NEEDS_SUPPLIER',
+      receipt_photo_url: '',
+      notes: 'Struk foto cepat — nama supplier belum dilengkapi.',
+      items: [
+        { id: 'pi-demo-1', raw_item_name: 'Cup Puding 120ml', unit_name: 'DUS', qty: 1, unit_cost: 285000, subtotal: 285000 },
+        { id: 'pi-demo-2', raw_item_name: 'Mika 2C Bening', unit_name: 'PAK', qty: 4, unit_cost: 37500, subtotal: 150000 },
+      ],
+    },
+    {
+      id: 'pur-demo-2',
+      supplier_id: '',
+      supplier_name: '',
+      invoice_no: 'STRUK-DEMO-02',
+      purchase_date: daysAgo(1),
+      total_amount: 240000,
+      payment_status: 'UNPAID',
+      status: 'NEEDS_SUPPLIER',
+      receipt_photo_url: '',
+      notes: 'Nota tulis tangan dari kurir.',
+      items: [
+        { id: 'pi-demo-3', raw_item_name: 'Plastik PP Boyo 1kg', unit_name: 'PAK', qty: 40, unit_cost: 6000, subtotal: 240000 },
+      ],
+    },
+    {
+      id: 'pur-demo-3',
+      supplier_id: 'sup-demo-2',
+      supplier_name: 'CV Sinar Tepung Mandiri',
+      invoice_no: 'INV-STM-2612',
+      purchase_date: daysAgo(3),
+      total_amount: 560000,
+      payment_status: 'PAID',
+      status: 'COMPLETED',
+      receipt_photo_url: '',
+      notes: 'Stok tepung untuk akhir pekan.',
+      items: [
+        { id: 'pi-demo-4', raw_item_name: 'Tepung Terigu Segitiga 1kg', unit_name: 'KG', qty: 50, unit_cost: 11200, subtotal: 560000 },
+      ],
+    },
+    {
+      id: 'pur-demo-4',
+      supplier_id: 'sup-demo-1',
+      supplier_name: 'UD Berkah Plastik',
+      invoice_no: 'INV-BP-1042',
+      purchase_date: daysAgo(6),
+      total_amount: 318000,
+      payment_status: 'PARTIAL',
+      status: 'COMPLETED',
+      receipt_photo_url: '',
+      notes: 'DP Rp 150.000, sisa dibayar minggu depan.',
+      items: [
+        { id: 'pi-demo-5', raw_item_name: 'Sedotan Steril Hitam', unit_name: 'PAK', qty: 12, unit_cost: 9000, subtotal: 108000 },
+        { id: 'pi-demo-6', raw_item_name: 'Kertas Nasi Cokelat', unit_name: 'PAK', qty: 10, unit_cost: 21000, subtotal: 210000 },
+      ],
+    },
+  ];
+  return { suppliers, purchases };
+}
+
+function revokeBlobUrl(url) {
+  if (url && String(url).startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+}
+
 export function createPosApp() {
   const printerCaps = detectPrinterCapabilities();
   const savedPrinterPrefs = loadPrinterPrefs(
@@ -1551,6 +1705,26 @@ export function createPosApp() {
     products: [],
     customers: [],
     orders: [],
+    suppliers: [],
+    purchases: [],
+    purchasesLoaded: false,
+    purchasesLoading: false,
+    purchaseFilter: 'ALL', // 'ALL' | 'NEEDS_SUPPLIER' | 'COMPLETED'
+    purchaseSearch: '',
+    supplierSearch: '',
+    purchaseForm: createEmptyPurchaseForm(),
+    purchaseDraftItem: createEmptyPurchaseDraftItem(),
+    purchaseSubmitting: false,
+    receiptViewer: { zoom: 1, rotate: 0, mobileExpanded: false },
+    triageQueue: [],
+    triageIndex: 0,
+    triageSupplierId: '',
+    triageSupplierQuery: '',
+    triageInlineOpen: false,
+    triageInlineForm: { name: '', phone: '', address: '' },
+    triageSubmitting: false,
+    supplierForm: createEmptySupplierForm(),
+    supplierSubmitting: false,
     _ordersEtag: '',
     _ordersPollTimer: null,
     _pendingIdemKey: '',
@@ -1966,6 +2140,9 @@ export function createPosApp() {
       this._replaceTabHistory(this.activeTab);
 
       this.$watch('activeTab', (val) => {
+        if ((val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
+          this.loadPurchasesModule();
+        }
         if (this._handlingPopstate) return;
         if (typeof window === 'undefined' || !window.history) return;
         const current = window.history.state && window.history.state.tab;
@@ -2233,6 +2410,9 @@ export function createPosApp() {
         await this.loadStaffAccounts();
       }
       await this.syncApiCatalogAndCustomers();
+      if ((this.activeTab === 'kulakan' || this.activeTab === 'supplier') && this.can('can_manage_purchases')) {
+        await this.loadPurchasesModule();
+      }
     },
 
     async syncApiCatalogAndCustomers() {
@@ -2590,6 +2770,12 @@ export function createPosApp() {
       this.orders = [];
       this.products = [];
       this.customers = [];
+      this.suppliers = [];
+      this.purchases = [];
+      this.purchasesLoaded = false;
+      this.purchasesLoading = false;
+      this.triageQueue = [];
+      this.triageIndex = 0;
       this.selectedCustomerId = 1;
       this.shift = null;
       this.shiftHistory = [];
@@ -7005,6 +7191,570 @@ export function createPosApp() {
         this.customStaticQris = updated.qris_static_payload || '';
       }
       return updated;
+    },
+
+    // --- Kulakan, Struk & Master Supplier (Phase 1B) ---
+    get needsSupplierCount() {
+      return (this.purchases || []).filter((p) => p && p.status === 'NEEDS_SUPPLIER').length;
+    },
+
+    get filteredPurchases() {
+      const filter = this.purchaseFilter || 'ALL';
+      const q = String(this.purchaseSearch || '').trim().toLowerCase();
+      return (this.purchases || []).filter((p) => {
+        if (!p) return false;
+        if (filter !== 'ALL' && p.status !== filter) return false;
+        if (!q) return true;
+        const itemHit = Array.isArray(p.items)
+          && p.items.some((it) => String(it?.raw_item_name || '').toLowerCase().includes(q));
+        return (
+          String(p.invoice_no || '').toLowerCase().includes(q)
+          || String(p.supplier_name || '').toLowerCase().includes(q)
+          || String(p.notes || '').toLowerCase().includes(q)
+          || itemHit
+        );
+      });
+    },
+
+    get filteredSuppliers() {
+      const q = String(this.supplierSearch || '').trim().toLowerCase();
+      return (this.suppliers || []).filter((s) => {
+        if (!s || s.is_active === false) return false;
+        if (!q) return true;
+        return (
+          String(s.name || '').toLowerCase().includes(q)
+          || String(s.phone || '').toLowerCase().includes(q)
+          || phoneMatches(s.phone, q)
+          || String(s.address || '').toLowerCase().includes(q)
+        );
+      });
+    },
+
+    get purchaseFormTotal() {
+      const items = this.purchaseForm?.items;
+      if (!Array.isArray(items)) return 0;
+      return items.reduce((sum, item) => sum + computePurchaseItemSubtotal(item), 0);
+    },
+
+    get currentTriagePurchase() {
+      return this.triageQueue[this.triageIndex] || null;
+    },
+
+    _showRefDialog(refName) {
+      const run = () => {
+        const dlg = this.$refs?.[refName];
+        if (dlg && !dlg.open && typeof dlg.showModal === 'function') {
+          dlg.showModal();
+        }
+      };
+      if (typeof this.$nextTick === 'function') this.$nextTick(run);
+      else run();
+    },
+
+    _hideRefDialog(refName) {
+      const dlg = this.$refs?.[refName];
+      if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+    },
+
+    async _parseApiJson(res, fallbackMsg) {
+      const ct = res.headers?.get?.('content-type') || '';
+      const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+      if (!res.ok) {
+        throw new Error(data?.message || data?.error || fallbackMsg || `HTTP ${res.status}`);
+      }
+      return data;
+    },
+
+    _supplierNameById(id) {
+      const match = (this.suppliers || []).find((s) => String(s.id) === String(id));
+      return match ? match.name : '';
+    },
+
+    _upsertPurchaseLocal(saved) {
+      if (!saved || !saved.id) return;
+      const idx = (this.purchases || []).findIndex((p) => String(p.id) === String(saved.id));
+      if (idx >= 0) {
+        const next = [...this.purchases];
+        next[idx] = saved;
+        this.purchases = next;
+      } else {
+        this.purchases = [saved, ...(this.purchases || [])];
+      }
+    },
+
+    _upsertSupplierLocal(saved) {
+      if (!saved || !saved.id) return;
+      const idx = (this.suppliers || []).findIndex((s) => String(s.id) === String(saved.id));
+      if (idx >= 0) {
+        const next = [...this.suppliers];
+        next[idx] = saved;
+        this.suppliers = next;
+      } else {
+        this.suppliers = [saved, ...(this.suppliers || [])];
+      }
+    },
+
+    async loadPurchasesModule(force = false) {
+      if (!this.can('can_manage_purchases')) return;
+      if (this.purchasesLoading) return;
+      if (this.purchasesLoaded && !force) return;
+
+      if (this.dataSource !== 'api') {
+        if (!this.purchasesLoaded || force) {
+          const seed = buildDemoPurchasesSeed();
+          this.suppliers = seed.suppliers;
+          this.purchases = seed.purchases;
+          this.purchasesLoaded = true;
+        }
+        return;
+      }
+
+      if (!this.apiAuthenticated) return;
+      this.purchasesLoading = true;
+      try {
+        const [supRes, purRes] = await Promise.all([
+          fetch('/api/v1/suppliers', { credentials: 'same-origin' }),
+          fetch('/api/v1/purchases', { credentials: 'same-origin' }),
+        ]);
+        const supData = await this._parseApiJson(supRes, 'Gagal memuat daftar supplier.');
+        const purData = await this._parseApiJson(purRes, 'Gagal memuat daftar faktur kulakan.');
+        this.suppliers = Array.isArray(supData) ? supData : (Array.isArray(supData?.suppliers) ? supData.suppliers : []);
+        this.purchases = Array.isArray(purData) ? purData : (Array.isArray(purData?.purchases) ? purData.purchases : []);
+        this.purchasesLoaded = true;
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal memuat modul kulakan & supplier.');
+      } finally {
+        this.purchasesLoading = false;
+      }
+    },
+
+    openPurchaseDialog(purchase = null) {
+      revokeBlobUrl(this.purchaseForm?.receipt_preview_url);
+      if (purchase && purchase.id) {
+        const items = Array.isArray(purchase.items)
+          ? purchase.items.map((it) => ({
+              id: it.id || '',
+              product_id: it.product_id || '',
+              raw_item_name: it.raw_item_name || '',
+              unit_name: it.unit_name || 'pcs',
+              qty: Number(it.qty || 1),
+              unit_cost: Number(it.unit_cost || 0),
+              subtotal: computePurchaseItemSubtotal(it),
+              expiry_date: it.expiry_date || '',
+            }))
+          : [];
+        this.purchaseForm = {
+          id: purchase.id,
+          supplier_id: purchase.supplier_id || '',
+          defer_supplier: !purchase.supplier_id || purchase.status === 'NEEDS_SUPPLIER',
+          invoice_no: purchase.invoice_no || '',
+          purchase_date: purchase.purchase_date || toLocalDateKey(new Date()),
+          payment_status: purchase.payment_status || 'UNPAID',
+          notes: purchase.notes || '',
+          apply_stock: false,
+          receipt_file: null,
+          receipt_preview_url: purchase.receipt_photo_url || '',
+          items,
+        };
+      } else {
+        this.purchaseForm = createEmptyPurchaseForm();
+      }
+      this.purchaseDraftItem = createEmptyPurchaseDraftItem();
+      this.receiptViewer = { zoom: 1, rotate: 0, mobileExpanded: false };
+      this._showRefDialog('purchaseDialog');
+    },
+
+    closePurchaseDialog() {
+      revokeBlobUrl(this.purchaseForm?.receipt_preview_url);
+      if (this.purchaseForm) this.purchaseForm.receipt_file = null;
+      this._hideRefDialog('purchaseDialog');
+    },
+
+    handlePurchaseReceiptFile(event) {
+      const input = event?.target;
+      const file = input?.files?.[0];
+      if (!file) return;
+
+      const mimeOk = ALLOWED_RECEIPT_TYPES.has(String(file.type || '').toLowerCase());
+      const extOk = !file.type && ALLOWED_RECEIPT_EXT_RE.test(String(file.name || ''));
+      if (!mimeOk && !extOk) {
+        if (input) input.value = '';
+        this.pushToast('Format foto struk harus WebP, PNG, atau JPEG.');
+        return;
+      }
+      if (Number(file.size || 0) > MAX_RECEIPT_BYTES) {
+        if (input) input.value = '';
+        this.pushToast('Ukuran foto struk melebihi batas maksimal 2 MB.');
+        return;
+      }
+      revokeBlobUrl(this.purchaseForm.receipt_preview_url);
+      this.purchaseForm.receipt_file = file;
+      this.purchaseForm.receipt_preview_url =
+        typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(file)
+          : '';
+    },
+
+    computePurchaseItemSubtotal(item) {
+      return computePurchaseItemSubtotal(item);
+    },
+
+    addPurchaseDraftItem() {
+      const draft = this.purchaseDraftItem || createEmptyPurchaseDraftItem();
+      let name = String(draft.raw_item_name || '').trim();
+      if (!name && draft.product_id) {
+        const prod = (this.products || []).find((p) => String(p.id) === String(draft.product_id));
+        if (prod?.name) name = String(prod.name).trim();
+      }
+      if (!name) {
+        this.pushToast('Nama item barang wajib diisi.');
+        return false;
+      }
+      const qty = typeof draft.qty === 'number' ? draft.qty : parseDecimalInput(draft.qty);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        this.pushToast('Jumlah item harus lebih dari 0.');
+        return false;
+      }
+      const unitCost = typeof draft.unit_cost === 'number'
+        ? Math.max(0, Math.round(draft.unit_cost))
+        : parseRupiahInput(draft.unit_cost);
+      const roundedQty = roundQty(qty);
+      const newItem = {
+        product_id: String(draft.product_id || '').trim(),
+        raw_item_name: name,
+        unit_name: String(draft.unit_name || 'pcs').trim() || 'pcs',
+        qty: roundedQty,
+        unit_cost: unitCost,
+        subtotal: computePurchaseItemSubtotal({ qty: roundedQty, unit_cost: unitCost }),
+        expiry_date: String(draft.expiry_date || '').trim(),
+      };
+      this.purchaseForm.items = [...(this.purchaseForm.items || []), newItem];
+      this.purchaseDraftItem = createEmptyPurchaseDraftItem();
+      return true;
+    },
+
+    removePurchaseItem(idx) {
+      if (!Array.isArray(this.purchaseForm?.items)) return;
+      if (idx < 0 || idx >= this.purchaseForm.items.length) return;
+      this.purchaseForm.items = this.purchaseForm.items.filter((_, i) => i !== idx);
+    },
+
+    async submitPurchase() {
+      if (this.purchaseSubmitting) return;
+      const form = this.purchaseForm || createEmptyPurchaseForm();
+      const items = Array.isArray(form.items) ? form.items : [];
+      if (items.length === 0) {
+        this.pushToast('Tambahkan minimal 1 item barang sebelum menyimpan faktur.');
+        return;
+      }
+
+      const isEdit = Boolean(form.id);
+      const defer = Boolean(form.defer_supplier) || !String(form.supplier_id || '').trim();
+      const status = defer ? 'NEEDS_SUPPLIER' : 'COMPLETED';
+      const supplierId = defer ? '' : String(form.supplier_id).trim();
+      const invoiceNo = String(form.invoice_no || '').trim()
+        || `STRUK-${toLocalDateKey(new Date()).replaceAll('-', '')}`;
+      const purchaseDate = String(form.purchase_date || '').trim() || toLocalDateKey(new Date());
+      const paymentStatus = ['UNPAID', 'PARTIAL', 'PAID'].includes(form.payment_status)
+        ? form.payment_status
+        : 'UNPAID';
+      const totalAmount = this.purchaseFormTotal;
+      const normalizedItems = items.map((it) => ({
+        product_id: it.product_id || undefined,
+        raw_item_name: String(it.raw_item_name || '').trim(),
+        unit_name: String(it.unit_name || 'pcs').trim() || 'pcs',
+        qty: roundQty(it.qty),
+        unit_cost: Math.max(0, Math.round(Number(it.unit_cost || 0))),
+        subtotal: computePurchaseItemSubtotal(it),
+        expiry_date: it.expiry_date || undefined,
+      }));
+
+      this.purchaseSubmitting = true;
+      try {
+        if (this.dataSource === 'api') {
+          let saved;
+          if (isEdit) {
+            const res = await fetch(`/api/v1/purchases/${encodeURIComponent(form.id)}`, {
+              method: 'PATCH',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                supplier_id: supplierId,
+                invoice_no: invoiceNo,
+                purchase_date: purchaseDate,
+                total_amount: totalAmount,
+                payment_status: paymentStatus,
+                status,
+                notes: String(form.notes || '').trim(),
+              }),
+            });
+            const data = await this._parseApiJson(res, 'Gagal memperbarui faktur kulakan.');
+            saved = data?.purchase || data;
+          } else {
+            const res = await fetch('/api/v1/purchases', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                supplier_id: supplierId || undefined,
+                invoice_no: invoiceNo,
+                purchase_date: purchaseDate,
+                total_amount: totalAmount,
+                payment_status: paymentStatus,
+                status,
+                notes: String(form.notes || '').trim(),
+                apply_stock: Boolean(form.apply_stock),
+                items: normalizedItems,
+              }),
+            });
+            const data = await this._parseApiJson(res, 'Gagal menyimpan faktur kulakan.');
+            saved = data?.purchase || data;
+          }
+
+          if (form.receipt_file && saved?.id) {
+            const fd = new FormData();
+            fd.append('file', form.receipt_file);
+            const upRes = await fetch(`/api/v1/purchases/${encodeURIComponent(saved.id)}/receipt`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              body: fd,
+            });
+            const upData = await this._parseApiJson(upRes, 'Faktur tersimpan, tetapi gagal mengunggah foto struk.');
+            saved = upData?.purchase || { ...saved, receipt_photo_url: upData?.url || saved.receipt_photo_url };
+          }
+          this._upsertPurchaseLocal(saved);
+        } else {
+          const existing = isEdit
+            ? (this.purchases || []).find((p) => String(p.id) === String(form.id))
+            : null;
+          const saved = {
+            ...(existing || {}),
+            id: isEdit ? form.id : `pur-demo-${Date.now()}`,
+            supplier_id: supplierId,
+            supplier_name: supplierId ? this._supplierNameById(supplierId) : '',
+            invoice_no: invoiceNo,
+            purchase_date: purchaseDate,
+            total_amount: totalAmount,
+            payment_status: paymentStatus,
+            status,
+            receipt_photo_url: form.receipt_preview_url || existing?.receipt_photo_url || '',
+            notes: String(form.notes || '').trim(),
+            items: normalizedItems,
+          };
+          this._upsertPurchaseLocal(saved);
+        }
+
+        this.closePurchaseDialog();
+        this.pushToast(isEdit ? 'Faktur kulakan diperbarui.' : 'Faktur kulakan berhasil disimpan.');
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menyimpan faktur kulakan.');
+      } finally {
+        this.purchaseSubmitting = false;
+      }
+    },
+
+    openSupplierTriage() {
+      const queue = (this.purchases || []).filter((p) => p && p.status === 'NEEDS_SUPPLIER');
+      if (queue.length === 0) {
+        this.pushToast('Semua faktur sudah memiliki supplier.');
+        return;
+      }
+      this.triageQueue = queue;
+      this.triageIndex = 0;
+      this.triageSupplierId = '';
+      this.triageSupplierQuery = '';
+      this.triageInlineOpen = false;
+      this.triageInlineForm = { name: '', phone: '', address: '' };
+      this._showRefDialog('supplierTriageDialog');
+    },
+
+    closeSupplierTriage() {
+      this.triageInlineOpen = false;
+      this._hideRefDialog('supplierTriageDialog');
+    },
+
+    async createInlineSupplier() {
+      if (this.supplierSubmitting) return;
+      const name = String(this.triageInlineForm?.name || '').trim();
+      if (!name) {
+        this.pushToast('Nama supplier baru wajib diisi.');
+        return;
+      }
+      const payload = {
+        name,
+        phone: String(this.triageInlineForm?.phone || '').trim(),
+        address: String(this.triageInlineForm?.address || '').trim(),
+        notes: '',
+      };
+
+      this.supplierSubmitting = true;
+      try {
+        let created;
+        if (this.dataSource === 'api') {
+          const res = await fetch('/api/v1/suppliers', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await this._parseApiJson(res, 'Gagal menambahkan supplier baru.');
+          created = data?.supplier || data;
+        } else {
+          created = { id: `sup-demo-${Date.now()}`, ...payload, is_active: true };
+        }
+        this._upsertSupplierLocal(created);
+        this.triageSupplierId = created.id;
+        this.triageInlineForm = { name: '', phone: '', address: '' };
+        this.triageInlineOpen = false;
+        this.pushToast(`Supplier "${created.name}" ditambahkan & dipilih.`);
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menambahkan supplier baru.');
+      } finally {
+        this.supplierSubmitting = false;
+      }
+    },
+
+    async saveAndNextTriage() {
+      if (this.triageSubmitting) return;
+      const current = this.currentTriagePurchase;
+      if (!current) {
+        this.closeSupplierTriage();
+        return;
+      }
+      const supplierId = String(this.triageSupplierId || '').trim();
+      if (!supplierId) {
+        this.pushToast('Pilih atau tambahkan supplier terlebih dahulu.');
+        return;
+      }
+
+      this.triageSubmitting = true;
+      try {
+        let updated;
+        if (this.dataSource === 'api') {
+          const res = await fetch(`/api/v1/purchases/${encodeURIComponent(current.id)}`, {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ supplier_id: supplierId, status: 'COMPLETED' }),
+          });
+          const data = await this._parseApiJson(res, 'Gagal menyimpan supplier untuk faktur ini.');
+          updated = data?.purchase || data;
+        } else {
+          updated = {
+            ...current,
+            supplier_id: supplierId,
+            supplier_name: this._supplierNameById(supplierId),
+            status: 'COMPLETED',
+          };
+        }
+        this._upsertPurchaseLocal(updated);
+        this.triageQueue = this.triageQueue.filter((p) => String(p.id) !== String(current.id));
+        this.triageSupplierId = '';
+        this.triageSupplierQuery = '';
+        this.triageInlineOpen = false;
+
+        if (this.triageQueue.length === 0) {
+          this.closeSupplierTriage();
+          this.pushToast('Semua faktur selesai dilengkapi supplier.');
+        } else {
+          this.triageIndex = Math.min(this.triageIndex, this.triageQueue.length - 1);
+          this.pushToast('Supplier tersimpan. Lanjut faktur berikutnya.');
+        }
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal memperbarui supplier faktur.');
+      } finally {
+        this.triageSubmitting = false;
+      }
+    },
+
+    skipTriage() {
+      if (!Array.isArray(this.triageQueue) || this.triageQueue.length === 0) return;
+      this.triageSupplierId = '';
+      this.triageInlineOpen = false;
+      if (this.triageQueue.length === 1) {
+        this.pushToast('Hanya tersisa 1 faktur dalam antrean.');
+        return;
+      }
+      if (this.triageIndex >= this.triageQueue.length - 1) {
+        this.triageIndex = 0;
+        this.pushToast('Kembali ke faktur pertama dalam antrean.');
+      } else {
+        this.triageIndex += 1;
+      }
+    },
+
+    openSupplierDialog(supplier = null) {
+      if (supplier && supplier.id) {
+        this.supplierForm = {
+          id: supplier.id,
+          name: supplier.name || '',
+          phone: supplier.phone || '',
+          address: supplier.address || '',
+          notes: supplier.notes || '',
+        };
+      } else {
+        this.supplierForm = createEmptySupplierForm();
+      }
+      this._showRefDialog('supplierDialog');
+    },
+
+    closeSupplierDialog() {
+      this._hideRefDialog('supplierDialog');
+    },
+
+    async saveSupplier() {
+      if (this.supplierSubmitting) return;
+      const form = this.supplierForm || createEmptySupplierForm();
+      const name = String(form.name || '').trim();
+      if (!name) {
+        this.pushToast('Nama supplier wajib diisi.');
+        return;
+      }
+      const isEdit = Boolean(form.id);
+      const payload = {
+        name,
+        phone: String(form.phone || '').trim(),
+        address: String(form.address || '').trim(),
+        notes: String(form.notes || '').trim(),
+      };
+
+      this.supplierSubmitting = true;
+      try {
+        let saved;
+        if (this.dataSource === 'api') {
+          const url = isEdit
+            ? `/api/v1/suppliers/${encodeURIComponent(form.id)}`
+            : '/api/v1/suppliers';
+          const res = await fetch(url, {
+            method: isEdit ? 'PATCH' : 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await this._parseApiJson(
+            res,
+            isEdit ? 'Gagal memperbarui supplier.' : 'Gagal menyimpan supplier baru.'
+          );
+          saved = data?.supplier || data;
+        } else {
+          const existing = isEdit
+            ? (this.suppliers || []).find((s) => String(s.id) === String(form.id))
+            : null;
+          saved = {
+            ...(existing || {}),
+            id: isEdit ? form.id : `sup-demo-${Date.now()}`,
+            ...payload,
+            is_active: existing?.is_active !== false,
+          };
+        }
+        this._upsertSupplierLocal(saved);
+        this.closeSupplierDialog();
+        this.pushToast(isEdit ? 'Data supplier diperbarui.' : 'Supplier baru ditambahkan.');
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menyimpan supplier.');
+      } finally {
+        this.supplierSubmitting = false;
+      }
     },
   };
 }

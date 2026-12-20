@@ -51,6 +51,7 @@ import {
   computeQuickCheckMargin,
   ROLE_PERMISSIONS,
   resolveRolePermissions,
+  computePurchaseItemSubtotal,
 } from '../../web/static/js/app.js';
 import {
   PRINTER_PREFS_KEY,
@@ -1641,4 +1642,153 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
   assert.ok(cssSrc.includes('border-color: var(--wise-forest);'));
   assert.ok(cssSrc.includes('border-color: var(--wise-lime);'));
   assert.ok(cssSrc.includes('--canvas-bg: #0F172A;'));
+});
+
+test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and subtotal/total calculation', async () => {
+  const app = createPosApp();
+  app.pushToast = () => {};
+
+  // Permission guard: STAFF cannot load purchases module
+  app.role = 'STAFF';
+  await app.loadPurchasesModule();
+  assert.equal(app.purchasesLoaded, false);
+  assert.equal(app.purchases.length, 0);
+
+  // OWNER loads demo seed with NEEDS_SUPPLIER and COMPLETED purchases
+  app.role = 'OWNER';
+  await app.loadPurchasesModule();
+  assert.equal(app.purchasesLoaded, true);
+  assert.ok(app.suppliers.length >= 2);
+  assert.ok(app.needsSupplierCount >= 2);
+
+  app.purchaseFilter = 'NEEDS_SUPPLIER';
+  assert.equal(app.filteredPurchases.length, app.needsSupplierCount);
+  assert.ok(app.filteredPurchases.every((p) => p.status === 'NEEDS_SUPPLIER'));
+
+  app.purchaseFilter = 'COMPLETED';
+  assert.ok(app.filteredPurchases.length >= 1);
+  assert.ok(app.filteredPurchases.every((p) => p.status === 'COMPLETED'));
+
+  // Search matches invoice_no, supplier_name, and raw_item_name
+  app.purchaseFilter = 'ALL';
+  app.purchaseSearch = 'STRUK-DEMO-01';
+  assert.equal(app.filteredPurchases.length, 1);
+  assert.equal(app.filteredPurchases[0].invoice_no, 'STRUK-DEMO-01');
+
+  app.purchaseSearch = 'Sinar Tepung';
+  assert.equal(app.filteredPurchases.length, 1);
+  assert.equal(app.filteredPurchases[0].invoice_no, 'INV-STM-2612');
+
+  app.purchaseSearch = 'Sedotan Steril';
+  assert.equal(app.filteredPurchases.length, 1);
+  assert.equal(app.filteredPurchases[0].invoice_no, 'INV-BP-1042');
+
+  // Supplier search filters active suppliers by name/phone/address
+  app.supplierSearch = 'Berkah Plastik';
+  assert.equal(app.filteredSuppliers.length, 1);
+  app.supplierSearch = '081298765402';
+  assert.equal(app.filteredSuppliers.length, 1);
+  app.supplierSearch = '';
+
+  // Subtotal & purchaseFormTotal safe arithmetic
+  assert.equal(computePurchaseItemSubtotal({ qty: 2.5, unit_cost: 12000 }), 30000);
+  assert.equal(computePurchaseItemSubtotal({ qty: '1,5', unit_cost: '10.000' }), 15000);
+  assert.equal(computePurchaseItemSubtotal({ qty: 0, unit_cost: 5000 }), 0);
+  assert.equal(computePurchaseItemSubtotal({ qty: -1, unit_cost: 5000 }), 0);
+
+  app.openPurchaseDialog();
+  app.purchaseDraftItem = { product_id: '', raw_item_name: 'Cup Puding', unit_name: 'DUS', qty: 2, unit_cost: 285000, expiry_date: '' };
+  assert.equal(app.addPurchaseDraftItem(), true);
+  app.purchaseDraftItem = { product_id: '', raw_item_name: 'Gula Pasir', unit_name: 'KG', qty: '1,5', unit_cost: '16.000', expiry_date: '' };
+  assert.equal(app.addPurchaseDraftItem(), true);
+  assert.equal(app.purchaseFormTotal, 594000);
+  app.removePurchaseItem(1);
+  assert.equal(app.purchaseFormTotal, 570000);
+  app.closePurchaseDialog();
+});
+
+test('Kulakan & Supplier: triage queue flow and local supplier CRUD', async () => {
+  const app = createPosApp();
+  app.pushToast = () => {};
+  app.role = 'STORE_HEAD';
+  await app.loadPurchasesModule();
+
+  const initialNeeds = app.needsSupplierCount;
+  assert.ok(initialNeeds >= 2);
+
+  // Open triage queue
+  app.openSupplierTriage();
+  assert.equal(app.triageQueue.length, initialNeeds);
+  assert.equal(app.triageIndex, 0);
+  const firstId = app.currentTriagePurchase.id;
+
+  // skipTriage advances to next item
+  app.skipTriage();
+  assert.equal(app.triageIndex, 1);
+  assert.notEqual(app.currentTriagePurchase.id, firstId);
+
+  // createInlineSupplier adds and auto-selects the new supplier
+  app.triageInlineOpen = true;
+  app.triageInlineForm = { name: 'Toko Sumber Baru', phone: '081300001111', address: 'Jl. Melati 9' };
+  await app.createInlineSupplier();
+  assert.equal(app.triageInlineOpen, false);
+  assert.ok(app.triageSupplierId);
+  const inlineSup = app.suppliers.find((s) => s.id === app.triageSupplierId);
+  assert.equal(inlineSup?.name, 'Toko Sumber Baru');
+
+  // saveAndNextTriage marks item COMPLETED and removes it from NEEDS_SUPPLIER queue
+  const triagedId = app.currentTriagePurchase.id;
+  await app.saveAndNextTriage();
+  const updatedPurchase = app.purchases.find((p) => p.id === triagedId);
+  assert.equal(updatedPurchase.status, 'COMPLETED');
+  assert.equal(updatedPurchase.supplier_id, inlineSup.id);
+  assert.equal(updatedPurchase.supplier_name, 'Toko Sumber Baru');
+  assert.equal(app.needsSupplierCount, initialNeeds - 1);
+  assert.equal(app.triageQueue.length, initialNeeds - 1);
+
+  // Local supplier CRUD: create then edit
+  app.openSupplierDialog();
+  app.supplierForm = { id: '', name: 'CV Maju Bersama', phone: '082233445566', address: 'Blok A', notes: 'Cash' };
+  await app.saveSupplier();
+  const createdSup = app.suppliers.find((s) => s.name === 'CV Maju Bersama');
+  assert.ok(createdSup);
+
+  app.openSupplierDialog(createdSup);
+  app.supplierForm.phone = '082299998888';
+  app.supplierForm.notes = 'Tempo 14 hari';
+  await app.saveSupplier();
+  const editedSup = app.suppliers.find((s) => s.id === createdSup.id);
+  assert.equal(editedSup.phone, '082299998888');
+  assert.equal(editedSup.notes, 'Tempo 14 hari');
+
+  // Submitting purchase with defer_supplier creates NEEDS_SUPPLIER entry
+  app.openPurchaseDialog();
+  app.purchaseForm.defer_supplier = true;
+  app.purchaseForm.invoice_no = 'STRUK-TEST-99';
+  app.purchaseDraftItem = { product_id: '', raw_item_name: 'Tisu Pack', unit_name: 'PAK', qty: 3, unit_cost: 12000, expiry_date: '' };
+  app.addPurchaseDraftItem();
+  await app.submitPurchase();
+  const createdPurchase = app.purchases.find((p) => p.invoice_no === 'STRUK-TEST-99');
+  assert.ok(createdPurchase);
+  assert.equal(createdPurchase.status, 'NEEDS_SUPPLIER');
+  assert.equal(createdPurchase.total_amount, 36000);
+});
+
+test('Static check: fetch calls to /api/v1/suppliers and /api/v1/purchases use credentials: same-origin', () => {
+  const appPath = path.resolve(process.cwd(), 'web/static/js/app.js');
+  const src = fs.readFileSync(appPath, 'utf8');
+  const directMatches = [
+    ...src.matchAll(/fetch\(\s*(?:`[^`]*\/api\/v1\/(?:suppliers|purchases)[^`]*`|'[^']*\/api\/v1\/(?:suppliers|purchases)[^']*'),\s*\{[\s\S]*?\}\s*\)/g),
+  ];
+  assert.ok(directMatches.length >= 6, `Expected at least 6 direct supplier/purchase fetch calls, found ${directMatches.length}`);
+  for (const m of directMatches) {
+    assert.ok(
+      m[0].includes("credentials: 'same-origin'"),
+      `Missing credentials: 'same-origin' in fetch call: ${m[0]}`
+    );
+  }
+  const saveSupplierBlock = src.match(/async saveSupplier\(\)\s*\{[\s\S]*?\n    \},/);
+  assert.ok(saveSupplierBlock, 'saveSupplier method must exist');
+  assert.ok(saveSupplierBlock[0].includes('/api/v1/suppliers'));
+  assert.ok(saveSupplierBlock[0].includes("credentials: 'same-origin'"));
 });

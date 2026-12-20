@@ -215,6 +215,36 @@ func (s *Service) CreateSupplier(ctx context.Context, tenantID pgtype.UUID, in C
 	return dto, nil
 }
 
+type supplierRecord struct {
+	name     string
+	phone    string
+	address  string
+	notes    string
+	isActive bool
+}
+
+func applySupplierUpdate(cur *supplierRecord, in UpdateSupplierInput) error {
+	if in.Name != nil {
+		cur.name = strings.TrimSpace(*in.Name)
+		if cur.name == "" {
+			return fmt.Errorf("%w: nama supplier tidak boleh kosong", ErrInvalidInput)
+		}
+	}
+	if in.Phone != nil {
+		cur.phone = strings.TrimSpace(*in.Phone)
+	}
+	if in.Address != nil {
+		cur.address = strings.TrimSpace(*in.Address)
+	}
+	if in.Notes != nil {
+		cur.notes = strings.TrimSpace(*in.Notes)
+	}
+	if in.IsActive != nil {
+		cur.isActive = *in.IsActive
+	}
+	return nil
+}
+
 // UpdateSupplier updates an existing supplier strictly scoped by tenantID.
 func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtype.UUID, in UpdateSupplierInput) (SupplierDTO, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -223,42 +253,21 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 	}
 	defer tx.Rollback(ctx)
 
-	var (
-		curName    string
-		curPhone   string
-		curAddress string
-		curNotes   string
-		curActive  bool
-	)
+	var cur supplierRecord
 	if err := tx.QueryRow(ctx, `
 		SELECT name, phone, address, notes, is_active
 		FROM suppliers
 		WHERE id = $1 AND tenant_id = $2
 		FOR UPDATE
-	`, supplierID, tenantID).Scan(&curName, &curPhone, &curAddress, &curNotes, &curActive); err != nil {
+	`, supplierID, tenantID).Scan(&cur.name, &cur.phone, &cur.address, &cur.notes, &cur.isActive); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return SupplierDTO{}, ErrSupplierNotFound
 		}
 		return SupplierDTO{}, fmt.Errorf("lock supplier: %w", err)
 	}
 
-	if in.Name != nil {
-		curName = strings.TrimSpace(*in.Name)
-		if curName == "" {
-			return SupplierDTO{}, fmt.Errorf("%w: nama supplier tidak boleh kosong", ErrInvalidInput)
-		}
-	}
-	if in.Phone != nil {
-		curPhone = strings.TrimSpace(*in.Phone)
-	}
-	if in.Address != nil {
-		curAddress = strings.TrimSpace(*in.Address)
-	}
-	if in.Notes != nil {
-		curNotes = strings.TrimSpace(*in.Notes)
-	}
-	if in.IsActive != nil {
-		curActive = *in.IsActive
+	if err := applySupplierUpdate(&cur, in); err != nil {
+		return SupplierDTO{}, err
 	}
 
 	row := tx.QueryRow(ctx, `
@@ -271,7 +280,7 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 		    updated_at = NOW()
 		WHERE id = $1 AND tenant_id = $2
 		RETURNING id, name, phone, address, notes, is_active, created_at, updated_at
-	`, supplierID, tenantID, curName, curPhone, curAddress, curNotes, curActive)
+	`, supplierID, tenantID, cur.name, cur.phone, cur.address, cur.notes, cur.isActive)
 
 	dto, err := scanSupplierRow(row)
 	if err != nil {
@@ -285,13 +294,9 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 
 // ListPurchases returns purchase invoices for tenantID filtered by optional status and supplier_id.
 func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filter ListPurchasesFilter) ([]PurchaseDTO, error) {
-	statusFilter := ""
-	if raw := strings.TrimSpace(filter.Status); raw != "" {
-		norm, err := NormalizeStatus(raw)
-		if err != nil {
-			return nil, err
-		}
-		statusFilter = norm
+	statusFilter, err := normalizeOptionalStatus(filter.Status)
+	if err != nil {
+		return nil, err
 	}
 
 	limit := NormalizeListLimit(filter.Limit)
@@ -340,34 +345,55 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		return nil, fmt.Errorf("iterate purchases: %w", err)
 	}
 
-	if len(ids) == 0 {
-		return out, nil
+	if err := attachPurchaseItems(ctx, s.pool, tenantID, ids, indexByID, out); err != nil {
+		return nil, err
 	}
+	return out, nil
+}
 
-	itemRows, err := s.pool.Query(ctx, `
+func normalizeOptionalStatus(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	return NormalizeStatus(trimmed)
+}
+
+func attachPurchaseItems(
+	ctx context.Context,
+	rq rowQuerier,
+	tenantID pgtype.UUID,
+	ids []pgtype.UUID,
+	indexByID map[string]int,
+	out []PurchaseDTO,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	itemRows, err := rq.Query(ctx, `
 		SELECT id, purchase_id, product_id, raw_item_name, unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
 		FROM purchase_items
 		WHERE tenant_id = $1 AND purchase_id = ANY($2::uuid[])
 		ORDER BY purchase_id ASC, id ASC
 	`, tenantID, ids)
 	if err != nil {
-		return nil, fmt.Errorf("list purchase items: %w", err)
+		return fmt.Errorf("list purchase items: %w", err)
 	}
 	defer itemRows.Close()
 
 	for itemRows.Next() {
 		item, err := scanPurchaseItemRow(itemRows)
 		if err != nil {
-			return nil, fmt.Errorf("scan purchase item: %w", err)
+			return fmt.Errorf("scan purchase item: %w", err)
 		}
 		if idx, ok := indexByID[item.PurchaseID]; ok {
 			out[idx].Items = append(out[idx].Items, item)
 		}
 	}
 	if err := itemRows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate purchase items: %w", err)
+		return fmt.Errorf("iterate purchase items: %w", err)
 	}
-	return out, nil
+	return nil
 }
 
 // GetPurchase returns a single purchase invoice with items strictly scoped by tenantID.
@@ -434,126 +460,346 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 	return dto, nil
 }
 
-// CreatePurchase creates a purchase invoice, its line items, and optionally creates
-// product_batches / adds stock inside a single database transaction.
-func (s *Service) CreatePurchase(ctx context.Context, tenantID, actorID pgtype.UUID, in CreatePurchaseInput) (PurchaseDTO, error) {
-	var supplierID pgtype.UUID
-	if rawSup := strings.TrimSpace(in.SupplierID); rawSup != "" {
-		parsed, err := db.ParseUUID(rawSup)
-		if err != nil {
-			return PurchaseDTO{}, fmt.Errorf("%w: supplier_id tidak valid", ErrInvalidInput)
-		}
-		supplierID = parsed
-	}
+type preparedPurchaseItem struct {
+	productID   pgtype.UUID
+	rawItemName string
+	unitName    string
+	qty         float64
+	unitCost    int64
+	subtotal    int64
+	expiryDate  pgtype.Date
+	createBatch bool
+}
 
-	purchaseDate, err := ParsePurchaseDate(in.PurchaseDate, time.Now().UTC())
-	if err != nil {
-		return PurchaseDTO{}, err
-	}
+type preparedPurchaseInput struct {
+	supplierID    pgtype.UUID
+	purchaseDate  pgtype.Date
+	paymentStatus string
+	status        string
+	items         []preparedPurchaseItem
+	totalAmount   int64
+}
 
+func parseOptionalUUID(raw string) (pgtype.UUID, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return pgtype.UUID{}, nil
+	}
+	return db.ParseUUID(trimmed)
+}
+
+func resolveInitialPurchaseStatuses(rawPayment, rawStatus string, hasSupplier bool) (string, string, error) {
 	paymentStatus := PaymentUnpaid
-	if strings.TrimSpace(in.PaymentStatus) != "" {
-		paymentStatus, err = NormalizePaymentStatus(in.PaymentStatus)
+	if strings.TrimSpace(rawPayment) != "" {
+		norm, err := NormalizePaymentStatus(rawPayment)
 		if err != nil {
-			return PurchaseDTO{}, err
+			return "", "", err
 		}
+		paymentStatus = norm
 	}
 
-	status := ""
-	if strings.TrimSpace(in.Status) != "" {
-		status, err = NormalizeStatus(in.Status)
+	if strings.TrimSpace(rawStatus) != "" {
+		status, err := NormalizeStatus(rawStatus)
 		if err != nil {
-			return PurchaseDTO{}, err
+			return "", "", err
 		}
-	} else if !supplierID.Valid {
-		status = StatusNeedsSupplier
-	} else {
-		status = StatusDraft
+		return paymentStatus, status, nil
+	}
+	if !hasSupplier {
+		return paymentStatus, StatusNeedsSupplier, nil
+	}
+	return paymentStatus, StatusDraft, nil
+}
+
+func parseItemProductAndName(idx int, rawProdID, rawItemName string) (pgtype.UUID, string, error) {
+	prodID, err := parseOptionalUUID(rawProdID)
+	if err != nil {
+		return pgtype.UUID{}, "", fmt.Errorf("%w: item #%d product_id tidak valid", ErrInvalidInput, idx+1)
+	}
+	rawName := strings.TrimSpace(rawItemName)
+	if !prodID.Valid && rawName == "" {
+		return pgtype.UUID{}, "", fmt.Errorf("%w: item #%d raw_item_name atau product_id wajib diisi", ErrInvalidInput, idx+1)
+	}
+	return prodID, rawName, nil
+}
+
+func parseItemExpiry(idx int, raw string) (pgtype.Date, error) {
+	if strings.TrimSpace(raw) == "" {
+		return pgtype.Date{}, nil
+	}
+	d, err := ParseOptionalDate(raw)
+	if err != nil {
+		return pgtype.Date{}, fmt.Errorf("%w: item #%d expiry_date tidak valid", ErrInvalidInput, idx+1)
+	}
+	return d, nil
+}
+
+func preparePurchaseItem(idx int, it CreatePurchaseItemInput, defaultCreateBatch bool) (preparedPurchaseItem, error) {
+	qty := RoundQty3(it.Qty)
+	if qty < 0 {
+		return preparedPurchaseItem{}, fmt.Errorf("%w: item #%d qty tidak boleh negatif", ErrInvalidInput, idx+1)
+	}
+	if it.UnitCost < 0 {
+		return preparedPurchaseItem{}, fmt.Errorf("%w: item #%d unit_cost tidak boleh negatif", ErrInvalidInput, idx+1)
+	}
+	prodID, rawName, err := parseItemProductAndName(idx, it.ProductID, it.RawItemName)
+	if err != nil {
+		return preparedPurchaseItem{}, err
+	}
+	unitName := normalizeUnitName(it.UnitName)
+	if unitName == "" {
+		unitName = "PCS"
+	}
+	expDate, err := parseItemExpiry(idx, it.ExpiryDate)
+	if err != nil {
+		return preparedPurchaseItem{}, err
+	}
+	sub := ComputeItemSubtotal(qty, it.UnitCost, it.Subtotal)
+	if sub < 0 {
+		return preparedPurchaseItem{}, fmt.Errorf("%w: item #%d subtotal tidak boleh negatif", ErrInvalidInput, idx+1)
+	}
+	createBatch := defaultCreateBatch
+	if it.CreateBatch != nil {
+		createBatch = *it.CreateBatch
+	}
+	return preparedPurchaseItem{
+		productID:   prodID,
+		rawItemName: rawName,
+		unitName:    unitName,
+		qty:         qty,
+		unitCost:    it.UnitCost,
+		subtotal:    sub,
+		expiryDate:  expDate,
+		createBatch: createBatch,
+	}, nil
+}
+
+func prepareCreatePurchase(in CreatePurchaseInput, now time.Time) (preparedPurchaseInput, error) {
+	supplierID, err := parseOptionalUUID(in.SupplierID)
+	if err != nil {
+		return preparedPurchaseInput{}, fmt.Errorf("%w: supplier_id tidak valid", ErrInvalidInput)
+	}
+	purchaseDate, err := ParsePurchaseDate(in.PurchaseDate, now)
+	if err != nil {
+		return preparedPurchaseInput{}, err
+	}
+	paymentStatus, status, err := resolveInitialPurchaseStatuses(in.PaymentStatus, in.Status, supplierID.Valid)
+	if err != nil {
+		return preparedPurchaseInput{}, err
 	}
 
-	type preparedItem struct {
-		productID   pgtype.UUID
-		rawItemName string
-		unitName    string
-		qty         float64
-		unitCost    int64
-		subtotal    int64
-		expiryDate  pgtype.Date
-		createBatch bool
-	}
-
-	prepared := make([]preparedItem, 0, len(in.Items))
+	prepared := make([]preparedPurchaseItem, 0, len(in.Items))
 	subtotals := make([]int64, 0, len(in.Items))
 	for i, it := range in.Items {
-		qty := RoundQty3(it.Qty)
-		if qty < 0 {
-			return PurchaseDTO{}, fmt.Errorf("%w: item #%d qty tidak boleh negatif", ErrInvalidInput, i+1)
+		item, err := preparePurchaseItem(i, it, in.ApplyStock)
+		if err != nil {
+			return preparedPurchaseInput{}, err
 		}
-		if it.UnitCost < 0 {
-			return PurchaseDTO{}, fmt.Errorf("%w: item #%d unit_cost tidak boleh negatif", ErrInvalidInput, i+1)
-		}
-		var prodID pgtype.UUID
-		if rawProd := strings.TrimSpace(it.ProductID); rawProd != "" {
-			parsed, err := db.ParseUUID(rawProd)
-			if err != nil {
-				return PurchaseDTO{}, fmt.Errorf("%w: item #%d product_id tidak valid", ErrInvalidInput, i+1)
-			}
-			prodID = parsed
-		}
-		rawName := strings.TrimSpace(it.RawItemName)
-		if !prodID.Valid && rawName == "" {
-			return PurchaseDTO{}, fmt.Errorf("%w: item #%d raw_item_name atau product_id wajib diisi", ErrInvalidInput, i+1)
-		}
-		unitName := normalizeUnitName(it.UnitName)
-		if unitName == "" {
-			unitName = "PCS"
-		}
-		var expDate pgtype.Date
-		if strings.TrimSpace(it.ExpiryDate) != "" {
-			d, err := ParseOptionalDate(it.ExpiryDate)
-			if err != nil {
-				return PurchaseDTO{}, fmt.Errorf("%w: item #%d expiry_date tidak valid", ErrInvalidInput, i+1)
-			}
-			expDate = d
-		}
-		sub := ComputeItemSubtotal(qty, it.UnitCost, it.Subtotal)
-		if sub < 0 {
-			return PurchaseDTO{}, fmt.Errorf("%w: item #%d subtotal tidak boleh negatif", ErrInvalidInput, i+1)
-		}
-		createBatch := in.ApplyStock
-		if it.CreateBatch != nil {
-			createBatch = *it.CreateBatch
-		}
-		prepared = append(prepared, preparedItem{
-			productID:   prodID,
-			rawItemName: rawName,
-			unitName:    unitName,
-			qty:         qty,
-			unitCost:    it.UnitCost,
-			subtotal:    sub,
-			expiryDate:  expDate,
-			createBatch: createBatch,
-		})
-		subtotals = append(subtotals, sub)
+		prepared = append(prepared, item)
+		subtotals = append(subtotals, item.subtotal)
 	}
 
 	totalAmount := ComputePurchaseTotal(in.TotalAmount, subtotals)
 	if totalAmount < 0 {
-		return PurchaseDTO{}, fmt.Errorf("%w: total_amount tidak boleh negatif", ErrInvalidInput)
+		return preparedPurchaseInput{}, fmt.Errorf("%w: total_amount tidak boleh negatif", ErrInvalidInput)
 	}
 
-	tx, err := s.pool.Begin(ctx)
+	return preparedPurchaseInput{
+		supplierID:    supplierID,
+		purchaseDate:  purchaseDate,
+		paymentStatus: paymentStatus,
+		status:        status,
+		items:         prepared,
+		totalAmount:   totalAmount,
+	}, nil
+}
+
+func lookupUnitConversion(ctx context.Context, tx pgx.Tx, tenantID, productID pgtype.UUID, unitName string) (float64, error) {
+	var convNum pgtype.Numeric
+	err := tx.QueryRow(ctx, `
+		SELECT conversion_qty
+		FROM product_units
+		WHERE tenant_id = $1 AND product_id = $2 AND UPPER(TRIM(unit_name)) = $3
+		LIMIT 1
+	`, tenantID, productID, unitName).Scan(&convNum)
 	if err != nil {
-		return PurchaseDTO{}, fmt.Errorf("begin create purchase: %w", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 1.0, nil
+		}
+		return 0, fmt.Errorf("lookup product unit: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	if c := db.FloatFromNumeric(convNum); c > 0 {
+		return c, nil
+	}
+	return 1.0, nil
+}
 
-	if supplierID.Valid {
-		if err := ensureSupplierExists(ctx, tx, tenantID, supplierID); err != nil {
-			return PurchaseDTO{}, err
+func createBatchAndUpdateStock(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, actorID, purchaseID, supplierID pgtype.UUID,
+	invoiceLabel string,
+	it preparedPurchaseItem,
+	currentStock, currentCost pgtype.Numeric,
+) (pgtype.UUID, error) {
+	conv, err := lookupUnitConversion(ctx, tx, tenantID, it.productID, it.unitName)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	addedBaseQty := RoundQty3(it.qty * conv)
+	unitCostPerBase := db.FloatFromNumeric(currentCost)
+	if it.unitCost > 0 {
+		unitCostPerBase = RoundCost4(float64(it.unitCost) / conv)
+	}
+
+	now := time.Now().UTC()
+	batchCode := newPurchaseBatchCode(now)
+	note := fmt.Sprintf("Pembelian %s", invoiceLabel)
+
+	var batchID pgtype.UUID
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO product_batches (
+		    tenant_id, product_id, batch_code, expiry_date,
+		    initial_qty, remaining_qty, unit_cost, notes,
+		    received_at, supplier_id, purchase_id
+		) VALUES (
+		    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+		)
+		RETURNING id
+	`,
+		tenantID,
+		it.productID,
+		batchCode,
+		it.expiryDate,
+		db.NumericFromFloat(addedBaseQty, 3),
+		db.NumericFromFloat(addedBaseQty, 3),
+		db.NumericFromFloat(unitCostPerBase, 4),
+		note,
+		pgtype.Timestamptz{Time: now, Valid: true},
+		supplierID,
+		purchaseID,
+	).Scan(&batchID); err != nil {
+		return pgtype.UUID{}, fmt.Errorf("create batch from purchase: %w", err)
+	}
+
+	newStock := RoundQty3(db.FloatFromNumeric(currentStock) + addedBaseQty)
+	if _, err := tx.Exec(ctx, `
+		UPDATE products
+		SET current_stock = $3,
+		    cost_price = $4,
+		    updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2
+	`,
+		it.productID,
+		tenantID,
+		db.NumericFromFloat(newStock, 3),
+		db.NumericFromFloat(unitCostPerBase, 4),
+	); err != nil {
+		return pgtype.UUID{}, fmt.Errorf("update product stock from purchase: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO stock_movements (
+		    tenant_id, product_id, batch_id, movement_type,
+		    qty_delta, unit_cost, loss_amount, reference_id,
+		    reason, created_by
+		) VALUES (
+		    $1, $2, $3, 'STOCK_IN', $4, $5, 0, $6, $7, $8
+		)
+	`,
+		tenantID,
+		it.productID,
+		batchID,
+		db.NumericFromFloat(addedBaseQty, 3),
+		db.NumericFromFloat(unitCostPerBase, 4),
+		purchaseID,
+		note,
+		actorID,
+	); err != nil {
+		return pgtype.UUID{}, fmt.Errorf("insert stock movement from purchase: %w", err)
+	}
+	return batchID, nil
+}
+
+func insertPurchaseItemRow(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, actorID, purchaseID, supplierID pgtype.UUID,
+	invoiceLabel string,
+	it preparedPurchaseItem,
+) error {
+	var batchID pgtype.UUID
+	rawName := it.rawItemName
+
+	if it.productID.Valid {
+		var (
+			prodName     string
+			currentStock pgtype.Numeric
+			currentCost  pgtype.Numeric
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT name, current_stock, cost_price
+			FROM products
+			WHERE id = $1 AND tenant_id = $2
+			FOR UPDATE
+		`, it.productID, tenantID).Scan(&prodName, &currentStock, &currentCost)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrProductNotFound
+			}
+			return fmt.Errorf("lock product: %w", err)
+		}
+		if rawName == "" {
+			rawName = prodName
+		}
+
+		if it.createBatch && it.qty > 0 {
+			batchID, err = createBatchAndUpdateStock(ctx, tx, tenantID, actorID, purchaseID, supplierID, invoiceLabel, it, currentStock, currentCost)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO purchase_items (
+		    tenant_id, purchase_id, product_id, raw_item_name,
+		    unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
+		) VALUES (
+		    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		)
+	`,
+		tenantID,
+		purchaseID,
+		it.productID,
+		rawName,
+		it.unitName,
+		db.NumericFromFloat(it.qty, 3),
+		it.unitCost,
+		it.subtotal,
+		it.expiryDate,
+		batchID,
+	); err != nil {
+		return fmt.Errorf("insert purchase item: %w", err)
+	}
+	return nil
+}
+
+func insertPurchaseHeader(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, actorID pgtype.UUID,
+	in CreatePurchaseInput,
+	prep preparedPurchaseInput,
+) (pgtype.UUID, string, error) {
+	if prep.supplierID.Valid {
+		if err := ensureSupplierExists(ctx, tx, tenantID, prep.supplierID); err != nil {
+			return pgtype.UUID{}, "", err
+		}
+	}
+
+	invoiceNo := strings.TrimSpace(in.InvoiceNo)
 	var purchaseID pgtype.UUID
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO purchases (
@@ -565,159 +811,48 @@ func (s *Service) CreatePurchase(ctx context.Context, tenantID, actorID pgtype.U
 		RETURNING id
 	`,
 		tenantID,
-		supplierID,
-		strings.TrimSpace(in.InvoiceNo),
-		purchaseDate,
-		totalAmount,
-		paymentStatus,
-		status,
+		prep.supplierID,
+		invoiceNo,
+		prep.purchaseDate,
+		prep.totalAmount,
+		prep.paymentStatus,
+		prep.status,
 		strings.TrimSpace(in.ReceiptPhotoURL),
 		strings.TrimSpace(in.Notes),
 		actorID,
 	).Scan(&purchaseID); err != nil {
-		return PurchaseDTO{}, fmt.Errorf("insert purchase: %w", err)
+		return pgtype.UUID{}, "", fmt.Errorf("insert purchase: %w", err)
 	}
 
-	invoiceLabel := strings.TrimSpace(in.InvoiceNo)
+	invoiceLabel := invoiceNo
 	if invoiceLabel == "" {
 		invoiceLabel = purchaseID.String()
 	}
+	return purchaseID, invoiceLabel, nil
+}
 
-	for _, it := range prepared {
-		var batchID pgtype.UUID
-		rawName := it.rawItemName
+// CreatePurchase creates a purchase invoice, its line items, and optionally creates
+// product_batches / adds stock inside a single database transaction.
+func (s *Service) CreatePurchase(ctx context.Context, tenantID, actorID pgtype.UUID, in CreatePurchaseInput) (PurchaseDTO, error) {
+	prep, err := prepareCreatePurchase(in, time.Now().UTC())
+	if err != nil {
+		return PurchaseDTO{}, err
+	}
 
-		if it.productID.Valid {
-			var (
-				prodName     string
-				currentStock pgtype.Numeric
-				currentCost  pgtype.Numeric
-			)
-			err := tx.QueryRow(ctx, `
-				SELECT name, current_stock, cost_price
-				FROM products
-				WHERE id = $1 AND tenant_id = $2
-				FOR UPDATE
-			`, it.productID, tenantID).Scan(&prodName, &currentStock, &currentCost)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return PurchaseDTO{}, ErrProductNotFound
-				}
-				return PurchaseDTO{}, fmt.Errorf("lock product: %w", err)
-			}
-			if rawName == "" {
-				rawName = prodName
-			}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return PurchaseDTO{}, fmt.Errorf("begin create purchase: %w", err)
+	}
+	defer tx.Rollback(ctx)
 
-			if it.createBatch && it.qty > 0 {
-				conv := 1.0
-				var convNum pgtype.Numeric
-				err := tx.QueryRow(ctx, `
-					SELECT conversion_qty
-					FROM product_units
-					WHERE tenant_id = $1 AND product_id = $2 AND UPPER(TRIM(unit_name)) = $3
-					LIMIT 1
-				`, tenantID, it.productID, it.unitName).Scan(&convNum)
-				if err == nil {
-					if c := db.FloatFromNumeric(convNum); c > 0 {
-						conv = c
-					}
-				} else if !errors.Is(err, pgx.ErrNoRows) {
-					return PurchaseDTO{}, fmt.Errorf("lookup product unit: %w", err)
-				}
+	purchaseID, invoiceLabel, err := insertPurchaseHeader(ctx, tx, tenantID, actorID, in, prep)
+	if err != nil {
+		return PurchaseDTO{}, err
+	}
 
-				addedBaseQty := RoundQty3(it.qty * conv)
-				unitCostPerBase := db.FloatFromNumeric(currentCost)
-				if it.unitCost > 0 {
-					unitCostPerBase = RoundCost4(float64(it.unitCost) / conv)
-				}
-
-				batchCode := newPurchaseBatchCode(time.Now().UTC())
-				note := fmt.Sprintf("Pembelian %s", invoiceLabel)
-				if err := tx.QueryRow(ctx, `
-					INSERT INTO product_batches (
-					    tenant_id, product_id, batch_code, expiry_date,
-					    initial_qty, remaining_qty, unit_cost, notes,
-					    received_at, supplier_id, purchase_id
-					) VALUES (
-					    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
-					)
-					RETURNING id
-				`,
-					tenantID,
-					it.productID,
-					batchCode,
-					it.expiryDate,
-					db.NumericFromFloat(addedBaseQty, 3),
-					db.NumericFromFloat(addedBaseQty, 3),
-					db.NumericFromFloat(unitCostPerBase, 4),
-					note,
-					pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
-					supplierID,
-					purchaseID,
-				).Scan(&batchID); err != nil {
-					return PurchaseDTO{}, fmt.Errorf("create batch from purchase: %w", err)
-				}
-
-				newStock := RoundQty3(db.FloatFromNumeric(currentStock) + addedBaseQty)
-				if _, err := tx.Exec(ctx, `
-					UPDATE products
-					SET current_stock = $3,
-					    cost_price = $4,
-					    updated_at = NOW()
-					WHERE id = $1 AND tenant_id = $2
-				`,
-					it.productID,
-					tenantID,
-					db.NumericFromFloat(newStock, 3),
-					db.NumericFromFloat(unitCostPerBase, 4),
-				); err != nil {
-					return PurchaseDTO{}, fmt.Errorf("update product stock from purchase: %w", err)
-				}
-
-				if _, err := tx.Exec(ctx, `
-					INSERT INTO stock_movements (
-					    tenant_id, product_id, batch_id, movement_type,
-					    qty_delta, unit_cost, loss_amount, reference_id,
-					    reason, created_by
-					) VALUES (
-					    $1, $2, $3, 'STOCK_IN', $4, $5, 0, $6, $7, $8
-					)
-				`,
-					tenantID,
-					it.productID,
-					batchID,
-					db.NumericFromFloat(addedBaseQty, 3),
-					db.NumericFromFloat(unitCostPerBase, 4),
-					purchaseID,
-					note,
-					actorID,
-				); err != nil {
-					return PurchaseDTO{}, fmt.Errorf("insert stock movement from purchase: %w", err)
-				}
-			}
-		}
-
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO purchase_items (
-			    tenant_id, purchase_id, product_id, raw_item_name,
-			    unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
-			) VALUES (
-			    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-			)
-		`,
-			tenantID,
-			purchaseID,
-			it.productID,
-			rawName,
-			it.unitName,
-			db.NumericFromFloat(it.qty, 3),
-			it.unitCost,
-			it.subtotal,
-			it.expiryDate,
-			batchID,
-		); err != nil {
-			return PurchaseDTO{}, fmt.Errorf("insert purchase item: %w", err)
+	for _, it := range prep.items {
+		if err := insertPurchaseItemRow(ctx, tx, tenantID, actorID, purchaseID, prep.supplierID, invoiceLabel, it); err != nil {
+			return PurchaseDTO{}, err
 		}
 	}
 
@@ -731,6 +866,127 @@ func (s *Service) CreatePurchase(ctx context.Context, tenantID, actorID pgtype.U
 	return dto, nil
 }
 
+type purchaseRecord struct {
+	supplierID    pgtype.UUID
+	invoiceNo     string
+	purchaseDate  pgtype.Date
+	totalAmount   int64
+	paymentStatus string
+	status        string
+	receiptURL    string
+	notes         string
+}
+
+func lockPurchaseForUpdate(ctx context.Context, tx pgx.Tx, tenantID, purchaseID pgtype.UUID) (purchaseRecord, error) {
+	var cur purchaseRecord
+	err := tx.QueryRow(ctx, `
+		SELECT supplier_id, invoice_no, purchase_date, total_amount, payment_status, status, receipt_photo_url, notes
+		FROM purchases
+		WHERE id = $1 AND tenant_id = $2
+		FOR UPDATE
+	`, purchaseID, tenantID).Scan(
+		&cur.supplierID,
+		&cur.invoiceNo,
+		&cur.purchaseDate,
+		&cur.totalAmount,
+		&cur.paymentStatus,
+		&cur.status,
+		&cur.receiptURL,
+		&cur.notes,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return purchaseRecord{}, ErrPurchaseNotFound
+		}
+		return purchaseRecord{}, fmt.Errorf("lock purchase: %w", err)
+	}
+	return cur, nil
+}
+
+func resolveUpdatedSupplier(ctx context.Context, tx pgx.Tx, tenantID pgtype.UUID, raw string) (pgtype.UUID, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return pgtype.UUID{}, nil
+	}
+	parsed, err := db.ParseUUID(trimmed)
+	if err != nil {
+		return pgtype.UUID{}, fmt.Errorf("%w: supplier_id tidak valid", ErrInvalidInput)
+	}
+	if err := ensureSupplierExists(ctx, tx, tenantID, parsed); err != nil {
+		return pgtype.UUID{}, err
+	}
+	return parsed, nil
+}
+
+func applyPurchaseMetaUpdates(cur *purchaseRecord, in UpdatePurchaseInput) error {
+	if in.InvoiceNo != nil {
+		cur.invoiceNo = strings.TrimSpace(*in.InvoiceNo)
+	}
+	if in.PurchaseDate != nil {
+		parsedDate, err := ParsePurchaseDate(*in.PurchaseDate, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		cur.purchaseDate = parsedDate
+	}
+	if in.TotalAmount != nil {
+		if *in.TotalAmount < 0 {
+			return fmt.Errorf("%w: total_amount tidak boleh negatif", ErrInvalidInput)
+		}
+		cur.totalAmount = *in.TotalAmount
+	}
+	if in.ReceiptPhotoURL != nil {
+		cur.receiptURL = strings.TrimSpace(*in.ReceiptPhotoURL)
+	}
+	if in.Notes != nil {
+		cur.notes = strings.TrimSpace(*in.Notes)
+	}
+	return nil
+}
+
+func applyPurchaseStatusUpdates(cur *purchaseRecord, in UpdatePurchaseInput) error {
+	if in.PaymentStatus != nil {
+		norm, err := NormalizePaymentStatus(*in.PaymentStatus)
+		if err != nil {
+			return err
+		}
+		cur.paymentStatus = norm
+	}
+	if in.Status != nil {
+		norm, err := NormalizeStatus(*in.Status)
+		if err != nil {
+			return err
+		}
+		cur.status = norm
+	}
+	return nil
+}
+
+func applyPurchaseUpdates(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID pgtype.UUID,
+	cur *purchaseRecord,
+	in UpdatePurchaseInput,
+) (bool, error) {
+	supplierChanged := false
+	if in.SupplierID != nil {
+		updatedSup, err := resolveUpdatedSupplier(ctx, tx, tenantID, *in.SupplierID)
+		if err != nil {
+			return false, err
+		}
+		cur.supplierID = updatedSup
+		supplierChanged = true
+	}
+	if err := applyPurchaseMetaUpdates(cur, in); err != nil {
+		return false, err
+	}
+	if err := applyPurchaseStatusUpdates(cur, in); err != nil {
+		return false, err
+	}
+	return supplierChanged, nil
+}
+
 // UpdatePurchase updates supplier, status, payment status, invoice metadata, or receipt URL
 // strictly scoped by tenantID. Updating supplier_id also propagates to linked product_batches.
 func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtype.UUID, in UpdatePurchaseInput) (PurchaseDTO, error) {
@@ -740,89 +996,14 @@ func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtyp
 	}
 	defer tx.Rollback(ctx)
 
-	var (
-		curSupplierID    pgtype.UUID
-		curInvoiceNo     string
-		curPurchaseDate  pgtype.Date
-		curTotalAmount   int64
-		curPaymentStatus string
-		curStatus        string
-		curReceiptURL    string
-		curNotes         string
-	)
-	if err := tx.QueryRow(ctx, `
-		SELECT supplier_id, invoice_no, purchase_date, total_amount, payment_status, status, receipt_photo_url, notes
-		FROM purchases
-		WHERE id = $1 AND tenant_id = $2
-		FOR UPDATE
-	`, purchaseID, tenantID).Scan(
-		&curSupplierID,
-		&curInvoiceNo,
-		&curPurchaseDate,
-		&curTotalAmount,
-		&curPaymentStatus,
-		&curStatus,
-		&curReceiptURL,
-		&curNotes,
-	); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return PurchaseDTO{}, ErrPurchaseNotFound
-		}
-		return PurchaseDTO{}, fmt.Errorf("lock purchase: %w", err)
+	cur, err := lockPurchaseForUpdate(ctx, tx, tenantID, purchaseID)
+	if err != nil {
+		return PurchaseDTO{}, err
 	}
 
-	supplierChanged := false
-	if in.SupplierID != nil {
-		raw := strings.TrimSpace(*in.SupplierID)
-		if raw == "" {
-			curSupplierID = pgtype.UUID{}
-		} else {
-			parsed, err := db.ParseUUID(raw)
-			if err != nil {
-				return PurchaseDTO{}, fmt.Errorf("%w: supplier_id tidak valid", ErrInvalidInput)
-			}
-			if err := ensureSupplierExists(ctx, tx, tenantID, parsed); err != nil {
-				return PurchaseDTO{}, err
-			}
-			curSupplierID = parsed
-		}
-		supplierChanged = true
-	}
-	if in.InvoiceNo != nil {
-		curInvoiceNo = strings.TrimSpace(*in.InvoiceNo)
-	}
-	if in.PurchaseDate != nil {
-		parsedDate, err := ParsePurchaseDate(*in.PurchaseDate, time.Now().UTC())
-		if err != nil {
-			return PurchaseDTO{}, err
-		}
-		curPurchaseDate = parsedDate
-	}
-	if in.TotalAmount != nil {
-		if *in.TotalAmount < 0 {
-			return PurchaseDTO{}, fmt.Errorf("%w: total_amount tidak boleh negatif", ErrInvalidInput)
-		}
-		curTotalAmount = *in.TotalAmount
-	}
-	if in.PaymentStatus != nil {
-		norm, err := NormalizePaymentStatus(*in.PaymentStatus)
-		if err != nil {
-			return PurchaseDTO{}, err
-		}
-		curPaymentStatus = norm
-	}
-	if in.Status != nil {
-		norm, err := NormalizeStatus(*in.Status)
-		if err != nil {
-			return PurchaseDTO{}, err
-		}
-		curStatus = norm
-	}
-	if in.ReceiptPhotoURL != nil {
-		curReceiptURL = strings.TrimSpace(*in.ReceiptPhotoURL)
-	}
-	if in.Notes != nil {
-		curNotes = strings.TrimSpace(*in.Notes)
+	supplierChanged, err := applyPurchaseUpdates(ctx, tx, tenantID, &cur, in)
+	if err != nil {
+		return PurchaseDTO{}, err
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -840,14 +1021,14 @@ func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtyp
 	`,
 		purchaseID,
 		tenantID,
-		curSupplierID,
-		curInvoiceNo,
-		curPurchaseDate,
-		curTotalAmount,
-		curPaymentStatus,
-		curStatus,
-		curReceiptURL,
-		curNotes,
+		cur.supplierID,
+		cur.invoiceNo,
+		cur.purchaseDate,
+		cur.totalAmount,
+		cur.paymentStatus,
+		cur.status,
+		cur.receiptURL,
+		cur.notes,
 	); err != nil {
 		return PurchaseDTO{}, fmt.Errorf("update purchase: %w", err)
 	}
@@ -857,7 +1038,7 @@ func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtyp
 			UPDATE product_batches
 			SET supplier_id = $3
 			WHERE tenant_id = $1 AND purchase_id = $2
-		`, tenantID, purchaseID, curSupplierID); err != nil {
+		`, tenantID, purchaseID, cur.supplierID); err != nil {
 			return PurchaseDTO{}, fmt.Errorf("propagate supplier to batches: %w", err)
 		}
 	}

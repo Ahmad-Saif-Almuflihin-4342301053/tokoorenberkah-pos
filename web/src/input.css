@@ -295,7 +295,7 @@ dialog.wise-sheet[data-sheet-dragging="true"] .wise-sheet-drag-header {
   }
 }
 
-dialog.wise-sheet.wise-modal-fullscreen {
+dialog:is(.wise-modal, .wise-sheet).wise-modal-fullscreen {
   width: 100dvw;
   max-width: 100dvw;
   height: 100dvh;
@@ -304,6 +304,20 @@ dialog.wise-sheet.wise-modal-fullscreen {
   border-radius: 0;
   border: none;
   background-color: var(--canvas-bg);
+}
+
+/* Split-screen Receipt WebP Viewer (Phase 1B — Kulakan & Triage) */
+.receipt-viewer-stage {
+  overflow: auto;
+  background-color: var(--canvas-subtle);
+  overscroll-behavior: contain;
+}
+
+.receipt-viewer-img {
+  display: block;
+  max-width: none;
+  transform-origin: top center;
+  transition: transform 180ms ease;
 }
 
 /* Global dialog input contrast standard (Bab 3.2 — anti "lautan putih") */

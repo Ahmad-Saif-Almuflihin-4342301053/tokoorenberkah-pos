@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220g">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220h">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261220g"></script>
+  <script type="module" src="./static/js/app.js?v=20261220h"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -277,9 +277,16 @@
                 @click="activeTab = 'kulakan'"
                 :aria-current="activeTab === 'kulakan' ? 'page' : false"
                 :class="activeTab === 'kulakan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-                class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
-                <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-                <span class="truncate">Kulakan &amp; Struk</span>
+                class="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3.5 text-sm transition">
+                <span class="flex min-w-0 items-center gap-3">
+                  <svg class="h-5 w-5 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                  <span class="truncate">Kulakan &amp; Struk</span>
+                </span>
+                <span
+                  x-show="needsSupplierCount > 0"
+                  x-text="needsSupplierCount"
+                  class="inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full border border-[var(--status-pending)]/30 bg-[var(--canvas-surface)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--status-pending)]"
+                  title="Struk perlu isi supplier"></span>
               </button>
             </template>
 
@@ -2847,7 +2854,13 @@
                         type="button"
                         @click="activeTab = 'kulakan'"
                         class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
-                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                        <div class="flex w-full items-start justify-between gap-2">
+                          <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                          <span
+                            x-show="needsSupplierCount > 0"
+                            x-text="needsSupplierCount + ' perlu'"
+                            class="inline-flex items-center rounded-full border border-[var(--status-pending)]/30 bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--status-pending)]"></span>
+                        </div>
                         <span class="text-sm font-bold text-[var(--text-primary)]">Kulakan &amp; Struk</span>
                       </button>
                     </template>
@@ -2932,22 +2945,152 @@
           </template>
 
           <!-- ======================================================= -->
-          <!-- TAB KULAKAN & STRUK (Shell siap Phase 1B)               -->
+          <!-- TAB KULAKAN & STRUK (Phase 1B)                          -->
           <!-- ======================================================= -->
           <template x-if="can('can_manage_purchases') && activeTab === 'kulakan'">
-            <section aria-labelledby="h-kulakan" class="space-y-6">
-              <div class="flex items-start justify-between gap-3 pt-0.5">
+            <section aria-labelledby="h-kulakan" class="space-y-5">
+              <!-- Header -->
+              <div class="flex flex-wrap items-start justify-between gap-3 pt-0.5">
                 <div class="min-w-0">
                   <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
                   <h1 id="h-kulakan" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Kulakan &amp; Struk</h1>
-                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Input faktur masuk multi-item, foto struk WebP, dan antrean Perlu Isi Supplier.</p>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Faktur masuk multi-item, foto struk WebP, dan antrean Perlu Isi Supplier.</p>
                 </div>
-                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" @click="activeTab = 'menu'" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                  <button
+                    type="button"
+                    x-show="needsSupplierCount > 0"
+                    @click="openSupplierTriage()"
+                    class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--status-pending)]/40 bg-[var(--canvas-surface)] px-3.5 text-xs font-bold text-[var(--status-pending)] transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                    <span>Lengkapi Sekarang (Mode Cepat)</span>
+                    <span class="tabular-nums" x-text="'(' + needsSupplierCount + ')'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="openPurchaseDialog()"
+                    class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
+                    + Input Kulakan
+                  </button>
+                </div>
               </div>
-              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
-                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada daftar faktur di layar ini</p>
-                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Modul input faktur masuk, preview foto struk WebP, dan triage supplier sedang disiapkan pada tahap berikutnya.</p>
+
+              <!-- Filter Pills & Search -->
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter status faktur">
+                  <button
+                    type="button"
+                    @click="purchaseFilter = 'ALL'"
+                    :class="purchaseFilter === 'ALL' ? 'bg-[#163300] text-white dark:bg-[#9FE870] dark:text-[#163300]' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)] hover:opacity-85'"
+                    class="min-h-[36px] rounded-full px-3.5 text-xs font-bold transition">
+                    Semua
+                  </button>
+                  <button
+                    type="button"
+                    @click="purchaseFilter = 'NEEDS_SUPPLIER'"
+                    :class="purchaseFilter === 'NEEDS_SUPPLIER' ? 'bg-[var(--status-pending)] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--status-pending)] hover:opacity-85'"
+                    class="min-h-[36px] rounded-full px-3.5 text-xs font-bold tabular-nums transition">
+                    <span x-text="'Perlu Isi Supplier (' + needsSupplierCount + ')'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="purchaseFilter = 'COMPLETED'"
+                    :class="purchaseFilter === 'COMPLETED' ? 'bg-[#163300] text-white dark:bg-[#9FE870] dark:text-[#163300]' : 'bg-[var(--canvas-subtle)] text-[var(--text-body)] hover:opacity-85'"
+                    class="min-h-[36px] rounded-full px-3.5 text-xs font-bold transition">
+                    Selesai
+                  </button>
+                </div>
+                <div class="relative w-full sm:max-w-xs">
+                  <label for="purchase-search-input" class="visually-hidden">Cari faktur kulakan</label>
+                  <input
+                    id="purchase-search-input"
+                    x-model="purchaseSearch"
+                    type="search"
+                    placeholder="Cari no. nota, supplier, atau barang..."
+                    class="min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-subtle)] focus:border-[#163300] focus:outline-none">
+                </div>
               </div>
+
+              <!-- Loading -->
+              <template x-if="purchasesLoading && !purchasesLoaded">
+                <div class="border-y border-[var(--border-subtle)] py-10 text-center text-xs font-medium text-[var(--text-muted)]">
+                  Memuat daftar faktur kulakan...
+                </div>
+              </template>
+
+              <!-- Empty State -->
+              <template x-if="(!purchasesLoading || purchasesLoaded) && filteredPurchases.length === 0">
+                <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                  <p class="text-sm font-bold text-[var(--text-primary)]" x-text="purchaseSearch.trim() ? 'Tidak ada faktur yang cocok dengan pencarian' : (purchaseFilter === 'NEEDS_SUPPLIER' ? 'Semua struk sudah memiliki supplier' : 'Belum ada faktur kulakan')"></p>
+                  <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]" x-text="purchaseFilter === 'NEEDS_SUPPLIER' ? 'Tidak ada antrean Perlu Isi Supplier saat ini.' : 'Klik + Input Kulakan untuk mencatat nota belanja baru beserta foto struk WebP.'"></p>
+                  <button
+                    type="button"
+                    x-show="purchaseFilter !== 'NEEDS_SUPPLIER' && !purchaseSearch.trim()"
+                    @click="openPurchaseDialog()"
+                    class="mt-4 inline-flex min-h-[40px] items-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300]">
+                    + Input Kulakan Pertama
+                  </button>
+                </div>
+              </template>
+
+              <!-- Invoice List (Open Canvas + divide-y, Zero Nested Cards) -->
+              <template x-if="filteredPurchases.length > 0">
+                <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
+                  <template x-for="p in filteredPurchases" :key="p.id">
+                    <li
+                      class="flex items-center gap-3 py-3.5 pl-3 pr-2 transition hover:bg-[var(--canvas-subtle)]/60 sm:gap-4 sm:px-3"
+                      :style="p.status === 'NEEDS_SUPPLIER' ? 'border-left: 3px solid var(--status-pending);' : 'border-left: 3px solid transparent;'">
+                      <!-- Receipt Thumbnail -->
+                      <button
+                        type="button"
+                        @click="openPurchaseDialog(p)"
+                        class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--canvas-subtle)] text-[var(--text-muted)] transition hover:opacity-85"
+                        :aria-label="'Buka faktur ' + (p.invoice_no || p.id)">
+                        <template x-if="p.receipt_photo_url">
+                          <img :src="p.receipt_photo_url" :alt="'Struk ' + (p.invoice_no || 'kulakan')" class="h-full w-full object-cover object-top" loading="lazy">
+                        </template>
+                        <template x-if="!p.receipt_photo_url">
+                          <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                        </template>
+                      </button>
+
+                      <!-- Info -->
+                      <button type="button" @click="openPurchaseDialog(p)" class="min-w-0 flex-1 text-left">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span class="truncate text-sm font-extrabold text-[var(--text-primary)] tabular-nums" x-text="p.invoice_no || 'Tanpa No. Nota'"></span>
+                          <span class="text-xs text-[var(--text-muted)] tabular-nums" x-text="p.purchase_date || '—'"></span>
+                        </div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                          <template x-if="p.status === 'NEEDS_SUPPLIER' || !p.supplier_id">
+                            <span class="font-bold text-[var(--status-pending)]">Perlu Isi Supplier</span>
+                          </template>
+                          <template x-if="p.status !== 'NEEDS_SUPPLIER' && p.supplier_id">
+                            <span class="truncate font-semibold text-[var(--text-body)]" x-text="p.supplier_name || 'Supplier terdaftar'"></span>
+                          </template>
+                          <span class="text-[var(--text-subtle)]">·</span>
+                          <span class="tabular-nums text-[var(--text-muted)]" x-text="((p.items && p.items.length) || 0) + ' item'"></span>
+                          <span class="text-[var(--text-subtle)] hidden sm:inline">·</span>
+                          <span class="hidden text-[11px] font-medium text-[var(--text-muted)] sm:inline" x-text="p.payment_status === 'PAID' ? 'Lunas' : (p.payment_status === 'PARTIAL' ? 'Sebagian' : 'Belum Lunas')"></span>
+                        </div>
+                      </button>
+
+                      <!-- Total & Action -->
+                      <div class="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+                        <div class="text-right">
+                          <div class="text-sm font-extrabold tabular-nums text-[var(--text-primary)] whitespace-nowrap" data-clarity-mask="true" x-text="formatRp(p.total_amount || 0)"></div>
+                          <div class="text-[10px] font-medium text-[var(--text-muted)] sm:hidden" x-text="p.payment_status === 'PAID' ? 'Lunas' : (p.payment_status === 'PARTIAL' ? 'Sebagian' : 'Belum Lunas')"></div>
+                        </div>
+                        <button
+                          type="button"
+                          @click="openPurchaseDialog(p)"
+                          class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--border-subtle)]">
+                          Buka
+                        </button>
+                      </div>
+                    </li>
+                  </template>
+                </ul>
+              </template>
             </section>
           </template>
 
@@ -2992,22 +3135,93 @@
           </template>
 
           <!-- ======================================================= -->
-          <!-- TAB SUPPLIER (Shell siap Phase 1B)                      -->
+          <!-- TAB SUPPLIER (Phase 1B)                                 -->
           <!-- ======================================================= -->
           <template x-if="can('can_manage_purchases') && activeTab === 'supplier'">
-            <section aria-labelledby="h-supplier" class="space-y-6">
-              <div class="flex items-start justify-between gap-3 pt-0.5">
+            <section aria-labelledby="h-supplier" class="space-y-5">
+              <div class="flex flex-wrap items-start justify-between gap-3 pt-0.5">
                 <div class="min-w-0">
                   <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Master &amp; Bisnis</p>
                   <h1 id="h-supplier" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Supplier</h1>
                   <p class="mt-0.5 text-xs text-[var(--text-muted)]">Daftar toko pemasok, nomor WhatsApp, dan alamat kulakan.</p>
                 </div>
-                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                <div class="flex items-center gap-2">
+                  <button type="button" @click="activeTab = 'menu'" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                  <button
+                    type="button"
+                    @click="openSupplierDialog()"
+                    class="inline-flex min-h-[40px] items-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
+                    + Supplier
+                  </button>
+                </div>
               </div>
-              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
-                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada data supplier ditampilkan</p>
-                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Master supplier untuk melengkapi struk kulakan akan terhubung pada Phase 1B.</p>
+
+              <!-- Search -->
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="relative w-full sm:max-w-xs">
+                  <label for="supplier-search-input" class="visually-hidden">Cari supplier</label>
+                  <input
+                    id="supplier-search-input"
+                    x-model="supplierSearch"
+                    type="search"
+                    placeholder="Cari nama supplier, WA, atau alamat..."
+                    class="min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-subtle)] focus:border-[#163300] focus:outline-none">
+                </div>
+                <span class="text-xs font-medium tabular-nums text-[var(--text-muted)]" x-text="filteredSuppliers.length + ' supplier'"></span>
               </div>
+
+              <!-- Loading -->
+              <template x-if="purchasesLoading && !purchasesLoaded">
+                <div class="border-y border-[var(--border-subtle)] py-10 text-center text-xs font-medium text-[var(--text-muted)]">
+                  Memuat daftar supplier...
+                </div>
+              </template>
+
+              <!-- Empty State -->
+              <template x-if="(!purchasesLoading || purchasesLoaded) && filteredSuppliers.length === 0">
+                <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                  <p class="text-sm font-bold text-[var(--text-primary)]" x-text="supplierSearch.trim() ? 'Supplier tidak ditemukan' : 'Belum ada data supplier'"></p>
+                  <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Tambahkan pemasok agar bisa dipilih saat input kulakan atau mode cepat Lengkapi Supplier.</p>
+                  <button
+                    type="button"
+                    x-show="!supplierSearch.trim()"
+                    @click="openSupplierDialog()"
+                    class="mt-4 inline-flex min-h-[40px] items-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300]">
+                    + Tambah Supplier
+                  </button>
+                </div>
+              </template>
+
+              <!-- Supplier List (Open Canvas + divide-y) -->
+              <template x-if="filteredSuppliers.length > 0">
+                <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
+                  <template x-for="s in filteredSuppliers" :key="s.id">
+                    <li class="flex items-start justify-between gap-3 px-2 py-3.5 transition hover:bg-[var(--canvas-subtle)]/60 sm:items-center sm:px-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-extrabold text-[var(--text-primary)]" x-text="s.name"></div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
+                          <span class="tabular-nums" data-clarity-mask="true" x-text="s.phone || 'Tanpa no. WA'"></span>
+                          <template x-if="s.address">
+                            <span>
+                              <span class="text-[var(--text-subtle)]">·</span>
+                              <span x-text="s.address"></span>
+                            </span>
+                          </template>
+                        </div>
+                        <template x-if="s.notes">
+                          <p class="mt-1 line-clamp-1 text-[11px] text-[var(--text-subtle)]" x-text="s.notes"></p>
+                        </template>
+                      </div>
+                      <button
+                        type="button"
+                        @click="openSupplierDialog(s)"
+                        class="min-h-[34px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--border-subtle)]">
+                        Edit
+                      </button>
+                    </li>
+                  </template>
+                </ul>
+              </template>
             </section>
           </template>
 
@@ -5713,6 +5927,642 @@
           </div>
         </template>
         <button type="submit" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Pelanggan</button>
+      </form>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- ALUR 1: INPUT KULAKAN / FAKTUR MASUK (Split-Screen WebP)    -->
+    <!-- =========================================================== -->
+    <dialog x-ref="purchaseDialog" closedby="any" @cancel.prevent="closePurchaseDialog()" aria-labelledby="purchase-dlg-title" class="wise-modal wise-modal-fullscreen">
+      <!-- Top Header (Bab 3.1: Eyebrow + Hero Invoice No + Meta) -->
+      <div class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 lg:px-6">
+        <div class="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            @click="closePurchaseDialog()"
+            class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+            ← Kulakan
+          </button>
+          <div class="min-w-0">
+            <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase">INPUT FAKTUR MASUK</p>
+            <h1 id="purchase-dlg-title" class="truncate text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums sm:text-[22px]" x-text="purchaseForm.invoice_no.trim() || (purchaseForm.id ? 'Faktur Kulakan' : 'Faktur Baru')"></h1>
+            <p class="truncate text-[11px] tabular-nums text-[var(--text-muted)]">
+              <span x-text="(purchaseForm.purchase_date || 'Tanggal hari ini') + ' · ' + purchaseForm.items.length + ' item'"></span>
+              <span x-show="purchaseForm.defer_supplier || !purchaseForm.supplier_id" class="font-bold text-[var(--status-pending)]"> · Perlu Isi Supplier</span>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          @click="closePurchaseDialog()"
+          aria-label="Tutup dialog kulakan"
+          class="min-h-[36px] shrink-0 rounded-full px-2.5 text-sm font-semibold text-[var(--text-muted)] hover:bg-[var(--canvas-subtle)]">
+          Tutup
+        </button>
+      </div>
+
+      <!-- Body: Split-Screen Desktop (40% Left Receipt / 60% Right Form) -->
+      <form @submit.prevent="submitPurchase()" class="flex min-h-0 flex-1 flex-col">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+          <!-- Mobile Collapsible Sticky Receipt Preview (<1024px) -->
+          <div class="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-subtle)] lg:hidden">
+            <button
+              type="button"
+              @click="receiptViewer.mobileExpanded = !receiptViewer.mobileExpanded"
+              class="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-1.5 text-left">
+              <span class="flex min-w-0 items-center gap-2.5">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--canvas-surface)] text-[var(--text-muted)]">
+                  <template x-if="purchaseForm.receipt_preview_url">
+                    <img :src="purchaseForm.receipt_preview_url" alt="Miniatur struk" class="h-full w-full object-cover object-top">
+                  </template>
+                  <template x-if="!purchaseForm.receipt_preview_url">
+                    <svg class="h-4 w-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  </template>
+                </span>
+                <span class="truncate text-xs font-bold text-[var(--text-primary)]" x-text="purchaseForm.receipt_preview_url ? (receiptViewer.mobileExpanded ? 'Foto Struk · Ketuk untuk ringkas' : 'Foto Struk · Ketuk untuk perbesar') : 'Belum ada foto struk'"></span>
+              </span>
+              <span class="shrink-0 text-xs font-bold text-[var(--text-muted)]" x-text="receiptViewer.mobileExpanded ? '▴' : '▾'"></span>
+            </button>
+            <div x-show="receiptViewer.mobileExpanded" class="space-y-2 border-t border-[var(--border-subtle)] px-4 pb-3 pt-2">
+              <div class="receipt-viewer-stage flex h-[220px] items-start justify-center rounded-xl">
+                <template x-if="purchaseForm.receipt_preview_url">
+                  <img
+                    :src="purchaseForm.receipt_preview_url"
+                    alt="Foto struk kulakan"
+                    class="receipt-viewer-img w-full object-contain"
+                    :style="'transform: scale(' + receiptViewer.zoom + ') rotate(' + receiptViewer.rotate + 'deg);'">
+                </template>
+                <template x-if="!purchaseForm.receipt_preview_url">
+                  <div class="flex h-full items-center justify-center px-4 text-center text-xs text-[var(--text-muted)]">
+                    Pilih atau potret foto struk WebP/gambar untuk memudahkan cek angka.
+                  </div>
+                </template>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1">
+                  <button type="button" @click="receiptViewer.zoom = Math.max(0.5, Number((receiptViewer.zoom - 0.25).toFixed(2)))" class="min-h-[34px] min-w-[34px] rounded-lg bg-[var(--canvas-surface)] text-xs font-bold text-[var(--text-primary)]" aria-label="Perkecil struk">−</button>
+                  <span class="min-w-[44px] text-center text-[11px] font-bold tabular-nums text-[var(--text-body)]" x-text="Math.round(receiptViewer.zoom * 100) + '%'"></span>
+                  <button type="button" @click="receiptViewer.zoom = Math.min(3, Number((receiptViewer.zoom + 0.25).toFixed(2)))" class="min-h-[34px] min-w-[34px] rounded-lg bg-[var(--canvas-surface)] text-xs font-bold text-[var(--text-primary)]" aria-label="Perbesar struk">+</button>
+                  <button type="button" @click="receiptViewer.rotate = (receiptViewer.rotate + 90) % 360" class="min-h-[34px] rounded-lg bg-[var(--canvas-surface)] px-2.5 text-xs font-bold text-[var(--text-primary)]" aria-label="Putar 90 derajat">↻ 90°</button>
+                  <button type="button" @click="receiptViewer.zoom = 1; receiptViewer.rotate = 0" class="min-h-[34px] rounded-lg bg-[var(--canvas-surface)] px-2.5 text-[11px] font-semibold text-[var(--text-muted)]">Pas</button>
+                </div>
+                <label class="inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+                  <span x-text="purchaseForm.receipt_preview_url ? 'Ganti Foto' : 'Upload Struk'"></span>
+                  <input type="file" accept="image/webp,image/*" @change="handlePurchaseReceiptFile($event)" class="visually-hidden">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop Left 40% Sticky Receipt Viewer -->
+          <div class="hidden min-h-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--canvas-subtle)] lg:flex lg:w-[40%]">
+            <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2.5">
+              <span class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Foto Struk WebP</span>
+              <label class="inline-flex min-h-[32px] cursor-pointer items-center rounded-full bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+                <span x-text="purchaseForm.receipt_preview_url ? 'Ganti File' : 'Upload Struk'"></span>
+                <input type="file" accept="image/webp,image/*" @change="handlePurchaseReceiptFile($event)" class="visually-hidden">
+              </label>
+            </div>
+            <div class="receipt-viewer-stage flex min-h-0 flex-1 items-start justify-center p-4">
+              <template x-if="purchaseForm.receipt_preview_url">
+                <img
+                  :src="purchaseForm.receipt_preview_url"
+                  alt="Preview foto struk kulakan"
+                  class="receipt-viewer-img w-full rounded-lg object-contain shadow-sm"
+                  :style="'transform: scale(' + receiptViewer.zoom + ') rotate(' + receiptViewer.rotate + 'deg);'">
+              </template>
+              <template x-if="!purchaseForm.receipt_preview_url">
+                <div class="flex h-full max-w-xs flex-col items-center justify-center gap-3 text-center">
+                  <svg class="h-10 w-10 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  <p class="text-xs font-semibold text-[var(--text-body)]">Belum ada foto struk terlampir</p>
+                  <p class="text-[11px] text-[var(--text-muted)]">Unggah foto nota WebP/JPG/PNG agar nominal dan nama barang bisa dicocokkan berdampingan.</p>
+                </div>
+              </template>
+            </div>
+            <div class="flex shrink-0 items-center justify-center gap-1.5 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-2.5">
+              <button type="button" @click="receiptViewer.zoom = Math.max(0.5, Number((receiptViewer.zoom - 0.25).toFixed(2)))" class="min-h-[34px] min-w-[36px] rounded-lg bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]" aria-label="Perkecil">−</button>
+              <span class="min-w-[48px] text-center text-xs font-bold tabular-nums text-[var(--text-primary)]" x-text="Math.round(receiptViewer.zoom * 100) + '%'"></span>
+              <button type="button" @click="receiptViewer.zoom = Math.min(3, Number((receiptViewer.zoom + 0.25).toFixed(2)))" class="min-h-[34px] min-w-[36px] rounded-lg bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]" aria-label="Perbesar">+</button>
+              <span class="mx-1 h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true"></span>
+              <button type="button" @click="receiptViewer.rotate = (receiptViewer.rotate + 90) % 360" class="min-h-[34px] rounded-lg bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">↻ 90°</button>
+              <button type="button" @click="receiptViewer.zoom = 1; receiptViewer.rotate = 0" class="min-h-[34px] rounded-lg bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-muted)] hover:bg-[var(--border-subtle)]">Pas / Reset</button>
+            </div>
+          </div>
+
+          <!-- Right 60%: Metadata + Items List + Add Item Row -->
+          <div class="min-h-0 flex-1 overflow-y-auto bg-[var(--canvas-surface)] lg:w-[60%]">
+            <div class="space-y-5 p-4 lg:p-6">
+              <!-- Info Faktur Zone (--canvas-subtle surface + high contrast inputs) -->
+              <div class="space-y-3 rounded-2xl bg-[var(--canvas-subtle)] p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Info Faktur</span>
+                  <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-[var(--status-pending)]">
+                    <input type="checkbox" x-model="purchaseForm.defer_supplier" class="h-4 w-4 rounded accent-[#B45309]">
+                    <span>Isi Supplier Nanti</span>
+                  </label>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div class="sm:col-span-2">
+                    <label for="pf-supplier" class="block text-xs font-medium text-[var(--text-muted)]">Supplier</label>
+                    <select
+                      id="pf-supplier"
+                      x-model="purchaseForm.supplier_id"
+                      :disabled="purchaseForm.defer_supplier"
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)] disabled:opacity-50">
+                      <option value="">— Kosong (masuk antrean Perlu Isi Supplier) —</option>
+                      <template x-for="s in suppliers.filter(x => x.is_active !== false)" :key="s.id">
+                        <option :value="s.id" x-text="s.name"></option>
+                      </template>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label for="pf-invoice-no" class="block text-xs font-medium text-[var(--text-muted)]">No. Nota / Faktur</label>
+                    <input
+                      id="pf-invoice-no"
+                      x-model="purchaseForm.invoice_no"
+                      type="text"
+                      placeholder="Contoh: KLK-2026-031"
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm tabular-nums text-[var(--text-primary)]">
+                  </div>
+
+                  <div>
+                    <label for="pf-date" class="block text-xs font-medium text-[var(--text-muted)]">Tanggal Nota</label>
+                    <input
+                      id="pf-date"
+                      x-model="purchaseForm.purchase_date"
+                      type="date"
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm tabular-nums text-[var(--text-primary)]">
+                  </div>
+
+                  <div>
+                    <label for="pf-payment-status" class="block text-xs font-medium text-[var(--text-muted)]">Status Pembayaran</label>
+                    <select
+                      id="pf-payment-status"
+                      x-model="purchaseForm.payment_status"
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
+                      <option value="UNPAID">Belum Lunas</option>
+                      <option value="PARTIAL">Sebagian</option>
+                      <option value="PAID">Lunas</option>
+                    </select>
+                  </div>
+
+                  <div class="flex items-end pb-1">
+                    <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text-body)]">
+                      <input type="checkbox" x-model="purchaseForm.apply_stock" class="h-4 w-4 rounded accent-[#163300]">
+                      <span>Langsung tambah stok / batch barang</span>
+                    </label>
+                  </div>
+
+                  <div class="sm:col-span-2">
+                    <label for="pf-notes" class="block text-xs font-medium text-[var(--text-muted)]">Catatan (opsional)</label>
+                    <input
+                      id="pf-notes"
+                      x-model="purchaseForm.notes"
+                      type="text"
+                      placeholder="Contoh: Ongkir ditanggung supplier"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-xs text-[var(--text-primary)]">
+                  </div>
+                </div>
+              </div>
+
+              <!-- Added Items List (Compact 1-line rows, Zero Nested Cards) -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase tabular-nums" x-text="'Item Masuk (' + purchaseForm.items.length + ')'"></span>
+                </div>
+                <template x-if="purchaseForm.items.length === 0">
+                  <div class="border-y border-[var(--border-subtle)] py-5 text-center text-xs text-[var(--text-muted)]">
+                    Belum ada item. Tambahkan baris barang di bawah ini.
+                  </div>
+                </template>
+                <template x-if="purchaseForm.items.length > 0">
+                  <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                    <template x-for="(item, idx) in purchaseForm.items" :key="idx">
+                      <li class="flex items-center justify-between gap-2 py-2.5 pl-2.5 text-xs" style="border-left: 2px solid var(--border-strong);">
+                        <div class="min-w-0 flex-1">
+                          <div class="truncate font-bold text-[var(--text-primary)]" x-text="item.raw_item_name || 'Item tanpa nama'"></div>
+                          <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums text-[var(--text-muted)]">
+                            <span x-text="item.qty + ' ' + (item.unit_name || 'pcs')"></span>
+                            <span>×</span>
+                            <span data-clarity-mask="true" x-text="formatRp(item.unit_cost || 0)"></span>
+                            <template x-if="item.expiry_date">
+                              <span x-text="'· Exp ' + item.expiry_date"></span>
+                            </template>
+                          </div>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <span class="font-extrabold tabular-nums text-[var(--text-primary)] whitespace-nowrap" data-clarity-mask="true" x-text="formatRp(computePurchaseItemSubtotal(item))"></span>
+                          <button
+                            type="button"
+                            @click="removePurchaseItem(idx)"
+                            class="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-[var(--canvas-subtle)] hover:text-[var(--status-unpaid)]"
+                            :aria-label="'Hapus item ' + (item.raw_item_name || idx + 1)">
+                            ✕
+                          </button>
+                        </div>
+                      </li>
+                    </template>
+                  </ul>
+                </template>
+              </div>
+
+              <!-- Single-Row + Tambah Item (Enter = add next) -->
+              <div class="space-y-3 rounded-2xl bg-[var(--canvas-subtle)] p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">+ Tambah Item</span>
+                  <span class="text-[10px] text-[var(--text-subtle)]">Tekan Enter untuk lanjut baris</span>
+                </div>
+
+                <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                  <div class="sm:col-span-7">
+                    <label for="pdi-name" class="block text-[11px] font-medium text-[var(--text-muted)]">Nama Barang di Struk *</label>
+                    <input
+                      id="pdi-name"
+                      x-model="purchaseDraftItem.raw_item_name"
+                      list="purchase-product-suggestions"
+                      type="text"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      @keydown.enter.prevent="addPurchaseDraftItem()"
+                      placeholder="Contoh: Bimoli 2L Pouch"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
+                    <datalist id="purchase-product-suggestions">
+                      <template x-for="prod in products" :key="prod.id">
+                        <option :value="prod.name"></option>
+                      </template>
+                    </datalist>
+                  </div>
+
+                  <div class="sm:col-span-5">
+                    <label for="pdi-product" class="block text-[11px] font-medium text-[var(--text-muted)]">Tautkan Katalog (opsional)</label>
+                    <select
+                      id="pdi-product"
+                      x-model="purchaseDraftItem.product_id"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-2.5 text-xs text-[var(--text-primary)]">
+                      <option value="">— Belum ditautkan —</option>
+                      <template x-for="prod in products" :key="prod.id">
+                        <option :value="prod.id" x-text="prod.name"></option>
+                      </template>
+                    </select>
+                  </div>
+
+                  <div class="col-span-1 sm:col-span-2">
+                    <label for="pdi-qty" class="block text-[11px] font-medium text-[var(--text-muted)]">Qty *</label>
+                    <input
+                      id="pdi-qty"
+                      x-model.number="purchaseDraftItem.qty"
+                      type="number"
+                      min="0.01"
+                      step="any"
+                      inputmode="decimal"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      @keydown.enter.prevent="addPurchaseDraftItem()"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-2.5 text-right text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  </div>
+
+                  <div class="sm:col-span-2">
+                    <label for="pdi-unit" class="block text-[11px] font-medium text-[var(--text-muted)]">Satuan</label>
+                    <input
+                      id="pdi-unit"
+                      x-model="purchaseDraftItem.unit_name"
+                      type="text"
+                      placeholder="pcs"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      @keydown.enter.prevent="addPurchaseDraftItem()"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
+                  </div>
+
+                  <div class="sm:col-span-4">
+                    <label for="pdi-cost" class="block text-[11px] font-medium text-[var(--text-muted)]">HPP / Harga Beli (Rp)</label>
+                    <input
+                      id="pdi-cost"
+                      x-model.number="purchaseDraftItem.unit_cost"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputmode="numeric"
+                      data-clarity-mask="true"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      @keydown.enter.prevent="addPurchaseDraftItem()"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-right text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  </div>
+
+                  <div class="sm:col-span-4">
+                    <label for="pdi-exp" class="block text-[11px] font-medium text-[var(--text-muted)]">Kadaluarsa (opsional)</label>
+                    <input
+                      id="pdi-exp"
+                      x-model="purchaseDraftItem.expiry_date"
+                      type="date"
+                      @focus="receiptViewer.mobileExpanded = false"
+                      @keydown.enter.prevent="addPurchaseDraftItem()"
+                      class="mt-1 min-h-[40px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-2.5 text-xs tabular-nums text-[var(--text-primary)]">
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <span class="text-xs tabular-nums text-[var(--text-muted)]">
+                    Subtotal baris: <strong class="text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(computePurchaseItemSubtotal(purchaseDraftItem))"></strong>
+                  </span>
+                  <button
+                    type="button"
+                    @click="addPurchaseDraftItem()"
+                    class="inline-flex min-h-[38px] items-center rounded-full bg-[var(--wise-mint)] px-4 text-xs font-bold text-[#163300] dark:text-[#9FE870] transition hover:opacity-90 active:scale-[0.98]">
+                    + Tambah Baris
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Total Footer -->
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 lg:px-6">
+          <div class="flex items-baseline gap-2.5">
+            <span class="text-xs font-medium text-[var(--text-muted)] tabular-nums" x-text="purchaseForm.items.length + ' item · Total'"></span>
+            <strong class="text-lg font-extrabold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(purchaseFormTotal)"></strong>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="closePurchaseDialog()"
+              class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+              Batal
+            </button>
+            <button
+              type="submit"
+              :disabled="purchaseSubmitting"
+              class="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50">
+              <svg x-show="purchaseSubmitting" class="h-4 w-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+              <span x-text="purchaseSubmitting ? 'Menyimpan...' : (purchaseForm.id ? 'Simpan Perubahan' : 'Simpan Faktur')"></span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- ALUR 2: MODE TRIAGE CEPAT "PERLU ISI SUPPLIER"              -->
+    <!-- =========================================================== -->
+    <dialog x-ref="supplierTriageDialog" closedby="any" @cancel.prevent="closeSupplierTriage()" aria-labelledby="triage-dlg-title" class="wise-modal wise-modal-fullscreen">
+      <!-- Top Header -->
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 lg:px-6">
+        <div class="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            @click="closeSupplierTriage()"
+            class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+            ← Daftar Struk
+          </button>
+          <div class="min-w-0">
+            <p class="text-[10px] font-bold tracking-wide text-[var(--status-pending)] uppercase">MODE LENGKAPI SUPPLIER</p>
+            <h1 id="triage-dlg-title" class="truncate text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] tabular-nums sm:text-[22px]" x-text="currentTriagePurchase?.invoice_no || 'Struk Kulakan'"></h1>
+            <p class="truncate text-[11px] tabular-nums text-[var(--text-muted)]">
+              <span x-text="(currentTriagePurchase?.purchase_date || '—') + ' · Total '"></span>
+              <strong class="text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(currentTriagePurchase?.total_amount || 0)"></strong>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span
+            x-show="triageQueue.length > 0"
+            class="inline-flex min-h-[32px] items-center rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums text-[var(--text-primary)]"
+            x-text="(triageIndex + 1) + ' dari ' + triageQueue.length"></span>
+          <button
+            type="button"
+            @click="skipTriage()"
+            class="min-h-[36px] rounded-full border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-xs font-bold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]">
+            Lewati ›
+          </button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <!-- Left: Receipt Photo (Top-Aligned Kop Focus) + Top 3 Items -->
+        <div class="flex flex-col border-b border-[var(--border-subtle)] bg-[var(--canvas-subtle)] lg:min-h-0 lg:w-[46%] lg:border-r lg:border-b-0">
+          <div class="receipt-viewer-stage flex h-[240px] items-start justify-center p-3 lg:min-h-0 lg:flex-1 lg:p-5">
+            <template x-if="currentTriagePurchase?.receipt_photo_url">
+              <img
+                :src="currentTriagePurchase.receipt_photo_url"
+                alt="Kop foto struk kulakan"
+                class="w-full rounded-lg object-cover object-top shadow-sm lg:object-contain lg:object-top">
+            </template>
+            <template x-if="!currentTriagePurchase?.receipt_photo_url">
+              <div class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-[var(--text-muted)]">
+                <svg class="h-9 w-9 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span>Struk ini belum memiliki lampiran foto.</span>
+              </div>
+            </template>
+          </div>
+
+          <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 lg:px-5">
+            <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase">3 Item Teratas</p>
+            <template x-if="!(currentTriagePurchase?.items && currentTriagePurchase.items.length)">
+              <p class="mt-1 text-xs text-[var(--text-muted)]">Tidak ada rincian item.</p>
+            </template>
+            <ul class="mt-1 divide-y divide-[var(--border-subtle)]">
+              <template x-for="(it, idx) in (currentTriagePurchase?.items || []).slice(0, 3)" :key="idx">
+                <li class="flex items-center justify-between gap-2 py-1.5 text-xs">
+                  <span class="truncate text-[var(--text-body)]" x-text="(it.raw_item_name || 'Item') + ' · ' + it.qty + ' ' + (it.unit_name || 'pcs')"></span>
+                  <span class="shrink-0 font-semibold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(it.unit_cost || 0)"></span>
+                </li>
+              </template>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Right: Supplier Search / Selector + Inline Add Supplier -->
+        <div class="min-h-0 flex-1 overflow-y-auto bg-[var(--canvas-surface)] p-4 lg:p-6">
+          <div class="mx-auto max-w-lg space-y-5">
+            <div class="space-y-3 rounded-2xl bg-[var(--canvas-subtle)] p-4">
+              <label for="triage-supplier-search" class="block text-xs font-bold text-[var(--text-primary)]">Cari / Pilih Supplier *</label>
+              <input
+                id="triage-supplier-search"
+                x-model="triageSupplierQuery"
+                type="search"
+                autofocus
+                placeholder="Ketik nama toko atau nomor WA supplier..."
+                class="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-sm text-[var(--text-primary)]">
+
+              <select
+                aria-label="Pilih supplier"
+                x-model="triageSupplierId"
+                class="min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
+                <option value="">— Pilih dari daftar supplier —</option>
+                <template x-for="s in suppliers.filter(x => x.is_active !== false && (!triageSupplierQuery.trim() || (x.name || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()) || (x.phone || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase())))" :key="s.id">
+                  <option :value="s.id" x-text="s.name + (s.phone ? ' · ' + s.phone : '')"></option>
+                </template>
+              </select>
+
+              <!-- Quick match buttons -->
+              <div class="space-y-1.5">
+                <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Sugesti Cepat</p>
+                <div class="flex flex-wrap gap-1.5">
+                  <template x-for="s in suppliers.filter(x => x.is_active !== false && (!triageSupplierQuery.trim() || (x.name || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()) || (x.phone || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()))).slice(0, 6)" :key="s.id">
+                    <button
+                      type="button"
+                      @click="triageSupplierId = s.id; triageSupplierQuery = s.name"
+                      :class="triageSupplierId === s.id ? 'bg-[#163300] text-white dark:bg-[#9FE870] dark:text-[#163300]' : 'border border-[var(--border-strong)] bg-[var(--canvas-surface)] text-[var(--text-primary)] hover:bg-[var(--wise-mint)]'"
+                      class="min-h-[34px] rounded-full px-3 text-xs font-bold transition"
+                      x-text="s.name"></button>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- Inline + Supplier Baru -->
+            <div class="border-t border-[var(--border-subtle)] pt-4">
+              <button
+                type="button"
+                @click="triageInlineOpen = !triageInlineOpen"
+                class="inline-flex min-h-[38px] items-center rounded-full bg-[var(--wise-mint)] px-4 text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+                <span x-text="triageInlineOpen ? 'Tutup Form Supplier Baru' : '+ Supplier Baru'"></span>
+              </button>
+
+              <div x-show="triageInlineOpen" class="mt-3 space-y-3 rounded-2xl bg-[var(--canvas-subtle)] p-4">
+                <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Tambah Supplier Cepat</p>
+                <div>
+                  <label for="ti-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Supplier *</label>
+                  <input
+                    id="ti-name"
+                    x-model="triageInlineForm.name"
+                    type="text"
+                    placeholder="Contoh: CV. Berkah Mandiri"
+                    @keydown.enter.prevent="createInlineSupplier()"
+                    class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="ti-phone" class="block text-xs font-medium text-[var(--text-muted)]">No. WA (opsional)</label>
+                    <input
+                      id="ti-phone"
+                      x-model="triageInlineForm.phone"
+                      type="tel"
+                      inputmode="tel"
+                      data-clarity-mask="true"
+                      placeholder="0812-xxxx-xxxx"
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm tabular-nums text-[var(--text-primary)]">
+                  </div>
+                  <div>
+                    <label for="ti-address" class="block text-xs font-medium text-[var(--text-muted)]">Alamat (opsional)</label>
+                    <input
+                      id="ti-address"
+                      x-model="triageInlineForm.address"
+                      type="text"
+                      placeholder="Jl. ..."
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  @click="createInlineSupplier()"
+                  :disabled="supplierSubmitting"
+                  class="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#163300] px-4 text-xs font-bold text-white transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 dark:bg-[#9FE870] dark:text-[#163300]">
+                  <svg x-show="supplierSubmitting" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+                  <span x-text="supplierSubmitting ? 'Menyimpan...' : 'Simpan & Pilih Supplier'"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 lg:px-6">
+        <button
+          type="button"
+          @click="closeSupplierTriage()"
+          class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+          Batal
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="skipTriage()"
+            class="min-h-[42px] rounded-full border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-4 text-xs font-bold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]">
+            Lewati ›
+          </button>
+          <button
+            type="button"
+            @click="saveAndNextTriage()"
+            :disabled="triageSubmitting"
+            class="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50">
+            <svg x-show="triageSubmitting" class="h-4 w-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+            <span x-text="triageSubmitting ? 'Menyimpan...' : 'Simpan & Lanjut ›'"></span>
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- MASTER SUPPLIER CREATE / EDIT DIALOG                        -->
+    <!-- =========================================================== -->
+    <dialog x-ref="supplierDialog" closedby="any" @cancel.prevent="closeSupplierDialog()" aria-labelledby="sup-dlg-title" class="wise-sheet wise-modal-compact">
+      <div class="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase">MASTER SUPPLIER</p>
+          <h1 id="sup-dlg-title" class="truncate text-lg font-extrabold tracking-tight text-[var(--text-primary)]" x-text="supplierForm.name.trim() || (supplierForm.id ? 'Edit Supplier' : 'Supplier Baru')"></h1>
+          <p class="text-[11px] text-[var(--text-muted)]" x-text="supplierForm.id ? 'Perbarui kontak & alamat pemasok' : 'Tambah toko pemasok untuk faktur kulakan'"></p>
+        </div>
+        <button type="button" @click="closeSupplierDialog()" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
+      </div>
+      <form @submit.prevent="saveSupplier()" class="space-y-3 p-5">
+        <div>
+          <label for="sf-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Supplier *</label>
+          <input
+            id="sf-name"
+            x-model="supplierForm.name"
+            type="text"
+            required
+            placeholder="Contoh: Toko Sumber Rejeki"
+            class="mt-1 min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-sm text-[var(--text-primary)]">
+        </div>
+        <div>
+          <label for="sf-phone" class="block text-xs font-medium text-[var(--text-muted)]">Nomor WhatsApp</label>
+          <input
+            id="sf-phone"
+            x-model="supplierForm.phone"
+            type="tel"
+            inputmode="tel"
+            data-clarity-mask="true"
+            placeholder="0812..."
+            class="mt-1 min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-sm tabular-nums text-[var(--text-primary)]">
+        </div>
+        <div>
+          <label for="sf-address" class="block text-xs font-medium text-[var(--text-muted)]">Alamat</label>
+          <input
+            id="sf-address"
+            x-model="supplierForm.address"
+            type="text"
+            placeholder="Jl. Ahmad Yani No. 12"
+            class="mt-1 min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-sm text-[var(--text-primary)]">
+        </div>
+        <div>
+          <label for="sf-notes" class="block text-xs font-medium text-[var(--text-muted)]">Catatan</label>
+          <textarea
+            id="sf-notes"
+            x-model="supplierForm.notes"
+            rows="2"
+            placeholder="Jadwal kirim, rekening, atau info tempo"
+            class="mt-1 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)]"></textarea>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            @click="closeSupplierDialog()"
+            class="min-h-[46px] flex-1 rounded-xl bg-[var(--canvas-subtle)] text-sm font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+            Batal
+          </button>
+          <button
+            type="submit"
+            :disabled="supplierSubmitting"
+            class="inline-flex min-h-[46px] flex-[2] items-center justify-center gap-2 rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50">
+            <svg x-show="supplierSubmitting" class="h-4 w-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+            <span x-text="supplierSubmitting ? 'Menyimpan...' : 'Simpan Supplier'"></span>
+          </button>
+        </div>
       </form>
     </dialog>
 
