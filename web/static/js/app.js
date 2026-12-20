@@ -1538,24 +1538,16 @@ export function createPosApp() {
     },
 
     tidyGachaOpen() {
-      // Aksi cepat: buka tab Barang dengan pencarian difokuskan ke kandidat ini.
-      // Barang yang belum dicek ditahan dulu lewat Cek Cepat Barang.
+      // Aksi cepat 1-klik: langsung buka Cek Cepat di Beranda tanpa pindah tab.
       const cur = this.tidyGacha.current;
       if (!cur) return;
       const prod = this.products.find((p) => String(p.id) === String(cur.id));
-      if (
-        this.holdForQuickCheck(prod, 'gacha_quick_edit', () => {
-          this.tidyGachaMarkDone();
-        })
-      ) {
+      if (!prod) return;
+      if (!this.canQuickCheck()) {
+        this.pushToast(`"${prod.name}" perlu dicek oleh Owner/Manager.`);
         return;
       }
-      this.activeTab = 'barang';
-      this.stockSearchQuery = cur.name;
-      this.stockStatusFilter = 'ALL';
-      this.auditFilter = 'ALL';
-      this.rackFilter = 'ALL';
-      this.catalogFilterOpen = false;
+      this.openQuickCheckDialog(prod, 'beranda_tidy', () => this.tidyGachaMarkDone());
     },
 
     tidyGachaMarkDone() {
