@@ -24,7 +24,7 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220d">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
   <script type="module" src="./static/js/app.js?v=20261215c"></script>
@@ -4218,7 +4218,7 @@
         <div class="mx-auto flex w-full max-w-[1140px] items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
             <button type="button" @click="closeDialog('addProductDialog')" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">← Kembali</button>
-            <h1 id="addprod-title" class="truncate text-base font-bold">Tambah Barang Baru</h1>
+            <h1 id="addprod-title" class="truncate text-lg font-bold">Tambah Barang Baru</h1>
           </div>
         </div>
       </div>
@@ -4254,16 +4254,16 @@
 
         <div>
           <label for="ap-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Barang *</label>
-          <input id="ap-name" x-model="addProductForm.name" type="text" required placeholder="Contoh: Cup Puding 150ml Kotak" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold">
+          <input id="ap-name" x-model="addProductForm.name" type="text" required placeholder="Contoh: Cup Puding 150ml Kotak" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 min-h-[42px] text-sm font-medium">
         </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="ap-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Barang / Alias</label>
-            <input id="ap-alias" x-model="addProductForm.alias" type="text" placeholder="Contoh: segitiga, avi, 150ml" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs">
+            <input id="ap-alias" x-model="addProductForm.alias" type="text" placeholder="Contoh: segitiga, avi, 150ml" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 min-h-[42px] text-sm font-medium">
           </div>
           <div class="relative" @click="openComboMenu('ap-rack')" @click.outside="closeComboMenu('ap-rack')">
             <label for="ap-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
-            <input id="ap-rack" x-model="addProductForm.rack" @focus="openComboMenu('ap-rack')" @input="onComboInput('ap-rack', $event.target.value)" @keydown.escape="closeComboMenu('ap-rack')" type="text" placeholder="RAK A1" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 text-xs font-mono uppercase">
+            <input id="ap-rack" x-model="addProductForm.rack" @focus="openComboMenu('ap-rack')" @input="onComboInput('ap-rack', $event.target.value)" @keydown.escape="closeComboMenu('ap-rack')" type="text" placeholder="RAK A1" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono uppercase min-h-[42px] text-sm font-medium">
             <span class="pointer-events-none absolute top-[38px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
             <template x-if="comboIsOpen('ap-rack')">
               <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
@@ -4280,12 +4280,12 @@
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label for="ap-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP (Modal)</label>
-            <input id="ap-cost" x-model="addProductForm.cost_price" @input="formatMoneyInput(addProductForm, 'cost_price', $event)" type="text" inputmode="numeric" placeholder="12.000" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs tabular-nums">
+            <input id="ap-cost" x-model="addProductForm.cost_price" @input="formatMoneyInput(addProductForm, 'cost_price', $event)" type="text" inputmode="numeric" placeholder="12.000" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
           <div>
             <label for="ap-stock" class="block text-xs font-medium text-[var(--text-muted)]">Stok Awal</label>
             <template x-if="!addProductForm.track_expiry">
-              <input id="ap-stock" x-model="addProductForm.stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs tabular-nums">
+              <input id="ap-stock" x-model="addProductForm.stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
             </template>
             <template x-if="addProductForm.track_expiry">
               <div class="mt-1 flex min-h-[42px] items-center rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-extrabold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formBatchesTotalStock(addProductForm) + ' (auto)'"></div>
@@ -4293,7 +4293,7 @@
           </div>
           <div>
             <label for="ap-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Menipis</label>
-            <input id="ap-min" x-model="addProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs tabular-nums">
+            <input id="ap-min" x-model="addProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
         </div>
 
@@ -4301,7 +4301,7 @@
         <div class="space-y-2.5 py-1">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <div class="text-xs font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
+              <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
               <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
             </div>
             <button
@@ -4328,19 +4328,19 @@
                     </div>
                     <div class="grid grid-cols-3 gap-2">
                       <div>
-                        <label :for="'ap-b-exp-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">Tgl EXP *</label>
-                        <input :id="'ap-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs">
+                        <label :for="'ap-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP *</label>
+                        <input :id="'ap-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
                       </div>
                       <div>
-                        <label :for="'ap-b-qty-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">Sisa Stok</label>
-                        <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums">
+                        <label :for="'ap-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa Stok</label>
+                        <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                       </div>
                       <div>
-                        <label :for="'ap-b-cost-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">HPP Batch</label>
-                        <input :id="'ap-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                        <label :for="'ap-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
+                        <input :id="'ap-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                       </div>
                     </div>
-                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="min-h-[36px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs">
+                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
                   </div>
                 </template>
               </div>
@@ -4356,7 +4356,7 @@
         <!-- Dynamic Multi-Unit Editor (1, 2, 3, dst.) -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-[var(--text-primary)]">Satuan &amp; Harga Jual</span>
+            <span class="text-sm font-bold text-[var(--text-primary)]">Satuan &amp; Harga Jual</span>
             <span class="text-[11px] text-[var(--text-muted)]">Pilih saran atau ketik bebas</span>
           </div>
           <p class="text-[11px] leading-relaxed text-[var(--text-muted)]">
@@ -4374,8 +4374,8 @@
                 </div>
                 <div class="grid grid-cols-3 gap-2">
                   <div class="relative" @click="openComboMenu('ap-unit-' + idx)" @click.outside="closeComboMenu('ap-unit-' + idx)">
-                    <label :for="'ap-u-name-' + idx" class="block text-[11px] text-[var(--text-muted)]">Nama Satuan *</label>
-                    <input :id="'ap-u-name-' + idx" x-model="u.unit" @focus="openComboMenu('ap-unit-' + idx)" @input="onComboInput('ap-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ap-unit-' + idx)" type="text" placeholder="PAK" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 text-xs font-bold uppercase">
+                    <label :for="'ap-u-name-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Nama Satuan *</label>
+                    <input :id="'ap-u-name-' + idx" x-model="u.unit" @focus="openComboMenu('ap-unit-' + idx)" @input="onComboInput('ap-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ap-unit-' + idx)" type="text" placeholder="PAK" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 uppercase min-h-[42px] text-sm font-medium">
                     <span class="pointer-events-none absolute top-[36px] right-2 text-[var(--text-muted)]" aria-hidden="true">▾</span>
                     <template x-if="comboIsOpen('ap-unit-' + idx)">
                       <div class="absolute left-0 z-40 mt-1 max-h-48 w-40 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
@@ -4389,22 +4389,22 @@
                     </template>
                   </div>
                   <div>
-                    <label :for="'ap-u-conv-' + idx" class="block text-[11px] text-[var(--text-muted)]">Isi / Konversi *</label>
-                    <input :id="'ap-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" placeholder="1" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ap-u-conv-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Isi / Konversi *</label>
+                    <input :id="'ap-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" placeholder="1" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
-                    <label :for="'ap-u-ret-' + idx" class="block text-[11px] text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
-                    <input :id="'ap-u-ret-' + idx" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" :placeholder="Number(u.conversion) > 1 ? 'Auto = Satuan Dasar × Isi' : '15.000'" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums">
+                    <label :for="'ap-u-ret-' + idx" class="block text-xs font-medium text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
+                    <input :id="'ap-u-ret-' + idx" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" :placeholder="Number(u.conversion) > 1 ? 'Auto = Satuan Dasar × Isi' : '15.000'" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
-                    <label :for="'ap-u-min-' + idx" class="block text-[11px] text-[var(--text-muted)]">Min. Beli Grosir (opsional)</label>
-                    <input :id="'ap-u-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Kosong = tanpa grosir" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ap-u-min-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Min. Beli Grosir (opsional)</label>
+                    <input :id="'ap-u-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
-                    <label :for="'ap-u-ws-' + idx" class="block text-[11px] text-[var(--text-muted)]">Harga Grosir (opsional)</label>
-                    <input :id="'ap-u-ws-' + idx" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tanpa grosir" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ap-u-ws-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Harga Grosir (opsional)</label>
+                    <input :id="'ap-u-ws-' + idx" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                 </div>
               </div>
@@ -4423,8 +4423,8 @@
       </div>
       </div>
       <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
-        <div class="mx-auto w-full max-w-[1140px]">
-          <button type="submit" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Barang Baru</button>
+        <div class="mx-auto flex w-full max-w-[1140px] justify-end">
+          <button type="submit" class="min-h-[48px] w-full lg:w-auto lg:min-w-[220px] rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Barang Baru</button>
         </div>
       </div>
       </form>
@@ -4647,7 +4647,7 @@
           <div class="flex min-w-0 items-center gap-3">
             <button type="button" @click="closeDialog('editProductDialog')" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">← Kembali</button>
             <div class="min-w-0">
-              <h1 id="edit-prod-title" class="truncate text-base font-bold">Edit Barang</h1>
+              <h1 id="edit-prod-title" class="truncate text-lg font-bold">Edit Barang</h1>
               <p class="truncate font-mono text-xs text-[var(--text-muted)]" x-text="editProductForm.sku"></p>
             </div>
           </div>
@@ -4696,16 +4696,16 @@
 
         <div>
           <label for="ep-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Barang *</label>
-          <input id="ep-name" x-model="editProductForm.name" type="text" required class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold">
+          <input id="ep-name" x-model="editProductForm.name" type="text" required class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 min-h-[42px] text-sm font-medium">
         </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="ep-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Barang / Alias</label>
-            <input id="ep-alias" x-model="editProductForm.alias" type="text" placeholder="Contoh: segitiga, avi" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs">
+            <input id="ep-alias" x-model="editProductForm.alias" type="text" placeholder="Contoh: segitiga, avi" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 min-h-[42px] text-sm font-medium">
           </div>
           <div class="relative" @click="openComboMenu('ep-rack')" @click.outside="closeComboMenu('ep-rack')">
             <label for="ep-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
-            <input id="ep-rack" x-model="editProductForm.rack" @focus="openComboMenu('ep-rack')" @input="onComboInput('ep-rack', $event.target.value)" @keydown.escape="closeComboMenu('ep-rack')" type="text" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 text-xs font-mono uppercase">
+            <input id="ep-rack" x-model="editProductForm.rack" @focus="openComboMenu('ep-rack')" @input="onComboInput('ep-rack', $event.target.value)" @keydown.escape="closeComboMenu('ep-rack')" type="text" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono uppercase min-h-[42px] text-sm font-medium">
             <span class="pointer-events-none absolute top-[38px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
             <template x-if="comboIsOpen('ep-rack')">
               <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
@@ -4722,11 +4722,11 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP / Modal Terbaru (Rp)</label>
-            <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold tabular-nums">
+            <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
           <div>
             <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Menipis</label>
-            <input id="ep-min" x-model="editProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs tabular-nums">
+            <input id="ep-min" x-model="editProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
         </div>
 
@@ -4734,7 +4734,7 @@
         <div class="space-y-2.5 py-1">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <div class="text-xs font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
+              <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
               <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
             </div>
             <button
@@ -4780,19 +4780,19 @@
                     </div>
                     <div class="grid grid-cols-3 gap-2">
                       <div>
-                        <label :for="'ep-b-exp-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">Tgl EXP *</label>
-                        <input :id="'ep-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs">
+                        <label :for="'ep-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP *</label>
+                        <input :id="'ep-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
                       </div>
                       <div>
-                        <label :for="'ep-b-qty-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
-                        <input :id="'ep-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums">
+                        <label :for="'ep-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
+                        <input :id="'ep-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                       </div>
                       <div>
-                        <label :for="'ep-b-cost-' + bIdx" class="block text-[11px] text-[var(--text-muted)]">HPP Batch</label>
-                        <input :id="'ep-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                        <label :for="'ep-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
+                        <input :id="'ep-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                       </div>
                     </div>
-                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="min-h-[36px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs">
+                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
                   </div>
                 </template>
               </div>
@@ -4807,7 +4807,7 @@
       <div class="space-y-4 lg:col-span-6">
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-[var(--text-primary)]">Satuan &amp; Harga Jual</span>
+            <span class="text-sm font-bold text-[var(--text-primary)]">Satuan &amp; Harga Jual</span>
             <span class="text-[11px] text-[var(--text-muted)]">Bisa edit satuan, isi &amp; tambah lagi</span>
           </div>
           <div class="divide-y divide-[var(--border-subtle)]">
@@ -4821,8 +4821,8 @@
                 </div>
                 <div class="grid grid-cols-3 gap-2">
                   <div class="relative" @click="openComboMenu('ep-unit-' + idx)" @click.outside="closeComboMenu('ep-unit-' + idx)">
-                    <label :for="'ep-u-name-' + idx" class="block text-[11px] text-[var(--text-muted)]">Nama Satuan *</label>
-                    <input :id="'ep-u-name-' + idx" x-model="u.unit" @focus="openComboMenu('ep-unit-' + idx)" @input="onComboInput('ep-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ep-unit-' + idx)" type="text" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 text-xs font-bold uppercase">
+                    <label :for="'ep-u-name-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Nama Satuan *</label>
+                    <input :id="'ep-u-name-' + idx" x-model="u.unit" @focus="openComboMenu('ep-unit-' + idx)" @input="onComboInput('ep-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ep-unit-' + idx)" type="text" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 uppercase min-h-[42px] text-sm font-medium">
                     <span class="pointer-events-none absolute top-[36px] right-2 text-[var(--text-muted)]" aria-hidden="true">▾</span>
                     <template x-if="comboIsOpen('ep-unit-' + idx)">
                       <div class="absolute left-0 z-40 mt-1 max-h-48 w-40 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
@@ -4836,22 +4836,22 @@
                     </template>
                   </div>
                   <div>
-                    <label :for="'ep-u-conv-' + idx" class="block text-[11px] text-[var(--text-muted)]">Isi / Konversi *</label>
-                    <input :id="'ep-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ep-u-conv-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Isi / Konversi *</label>
+                    <input :id="'ep-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
-                    <label :for="'ep-ret-' + idx" class="block text-[11px] text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
-                    <input :id="'ep-ret-' + idx" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" :placeholder="Number(u.conversion) > 1 ? 'Auto = PCS × Isi' : ''" class="mt-1 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums">
+                    <label :for="'ep-ret-' + idx" class="block text-xs font-medium text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
+                    <input :id="'ep-ret-' + idx" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" :placeholder="Number(u.conversion) > 1 ? 'Auto = PCS × Isi' : ''" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
-                    <label :for="'ep-min-' + idx" class="block text-[11px] text-[var(--text-muted)]">Min. Beli Grosir</label>
-                    <input :id="'ep-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Kosong = tanpa grosir" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ep-min-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Min. Beli Grosir</label>
+                    <input :id="'ep-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
-                    <label :for="'ep-ws-' + idx" class="block text-[11px] text-[var(--text-muted)]">Harga Grosir</label>
-                    <input :id="'ep-ws-' + idx" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tanpa grosir" class="mt-1 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <label :for="'ep-ws-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Harga Grosir</label>
+                    <input :id="'ep-ws-' + idx" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                 </div>
               </div>
@@ -4865,7 +4865,7 @@
 
         <div class="flex items-center justify-between py-1 text-xs">
           <div>
-            <div class="font-semibold text-[var(--text-primary)]">Status di Kasir</div>
+            <div class="text-sm font-bold text-[var(--text-primary)]">Status di Kasir</div>
             <div class="text-[var(--text-muted)]" x-text="editProductForm.is_active ? 'Tampil di pencarian kasir' : 'Diarsipkan (disembunyikan dari kasir)'"></div>
           </div>
           <button
@@ -4879,7 +4879,7 @@
 
         <template x-if="productChangesFor(editProductForm.id).length > 0">
           <div>
-            <h2 class="text-xs font-bold tracking-wide text-[var(--text-muted)] uppercase">Riwayat Perubahan Barang</h2>
+            <h2 class="text-sm font-bold text-[var(--text-primary)]">Riwayat Perubahan Barang</h2>
             <ul class="mt-2 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               <template x-for="ch in productChangesFor(editProductForm.id).slice(0, 6)" :key="ch.id">
                 <li class="flex items-start justify-between gap-2 py-2 text-xs">
@@ -4901,8 +4901,8 @@
       </div>
       </div>
       <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
-        <div class="mx-auto w-full max-w-[1140px]">
-          <button type="submit" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Perubahan Barang</button>
+        <div class="mx-auto flex w-full max-w-[1140px] justify-end">
+          <button type="submit" class="min-h-[48px] w-full lg:w-auto lg:min-w-[220px] rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Perubahan Barang</button>
         </div>
       </div>
       </form>
