@@ -24,7 +24,7 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220c">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
   <script type="module" src="./static/js/app.js?v=20261215c"></script>
@@ -4070,7 +4070,7 @@
         <button type="button" @click="closeDialog('shiftDetailDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
       <template x-if="activeShiftDetail">
-        <div class="space-y-4 overflow-y-auto p-5 text-sm">
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm">
           <div class="divide-y divide-[var(--border-subtle)] rounded-2xl bg-[var(--canvas-subtle)] px-4 text-xs">
             <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Modal Awal</span><strong class="tabular-nums" data-clarity-mask="true" x-text="formatRp(activeShiftDetail.opening_cash)"></strong></div>
             <div class="flex justify-between py-2.5"><span class="text-[var(--text-muted)]">Tunai Masuk (Penjualan &amp; DP)</span><strong class="tabular-nums text-[var(--status-paid)]" x-text="'+' + formatRp(shiftBreakdown(activeShiftDetail).cashInTotal)"></strong></div>
@@ -4151,7 +4151,7 @@
         <button type="button" @click="closeDialog('productDetailDialog')" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
       <template x-if="activeProductDetail">
-        <div class="space-y-4 overflow-y-auto p-5 text-sm">
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm">
           <template x-if="activeProductDetail.photo_url">
             <button type="button" @click="openPhotoLightbox(activeProductDetail)" class="block w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)]">
               <img :src="activeProductDetail.photo_url" :alt="activeProductDetail.name" class="mx-auto max-h-48 w-full object-contain">
@@ -4218,7 +4218,8 @@
         <h1 id="addprod-title" class="text-base font-bold">Tambah Barang Baru</h1>
         <button type="button" @click="closeDialog('addProductDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
-      <form @submit.prevent="submitAddProduct()" class="space-y-3.5 overflow-y-auto p-5">
+      <form @submit.prevent="submitAddProduct()" class="flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5">
         <p class="text-xs text-[var(--text-muted)]">Foto opsional (otomatis dikompresi WebP). Aktifkan toggle kadaluarsa khusus untuk bahan pangan/kue.</p>
 
         <!-- Optional Product Photo Upload (WebP) -->
@@ -4410,7 +4411,10 @@
         <template x-if="addProductForm.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="addProductForm.error"></p>
         </template>
+      </div>
+      <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <button type="submit" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Barang Baru</button>
+      </div>
       </form>
     </dialog>
 
@@ -4641,7 +4645,8 @@
           <button type="button" @click="closeDialog('editProductDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
         </div>
       </div>
-      <form @submit.prevent="submitEditProduct()" class="space-y-3.5 overflow-y-auto p-5">
+      <form @submit.prevent="submitEditProduct()" class="flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5">
         <div class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-4 py-2.5 text-xs">
           <span class="text-[var(--text-muted)]">Sisa Stok Saat Ini</span>
           <strong class="text-sm font-extrabold tabular-nums text-[var(--text-primary)]" x-text="((editProductForm.track_expiry || editProductForm.batches.length > 0) ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit"></strong>
@@ -4872,7 +4877,10 @@
         <template x-if="editProductForm.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="editProductForm.error"></p>
         </template>
+      </div>
+      <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <button type="submit" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Perubahan Barang</button>
+      </div>
       </form>
     </dialog>
 
@@ -4882,7 +4890,8 @@
         <h1 id="stockin-title" class="text-base font-bold">Stok Masuk Cepat</h1>
         <button type="button" @click="closeDialog('stockInDialog')" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>
-      <form @submit.prevent="submitStockIn()" class="space-y-3 overflow-y-auto p-5">
+      <form @submit.prevent="submitStockIn()" class="flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
         <div class="relative" @click.outside="closeStockInProductCombo()">
           <label for="si-prod" class="block text-xs font-medium text-[var(--text-muted)]">Barang</label>
           <input
@@ -4960,7 +4969,10 @@
         <template x-if="stockInForm.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="stockInForm.error"></p>
         </template>
+      </div>
+      <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <button type="submit" :disabled="isSubmitting" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Stok Masuk</button>
+      </div>
       </form>
     </dialog>
 
@@ -4978,7 +4990,8 @@
           <button type="button" @click="closeQuickCheckDialog()" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
         </div>
       </div>
-      <form @submit.prevent="submitQuickCheck()" class="space-y-3 overflow-y-auto p-5">
+      <form @submit.prevent="submitQuickCheck()" class="flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
         <div class="grid grid-cols-2 gap-3">
           <div class="relative" @click="openComboMenu('qc-unit')" @click.outside="closeComboMenu('qc-unit')">
             <label for="qc-unit" class="block text-xs font-medium text-[var(--text-muted)]">Nama Satuan *</label>
@@ -5041,9 +5054,12 @@
         <template x-if="quickCheck.error">
           <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="quickCheck.error"></p>
         </template>
+      </div>
+      <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <button type="submit" :disabled="quickCheck.saving" :class="quickCheck.saving ? 'opacity-50 pointer-events-none' : ''" class="min-h-[48px] w-full rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">
           <span x-text="quickCheckSubmitLabel"></span>
         </button>
+      </div>
       </form>
     </dialog>
 
