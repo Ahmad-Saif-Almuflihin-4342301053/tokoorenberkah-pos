@@ -1279,7 +1279,7 @@
           </template>
 
           <!-- ===================================================== -->
-          <!-- KAMAR 4: BARANG & STOK (Kode Spidol + Tambah Barang)  -->
+          <!-- KAMAR 4: BARANG & STOK (Kode Barang + Tambah Barang)  -->
           <!-- ===================================================== -->
           <template x-if="activeTab === 'barang'">
             <section aria-labelledby="h-barang" class="space-y-4">
@@ -1295,7 +1295,7 @@
 
               <div class="flex items-center gap-2">
                 <div class="flex min-w-0 flex-1 items-center gap-1 rounded-2xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] pr-1.5">
-                  <label for="stok-search" class="visually-hidden">Cari nama barang, kode spidol, atau rak</label>
+                  <label for="stok-search" class="visually-hidden">Cari nama barang, kode barang, atau rak</label>
                   <input
                     id="stok-search"
                     x-model.debounce.250ms="stockSearchQuery"
@@ -1303,7 +1303,7 @@
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    placeholder="Cari barang, spidol, rak..."
+                    placeholder="Cari barang, kode, rak..."
                     class="min-h-[44px] w-full bg-transparent px-3.5 text-sm text-[var(--text-primary)] focus:outline-none">
                   <button
                     type="button"
@@ -1445,7 +1445,7 @@
                     <div>
                       <div class="text-base font-extrabold text-[var(--text-primary)]" x-text="activeProductDetail.name"></div>
                       <div class="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                        <span x-text="activeProductDetail.rack + (activeProductDetail.alias ? ' · Spidol: ' + activeProductDetail.alias : '')"></span>
+                        <span x-text="activeProductDetail.rack + (activeProductDetail.alias ? ' · Kode: ' + activeProductDetail.alias : '')"></span>
                         <span x-show="role === 'OWNER'" data-clarity-mask="true" x-text="' · HPP: ' + formatRp(activeProductDetail.cost_price)"></span>
                       </div>
                     </div>
@@ -1501,7 +1501,7 @@
               <div x-show="filteredProducts.length > 0 && catalogViewMode === 'list'">
                 <!-- Calm 5-Column Header (Desktop Only) -->
                 <div class="hidden lg:grid lg:grid-cols-12 lg:gap-3 lg:border-b lg:border-[var(--border-subtle)] lg:px-2 lg:py-2 lg:text-[11px] lg:font-bold lg:tracking-wider lg:text-[var(--text-muted)] lg:uppercase">
-                  <div class="col-span-5">Barang &amp; Spidol</div>
+                  <div class="col-span-5">Barang &amp; Kode</div>
                   <div class="col-span-2">Rak</div>
                   <div class="col-span-2 text-right">Harga Jual</div>
                   <div class="col-span-2 text-right">Stok</div>
@@ -1548,7 +1548,7 @@
                                 </div>
                               </div>
                               <!-- Desktop alias subtitle -->
-                              <div class="hidden truncate text-[11px] text-[var(--text-muted)] lg:block" x-text="p.alias ? 'Spidol: ' + p.alias : p.sku"></div>
+                              <div class="hidden truncate text-[11px] text-[var(--text-muted)] lg:block" x-text="p.alias ? 'Kode: ' + p.alias : p.sku"></div>
                               <!-- Mobile 2nd row -->
                               <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums lg:hidden">
                                 <span class="min-w-0 truncate text-[var(--text-muted)]">
@@ -2793,7 +2793,7 @@
 
                       <search>
                         <form @submit.prevent="submitSearch($event)" :class="searchShake ? 'animate-shake border-[var(--status-unpaid)]' : 'border-[var(--border-strong)]'" class="flex items-center gap-1.5 rounded-2xl border bg-[var(--canvas-bg)] p-1.5">
-                          <label for="kasir-search-desktop" class="visually-hidden">Cari nama barang, kode spidol, atau 2 dus cup</label>
+                          <label for="kasir-search-desktop" class="visually-hidden">Cari nama barang, kode barang, atau 2 dus cup</label>
                           <input
                             id="kasir-search-desktop"
                             x-ref="desktopSearchInput"
@@ -3129,7 +3129,7 @@
 
                     <template x-if="cart.length === 0">
                       <div class="border-y border-[var(--border-subtle)] py-10 text-center text-xs text-[var(--text-muted)]">
-                        Keranjang masih kosong. Klik barang atau ketik kode spidol di sebelah kiri.
+                        Keranjang masih kosong. Klik barang atau ketik kode barang di sebelah kiri.
                       </div>
                     </template>
 
@@ -3352,7 +3352,7 @@
 
             <search>
               <form @submit.prevent="submitSearch($event)" :class="searchShake ? 'animate-shake border-[var(--status-unpaid)]' : 'border-[var(--border-strong)]'" class="flex items-center gap-1.5 rounded-2xl border bg-[var(--canvas-bg)] p-1.5">
-                <label for="kasir-search" class="visually-hidden">Cari nama barang, kode spidol seperti segitiga atau avi, atau 2 dus cup</label>
+                <label for="kasir-search" class="visually-hidden">Cari nama barang, kode barang seperti segitiga atau avi, atau 2 dus cup</label>
                 <input
                   id="kasir-search"
                   x-ref="searchInput"
@@ -3591,7 +3591,7 @@
           <!-- Pinned Bottom Footer Step 1 -->
           <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
             <template x-if="cart.length === 0">
-              <p class="text-center text-xs text-[var(--text-muted)]">Ketuk barang atau ketik kode spidol seperti <code class="font-mono font-semibold text-[var(--text-primary)]">segitiga</code> / <code class="font-mono font-semibold text-[var(--text-primary)]">2 dus cup</code>.</p>
+              <p class="text-center text-xs text-[var(--text-muted)]">Ketuk barang atau ketik kode barang seperti <code class="font-mono font-semibold text-[var(--text-primary)]">segitiga</code> / <code class="font-mono font-semibold text-[var(--text-primary)]">2 dus cup</code>.</p>
             </template>
             <template x-if="cart.length > 0">
               <div class="flex items-center gap-2.5">
@@ -4133,7 +4133,7 @@
       <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div class="min-w-0">
           <h1 id="pd-title" class="truncate text-base font-bold" x-text="activeProductDetail?.name || 'Detail Barang'"></h1>
-          <p class="font-mono text-xs text-[var(--text-muted)]" x-text="(activeProductDetail?.rack || '') + (activeProductDetail?.alias ? ' · Spidol: ' + activeProductDetail.alias : '')"></p>
+          <p class="font-mono text-xs text-[var(--text-muted)]" x-text="(activeProductDetail?.rack || '') + (activeProductDetail?.alias ? ' · Kode: ' + activeProductDetail.alias : '')"></p>
           <template x-if="isUnaudited(activeProductDetail)">
             <span class="mt-1 inline-block rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--status-pending)]">Belum Dicek</span>
           </template>
@@ -4241,7 +4241,7 @@
         </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label for="ap-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Spidol / Alias</label>
+            <label for="ap-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Barang / Alias</label>
             <input id="ap-alias" x-model="addProductForm.alias" type="text" placeholder="Contoh: segitiga, avi, 150ml" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs">
           </div>
           <div class="relative" @click="openComboMenu('ap-rack')" @click.outside="closeComboMenu('ap-rack')">
@@ -4684,7 +4684,7 @@
         </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label for="ep-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Spidol / Alias</label>
+            <label for="ep-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode Barang / Alias</label>
             <input id="ep-alias" x-model="editProductForm.alias" type="text" placeholder="Contoh: segitiga, avi" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-xs">
           </div>
           <div class="relative" @click="openComboMenu('ep-rack')" @click.outside="closeComboMenu('ep-rack')">
@@ -5281,7 +5281,7 @@
       <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div class="min-w-0">
           <h1 id="plb-title" class="truncate text-base font-bold" x-text="activeLightboxProduct?.name || 'Foto Barang'"></h1>
-          <p class="truncate font-mono text-xs text-[var(--text-muted)]" x-text="(activeLightboxProduct?.rack || '') + (activeLightboxProduct?.alias ? ' · Spidol: ' + activeLightboxProduct.alias : '')"></p>
+          <p class="truncate font-mono text-xs text-[var(--text-muted)]" x-text="(activeLightboxProduct?.rack || '') + (activeLightboxProduct?.alias ? ' · Kode: ' + activeLightboxProduct.alias : '')"></p>
         </div>
         <button type="button" @click="closeDialog('photoLightboxDialog')" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
       </div>

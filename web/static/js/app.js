@@ -904,7 +904,7 @@ export function buildSalesCsv(reportRows, periodLabel = 'Bulan Ini') {
     'Periode',
     'Kode SKU',
     'Nama Barang',
-    'Kode Spidol / Alias',
+    'Kode Barang / Alias',
     'Lokasi Rak',
     'Status',
     'Satuan Dasar',
@@ -3515,7 +3515,7 @@ export function createPosApp() {
     startVoiceSearch(target = 'cashier') {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
-        this.pushToast('Browser ini belum mendukung pencarian suara — silakan ketik kode spidol.');
+        this.pushToast('Browser ini belum mendukung pencarian suara — silakan ketik kode barang.');
         return;
       }
       if (this.isListeningVoice) return;
@@ -3535,7 +3535,7 @@ export function createPosApp() {
           }
         };
         rec.onerror = () => {
-          this.pushToast('Suara tidak tertangkap — coba ulangi atau ketik kode spidol.');
+          this.pushToast('Suara tidak tertangkap — coba ulangi atau ketik kode barang.');
         };
         rec.onend = () => {
           this.isListeningVoice = false;
