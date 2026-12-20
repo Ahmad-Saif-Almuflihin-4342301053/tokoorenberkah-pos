@@ -158,7 +158,7 @@ dialog.wise-modal {
 
   dialog.wise-modal.wise-modal-wide,
   dialog.wise-sheet.wise-modal-wide {
-    max-width: 48rem;
+    max-width: 54rem;
   }
 
   dialog.wise-modal.wise-modal-pos {
@@ -201,6 +201,27 @@ dialog.wise-sheet[data-sheet-expanded="true"] {
 
 dialog.wise-sheet[data-sheet-dragging="true"] {
   transition: none !important;
+}
+
+dialog.wise-sheet.wise-modal-compact {
+  max-height: 68dvh;
+}
+
+@media (min-width: 1024px) {
+  dialog.wise-sheet.wise-modal-compact {
+    max-width: 26rem;
+  }
+
+  dialog.wise-sheet.wise-drawer-right {
+    margin: 0 0 0 auto;
+    width: 29rem;
+    max-width: 29rem;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: none;
+    border-left: 1px solid var(--border-subtle);
+    border-radius: 0;
+  }
 }
 
 dialog.wise-sheet > form {
