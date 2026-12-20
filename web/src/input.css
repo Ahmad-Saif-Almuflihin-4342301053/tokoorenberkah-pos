@@ -295,6 +295,16 @@ dialog.wise-sheet[data-sheet-dragging="true"] .wise-sheet-drag-header {
   }
 }
 
+dialog.wise-sheet.wise-modal-fullscreen {
+  width: 100dvw;
+  max-width: 100dvw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+}
+
 dialog.wise-sheet[open] {
   display: flex;
   flex-direction: column;
