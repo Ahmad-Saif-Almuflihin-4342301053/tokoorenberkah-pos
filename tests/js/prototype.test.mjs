@@ -1792,3 +1792,83 @@ test('Static check: fetch calls to /api/v1/suppliers and /api/v1/purchases use c
   assert.ok(saveSupplierBlock[0].includes('/api/v1/suppliers'));
   assert.ok(saveSupplierBlock[0].includes("credentials: 'same-origin'"));
 });
+
+test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-detail supplier, drawer stockIn, and safe purchase/customer forms', () => {
+  const htmlPath = path.resolve(process.cwd(), 'web/prototype.html');
+  const html = fs.readFileSync(htmlPath, 'utf8');
+
+  // 1. Desktop sidebar nav has flex-1 min-h-0 overflow-y-auto inside flex-col container
+  const desktopNav = html.match(/<nav aria-label="Navigasi Desktop"[^>]*>/);
+  assert.ok(desktopNav, 'Desktop nav must exist');
+  assert.ok(desktopNav[0].includes('flex-1'));
+  assert.ok(desktopNav[0].includes('min-h-0'));
+  assert.ok(desktopNav[0].includes('overflow-y-auto'));
+
+  // 2. Mobile menu tab uses minimalist divide-y list instead of 2-column card grid
+  const menuSection = html.match(/<template x-if="activeTab === 'menu'">[\s\S]*?<\/section>\s*<\/template>/);
+  assert.ok(menuSection, 'Menu tab template must exist');
+  assert.ok(menuSection[0].includes('divide-y divide-[var(--border-subtle)]'));
+  assert.ok(!menuSection[0].includes('grid-cols-2 gap-3 sm:grid-cols-3'));
+
+  // 3. Supplier tab is Master-Detail 2-col and supplierDialog popup is removed
+  assert.ok(!html.includes('x-ref="supplierDialog"'), 'supplierDialog popup should be removed');
+  const supplierTab = html.match(/<template x-if="can\('can_manage_purchases'\) && activeTab === 'supplier'">[\s\S]*?<\/section>\s*<\/template>/);
+  assert.ok(supplierTab, 'Supplier tab must exist');
+  assert.ok(supplierTab[0].includes('lg:grid-cols-12'));
+  assert.ok(supplierTab[0].includes('supplierEditorOpen'));
+  assert.ok(supplierTab[0].includes('saveSupplier()'));
+
+  // 4. stockInDialog is a right drawer with @close reset, full-area click + chevron, and Clarity masking
+  const stockInMatch = html.match(/<dialog x-ref="stockInDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(stockInMatch, 'stockInDialog must exist');
+  assert.ok(stockInMatch[0].includes('wise-drawer-right'));
+  assert.ok(stockInMatch[0].includes('@close="closeStockInProductCombo()"'));
+  assert.ok(stockInMatch[0].includes('@click="openStockInProductCombo()"'));
+  assert.ok(stockInMatch[0].includes('▾'));
+  const siCostInput = stockInMatch[0].match(/<input id="si-cost"[^>]*>/);
+  assert.ok(siCostInput && siCostInput[0].includes('data-clarity-mask="true"'));
+  assert.ok(stockInMatch[0].includes('data-clarity-mask="true" x-text="\'+\' + stockInConversionPreview.baseQty'));
+
+  // 5. quickCheckDialog resets comboboxes on close
+  const qcTag = html.match(/<dialog x-ref="quickCheckDialog"[^>]*>/);
+  assert.ok(qcTag && qcTag[0].includes("@close=\"closeComboMenu('qc-unit'); closeComboMenu('qc-rack')\""));
+
+  // 6. purchaseDialog uses activeProducts, formatMoneyInput on pdi-cost, @close reset, and locks items when editing
+  const pDlg = html.match(/<dialog x-ref="purchaseDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(pDlg, 'purchaseDialog must exist');
+  assert.ok(pDlg[0].includes('@close="closePurchaseDialog()"'));
+  assert.ok(pDlg[0].includes('x-for="prod in activeProducts"'));
+  assert.ok(!pDlg[0].includes('x-for="prod in products"'));
+  const pdiCost = pDlg[0].match(/<input[\s\S]*?id="pdi-cost"[\s\S]*?>/);
+  assert.ok(pdiCost, 'pdi-cost input must exist');
+  assert.ok(pdiCost[0].includes('type="text"'));
+  assert.ok(pdiCost[0].includes("formatMoneyInput(purchaseDraftItem, 'unit_cost', $event)"));
+  assert.ok(pDlg[0].includes('x-show="!purchaseForm.id"'));
+
+  // 7. supplierTriageDialog also has @close cleanup
+  const triageTag = html.match(/<dialog x-ref="supplierTriageDialog"[^>]*>/);
+  assert.ok(triageTag && triageTag[0].includes('@close="closeSupplierTriage()"'));
+
+  // 8. Pelanggan & Harga places Harga Khusus Barang Tertentu before collapsible Aturan Harga Massal
+  const custTab = html.match(/<template x-if="can\('can_edit_prices'\) && activeTab === 'pelanggan'">[\s\S]*?<\/section>\s*<\/template>/);
+  assert.ok(custTab, 'Pelanggan tab must exist');
+  const specialIdx = custTab[0].indexOf('2. Harga Khusus Barang Tertentu');
+  const massIdx = custTab[0].indexOf('Aturan Harga Massal (Opsional)');
+  assert.ok(specialIdx > 0 && massIdx > specialIdx, 'Harga Khusus Barang Tertentu must appear before Aturan Harga Massal');
+  assert.ok(custTab[0].includes('customerMassRuleOpen'));
+
+  // 9. Runtime safety: openSupplierDialog / closeSupplierDialog work without supplierDialog ref, and customerMassRuleOpen auto-opens for non-NORMAL mode
+  const app = createPosApp();
+  app.openSupplierDialog();
+  assert.equal(app.supplierEditorOpen, true);
+  app.closeSupplierDialog();
+  assert.equal(app.supplierEditorOpen, false);
+  app.customers = [
+    { id: 'c-norm', name: 'Pembeli Biasa', price_markup_pct: 0, default_tier: 'RETAIL', custom_prices: {} },
+    { id: 'c-sppg', name: 'SPPG', price_markup_pct: 10, default_tier: 'RETAIL', custom_prices: {} },
+  ];
+  app.selectEditCustomer('c-norm');
+  assert.equal(app.customerMassRuleOpen, false);
+  app.selectEditCustomer('c-sppg');
+  assert.equal(app.customerMassRuleOpen, true);
+});

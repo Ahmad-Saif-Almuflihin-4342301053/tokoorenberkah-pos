@@ -1555,7 +1555,7 @@ function createEmptyPurchaseDraftItem() {
     raw_item_name: '',
     unit_name: 'pcs',
     qty: 1,
-    unit_cost: 0,
+    unit_cost: '',
     expiry_date: '',
   };
 }
@@ -1724,6 +1724,7 @@ export function createPosApp() {
     triageInlineForm: { name: '', phone: '', address: '' },
     triageSubmitting: false,
     supplierForm: createEmptySupplierForm(),
+    supplierEditorOpen: false,
     supplierSubmitting: false,
     _ordersEtag: '',
     _ordersPollTimer: null,
@@ -1851,6 +1852,7 @@ export function createPosApp() {
     customerProductSearchQuery: '',
     customerProductDropdownOpen: false,
     selectedEditCustomerId: null,
+    customerMassRuleOpen: false,
     customerPriceForm: {
       name: '',
       phone_wa: '',
@@ -4266,6 +4268,7 @@ export function createPosApp() {
         mode = 'WHOLESALE';
       }
       this.selectedEditCustomerId = c.id;
+      this.customerMassRuleOpen = mode !== 'NORMAL';
       this.customerPriceForm = {
         name: c.name || '',
         phone_wa: c.phone_wa || '',
@@ -7695,11 +7698,12 @@ export function createPosApp() {
       } else {
         this.supplierForm = createEmptySupplierForm();
       }
-      this._showRefDialog('supplierDialog');
+      this.supplierEditorOpen = true;
     },
 
     closeSupplierDialog() {
-      this._hideRefDialog('supplierDialog');
+      this.supplierEditorOpen = false;
+      this.supplierForm = createEmptySupplierForm();
     },
 
     async saveSupplier() {
