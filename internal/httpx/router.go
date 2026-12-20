@@ -18,6 +18,7 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/purchases"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/reports"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/shifts"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/storage"
@@ -40,6 +41,7 @@ type RouterDeps struct {
 	Catalog     *catalog.Service
 	Customers   *customers.Service
 	Orders      *orders.Service
+	Purchases   *purchases.Service
 	Shifts      *shifts.Service
 	Reports     *reports.Service
 	MediaStore  storage.Store
@@ -878,6 +880,164 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 				})
 			}
 
+			if deps.Purchases != nil {
+				authed.With(RequireRole("OWNER", "MANAGER")).Route("/suppliers", func(sr chi.Router) {
+					sr.Get("/", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						items, err := deps.Purchases.ListSuppliers(r.Context(), p.TenantID)
+						if err != nil {
+							writeError(w, http.StatusInternalServerError, "suppliers_list_error", "Gagal memuat daftar supplier.")
+							return
+						}
+						writeJSON(w, http.StatusOK, map[string]any{"suppliers": items})
+					})
+
+					sr.Post("/", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						var body purchases.CreateSupplierInput
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+							return
+						}
+						created, err := deps.Purchases.CreateSupplier(r.Context(), p.TenantID, body)
+						if err != nil {
+							writePurchaseError(w, "create_supplier_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusCreated, created)
+					})
+
+					sr.Patch("/{id}", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						supplierID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID supplier tidak valid.")
+							return
+						}
+						var body purchases.UpdateSupplierInput
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+							return
+						}
+						updated, err := deps.Purchases.UpdateSupplier(r.Context(), p.TenantID, supplierID, body)
+						if err != nil {
+							writePurchaseError(w, "update_supplier_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, updated)
+					})
+				})
+
+				authed.With(RequireRole("OWNER", "MANAGER")).Route("/purchases", func(pr chi.Router) {
+					pr.Get("/", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						var supplierID pgtype.UUID
+						if rawSup := strings.TrimSpace(r.URL.Query().Get("supplier_id")); rawSup != "" {
+							parsed, err := db.ParseUUID(rawSup)
+							if err != nil {
+								writeError(w, http.StatusBadRequest, "invalid_supplier_id", "Parameter supplier_id tidak valid.")
+								return
+							}
+							supplierID = parsed
+						}
+						items, err := deps.Purchases.ListPurchases(r.Context(), p.TenantID, purchases.ListPurchasesFilter{
+							Status:     r.URL.Query().Get("status"),
+							SupplierID: supplierID,
+							Limit:      purchases.ParseLimitParam(r.URL.Query().Get("limit")),
+						})
+						if err != nil {
+							writePurchaseError(w, "purchases_list_error", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, map[string]any{"purchases": items})
+					})
+
+					pr.Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+							return
+						}
+						item, err := deps.Purchases.GetPurchase(r.Context(), p.TenantID, purchaseID)
+						if err != nil {
+							writePurchaseError(w, "get_purchase_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, item)
+					})
+
+					pr.Post("/", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						var body purchases.CreatePurchaseInput
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024)).Decode(&body); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+							return
+						}
+						created, err := deps.Purchases.CreatePurchase(r.Context(), p.TenantID, p.UserID, body)
+						if err != nil {
+							writePurchaseError(w, "create_purchase_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusCreated, created)
+					})
+
+					pr.Patch("/{id}", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+							return
+						}
+						var body purchases.UpdatePurchaseInput
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+							return
+						}
+						updated, err := deps.Purchases.UpdatePurchase(r.Context(), p.TenantID, purchaseID, body)
+						if err != nil {
+							writePurchaseError(w, "update_purchase_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, updated)
+					})
+
+					pr.Post("/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+							return
+						}
+						if err := r.ParseMultipartForm(storage.MaxMediaBytes + 4096); err != nil {
+							writeError(w, http.StatusBadRequest, "bad_multipart", "Format upload bukti nota tidak valid.")
+							return
+						}
+						file, hdr, err := r.FormFile("file")
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "missing_file", "Field file wajib diisi.")
+							return
+						}
+						defer file.Close()
+						data, err := io.ReadAll(io.LimitReader(file, storage.MaxMediaBytes+1))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "read_failed", "Gagal membaca file bukti nota.")
+							return
+						}
+						updated, key, err := deps.Purchases.UploadReceiptPhoto(r.Context(), p.TenantID, purchaseID, hdr.Filename, hdr.Header.Get("Content-Type"), data)
+						if err != nil {
+							writePurchaseError(w, "upload_receipt_failed", err)
+							return
+						}
+						writeJSON(w, http.StatusOK, map[string]any{
+							"key":      key,
+							"url":      updated.ReceiptPhotoURL,
+							"purchase": updated,
+						})
+					})
+				})
+			}
+
 			if deps.Reports != nil {
 				authed.With(RequireRole("OWNER", "MANAGER")).Route("/reports", func(rr chi.Router) {
 					rr.Get("/summary", func(w http.ResponseWriter, r *http.Request) {
@@ -989,6 +1149,27 @@ func writeOrderError(w http.ResponseWriter, fallbackCode string, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "qris_not_configured", err.Error())
 	default:
 		writeError(w, http.StatusBadRequest, fallbackCode, err.Error())
+	}
+}
+
+func writePurchaseError(w http.ResponseWriter, fallbackCode string, err error) {
+	switch {
+	case errors.Is(err, purchases.ErrSupplierNotFound):
+		writeError(w, http.StatusNotFound, "supplier_not_found", err.Error())
+	case errors.Is(err, purchases.ErrPurchaseNotFound):
+		writeError(w, http.StatusNotFound, "purchase_not_found", err.Error())
+	case errors.Is(err, purchases.ErrProductNotFound):
+		writeError(w, http.StatusNotFound, "product_not_found", err.Error())
+	case errors.Is(err, purchases.ErrInvalidStatus):
+		writeError(w, http.StatusBadRequest, "invalid_status", err.Error())
+	case errors.Is(err, purchases.ErrInvalidPaymentStatus):
+		writeError(w, http.StatusBadRequest, "invalid_payment_status", err.Error())
+	case errors.Is(err, purchases.ErrStorageUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", err.Error())
+	case errors.Is(err, purchases.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, fallbackCode, err.Error())
 	}
 }
 

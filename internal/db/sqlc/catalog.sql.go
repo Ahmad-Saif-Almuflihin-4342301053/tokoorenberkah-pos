@@ -384,7 +384,7 @@ func (q *Queries) ListOpenPriceAlertsByTenant(ctx context.Context, tenantID pgty
 }
 
 const listProductBatchesByProduct = `-- name: ListProductBatchesByProduct :many
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2
 ORDER BY expiry_date ASC NULLS LAST, received_at ASC
 `
@@ -415,6 +415,8 @@ func (q *Queries) ListProductBatchesByProduct(ctx context.Context, arg ListProdu
 			&i.CustomSellPrice,
 			&i.Notes,
 			&i.ReceivedAt,
+			&i.SupplierID,
+			&i.PurchaseID,
 		); err != nil {
 			return nil, err
 		}
@@ -427,7 +429,7 @@ func (q *Queries) ListProductBatchesByProduct(ctx context.Context, arg ListProdu
 }
 
 const listProductBatchesByTenant = `-- name: ListProductBatchesByTenant :many
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
 WHERE tenant_id = $1
 ORDER BY product_id ASC, expiry_date ASC NULLS LAST, received_at ASC
 `
@@ -453,6 +455,8 @@ func (q *Queries) ListProductBatchesByTenant(ctx context.Context, tenantID pgtyp
 			&i.CustomSellPrice,
 			&i.Notes,
 			&i.ReceivedAt,
+			&i.SupplierID,
+			&i.PurchaseID,
 		); err != nil {
 			return nil, err
 		}
@@ -628,7 +632,7 @@ func (q *Queries) ListProductsByTenant(ctx context.Context, tenantID pgtype.UUID
 }
 
 const lockProductBatchByCode = `-- name: LockProductBatchByCode :one
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = $3
 FOR UPDATE
 `
@@ -654,6 +658,8 @@ func (q *Queries) LockProductBatchByCode(ctx context.Context, arg LockProductBat
 		&i.CustomSellPrice,
 		&i.Notes,
 		&i.ReceivedAt,
+		&i.SupplierID,
+		&i.PurchaseID,
 	)
 	return i, err
 }
@@ -836,7 +842,7 @@ const updateProductBatchRemaining = `-- name: UpdateProductBatchRemaining :one
 UPDATE product_batches
 SET remaining_qty = $4
 WHERE id = $1 AND tenant_id = $2 AND product_id = $3
-RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id
 `
 
 type UpdateProductBatchRemainingParams struct {
@@ -866,6 +872,8 @@ func (q *Queries) UpdateProductBatchRemaining(ctx context.Context, arg UpdatePro
 		&i.CustomSellPrice,
 		&i.Notes,
 		&i.ReceivedAt,
+		&i.SupplierID,
+		&i.PurchaseID,
 	)
 	return i, err
 }
@@ -979,7 +987,7 @@ SET expiry_date = EXCLUDED.expiry_date,
     unit_cost = EXCLUDED.unit_cost,
     custom_sell_price = EXCLUDED.custom_sell_price,
     notes = EXCLUDED.notes
-RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id
 `
 
 type UpsertProductBatchParams struct {
@@ -1021,6 +1029,8 @@ func (q *Queries) UpsertProductBatch(ctx context.Context, arg UpsertProductBatch
 		&i.CustomSellPrice,
 		&i.Notes,
 		&i.ReceivedAt,
+		&i.SupplierID,
+		&i.PurchaseID,
 	)
 	return i, err
 }

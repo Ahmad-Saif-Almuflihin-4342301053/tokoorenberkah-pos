@@ -196,6 +196,8 @@ type ProductBatch struct {
 	CustomSellPrice pgtype.Int8        `json:"custom_sell_price"`
 	Notes           string             `json:"notes"`
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+	SupplierID      pgtype.UUID        `json:"supplier_id"`
+	PurchaseID      pgtype.UUID        `json:"purchase_id"`
 }
 
 type ProductFieldChange struct {
@@ -220,6 +222,36 @@ type ProductUnit struct {
 	RetailPrice     int64          `json:"retail_price"`
 	WholesaleMinQty pgtype.Numeric `json:"wholesale_min_qty"`
 	WholesalePrice  pgtype.Int8    `json:"wholesale_price"`
+}
+
+type Purchase struct {
+	ID              pgtype.UUID        `json:"id"`
+	TenantID        pgtype.UUID        `json:"tenant_id"`
+	SupplierID      pgtype.UUID        `json:"supplier_id"`
+	InvoiceNo       string             `json:"invoice_no"`
+	PurchaseDate    pgtype.Date        `json:"purchase_date"`
+	TotalAmount     int64              `json:"total_amount"`
+	PaymentStatus   string             `json:"payment_status"`
+	Status          string             `json:"status"`
+	ReceiptPhotoUrl string             `json:"receipt_photo_url"`
+	Notes           string             `json:"notes"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PurchaseItem struct {
+	ID          pgtype.UUID    `json:"id"`
+	TenantID    pgtype.UUID    `json:"tenant_id"`
+	PurchaseID  pgtype.UUID    `json:"purchase_id"`
+	ProductID   pgtype.UUID    `json:"product_id"`
+	RawItemName string         `json:"raw_item_name"`
+	UnitName    string         `json:"unit_name"`
+	Qty         pgtype.Numeric `json:"qty"`
+	UnitCost    int64          `json:"unit_cost"`
+	Subtotal    int64          `json:"subtotal"`
+	ExpiryDate  pgtype.Date    `json:"expiry_date"`
+	BatchID     pgtype.UUID    `json:"batch_id"`
 }
 
 type Session struct {
@@ -247,6 +279,18 @@ type StockMovement struct {
 	Reason       string             `json:"reason"`
 	CreatedBy    pgtype.UUID        `json:"created_by"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type Supplier struct {
+	ID        pgtype.UUID        `json:"id"`
+	TenantID  pgtype.UUID        `json:"tenant_id"`
+	Name      string             `json:"name"`
+	Phone     string             `json:"phone"`
+	Address   string             `json:"address"`
+	Notes     string             `json:"notes"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Tenant struct {

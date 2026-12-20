@@ -1427,6 +1427,100 @@ function attachMobileDrawer(app) {
   };
 }
 
+// Bab 5.1 Multi-Role Permission Presets (STAFF = union of CASHIER + FLOOR_STAFF)
+const PERMISSION_KEYS = Object.freeze([
+  'can_create_queue',
+  'can_collect_payment',
+  'can_open_close_shift',
+  'can_void_paid',
+  'can_view_cost_and_profit',
+  'can_edit_prices',
+  'can_manage_purchases',
+  'can_submit_blind_opname',
+  'can_approve_opname',
+  'can_manage_settings',
+]);
+
+const BASE_ROLE_PERMISSIONS = {
+  OWNER: Object.freeze({
+    can_create_queue: true,
+    can_collect_payment: true,
+    can_open_close_shift: true,
+    can_void_paid: true,
+    can_view_cost_and_profit: true,
+    can_edit_prices: true,
+    can_manage_purchases: true,
+    can_submit_blind_opname: true,
+    can_approve_opname: true,
+    can_manage_settings: true,
+  }),
+  STORE_HEAD: Object.freeze({
+    can_create_queue: true,
+    can_collect_payment: true,
+    can_open_close_shift: true,
+    can_void_paid: true,
+    can_view_cost_and_profit: false,
+    can_edit_prices: false,
+    can_manage_purchases: true,
+    can_submit_blind_opname: true,
+    can_approve_opname: true,
+    can_manage_settings: false,
+  }),
+  CASHIER: Object.freeze({
+    can_create_queue: true,
+    can_collect_payment: true,
+    can_open_close_shift: true,
+    can_void_paid: false,
+    can_view_cost_and_profit: false,
+    can_edit_prices: false,
+    can_manage_purchases: false,
+    can_submit_blind_opname: false,
+    can_approve_opname: false,
+    can_manage_settings: false,
+  }),
+  FLOOR_STAFF: Object.freeze({
+    can_create_queue: true,
+    can_collect_payment: false,
+    can_open_close_shift: false,
+    can_void_paid: false,
+    can_view_cost_and_profit: false,
+    can_edit_prices: false,
+    can_manage_purchases: false,
+    can_submit_blind_opname: true,
+    can_approve_opname: false,
+    can_manage_settings: false,
+  }),
+};
+
+const STAFF_UNION_PERMISSIONS = Object.freeze(
+  PERMISSION_KEYS.reduce((acc, key) => {
+    acc[key] = Boolean(
+      BASE_ROLE_PERMISSIONS.CASHIER[key] || BASE_ROLE_PERMISSIONS.FLOOR_STAFF[key]
+    );
+    return acc;
+  }, {})
+);
+
+export const ROLE_PERMISSIONS = Object.freeze({
+  ...BASE_ROLE_PERMISSIONS,
+  STAFF: STAFF_UNION_PERMISSIONS,
+});
+
+export function resolveRolePermissions(role, overrides = null) {
+  const key = String(role || 'STAFF').trim().toUpperCase();
+  const base = ROLE_PERMISSIONS[key] || ROLE_PERMISSIONS.STAFF;
+  if (!overrides || typeof overrides !== 'object') {
+    return base;
+  }
+  const merged = { ...base };
+  for (const perm of PERMISSION_KEYS) {
+    if (typeof overrides[perm] === 'boolean') {
+      merged[perm] = overrides[perm];
+    }
+  }
+  return merged;
+}
+
 export function createPosApp() {
   const printerCaps = detectPrinterCapabilities();
   const savedPrinterPrefs = loadPrinterPrefs(
@@ -1437,7 +1531,7 @@ export function createPosApp() {
     store: DUMMY_STORE,
     storeUnits: STORE_UNITS,
     role: 'STAFF',
-    activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'laporan'
+    activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'kulakan' | 'opname' | 'retur' | 'supplier' | 'pelanggan' | 'laporan' | 'menu' | 'pengaturan' | 'kasir'
     orderFilter: 'PENDING',
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
     auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)
@@ -1710,6 +1804,7 @@ export function createPosApp() {
     quickCheck: {
       open: false,
       product_id: '',
+      sku: '',
       product_name: '',
       base_unit: '',
       unit_name: '',
@@ -2576,16 +2671,49 @@ export function createPosApp() {
       } catch { /* no history support (sandbox / restricted) */ }
     },
 
+    get permissions() {
+      return resolveRolePermissions(this.role, this.apiUser?.permissions || null);
+    },
+
+    can(permission) {
+      return Boolean(this.permissions?.[permission]);
+    },
+
+    formatProductMetaLine(sku, rack, stockText) {
+      const parts = [];
+      const cleanSku = String(sku || '').trim();
+      const cleanRack = String(rack || '').trim();
+      const cleanStock = String(stockText || '').trim();
+      if (cleanSku) parts.push(cleanSku);
+      if (cleanRack) parts.push(cleanRack);
+      if (cleanStock) parts.push(cleanStock);
+      return parts.join(' · ') || 'Belum ada detail';
+    },
+
     validateRoleTab() {
       if (this.activeTab === 'kasir' && typeof window !== 'undefined' && window.innerWidth < 1024) {
         this.activeTab = 'beranda';
         return;
       }
-      if (this.role === 'STAFF') {
-        if (!['beranda', 'kasir', 'transaksi', 'laci', 'barang', 'pengaturan'].includes(this.activeTab)) {
-          this.activeTab = 'beranda';
-        }
-      } else if (!['beranda', 'kasir', 'transaksi', 'laci', 'barang', 'laporan', 'pelanggan', 'pengaturan'].includes(this.activeTab)) {
+      const tabGuards = {
+        beranda: true,
+        kasir: true,
+        transaksi: true,
+        laci: this.can('can_open_close_shift') || this.can('can_collect_payment'),
+        barang: true,
+        kulakan: this.can('can_manage_purchases'),
+        opname: this.can('can_submit_blind_opname') || this.can('can_approve_opname'),
+        retur:
+          this.can('can_manage_purchases') ||
+          this.can('can_submit_blind_opname') ||
+          this.can('can_approve_opname'),
+        supplier: this.can('can_manage_purchases'),
+        pelanggan: this.can('can_edit_prices'),
+        laporan: this.can('can_view_cost_and_profit'),
+        menu: true,
+        pengaturan: true,
+      };
+      if (!tabGuards[this.activeTab]) {
         this.activeTab = 'beranda';
       }
     },
@@ -3899,7 +4027,7 @@ export function createPosApp() {
 
     // --- Owner: Customer & Custom Pricing Full Page (Sidebar/Drawer) ---
     openCustomersPage(customerId = null) {
-      if (this.role !== 'OWNER') return;
+      if (!this.can('can_edit_prices')) return;
       this.activeTab = 'pelanggan';
       this.customerListShowAll = false;
       this.mobileCustomerEditorOpen = Boolean(customerId);
@@ -6023,6 +6151,7 @@ export function createPosApp() {
       this.quickCheck = {
         open: true,
         product_id: String(product.id),
+        sku: product.sku || '',
         product_name: product.name,
         base_unit: product.base_unit || 'PCS',
         unit_name: unit.unit,

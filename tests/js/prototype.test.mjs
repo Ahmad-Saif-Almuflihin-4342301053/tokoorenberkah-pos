@@ -49,6 +49,8 @@ import {
   computeMoneyInputState,
   formatRupiahValue,
   computeQuickCheckMargin,
+  ROLE_PERMISSIONS,
+  resolveRolePermissions,
 } from '../../web/static/js/app.js';
 import {
   PRINTER_PREFS_KEY,
@@ -1514,4 +1516,129 @@ test('API post-transaction sync updates local state directly and avoids redundan
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test('Bab 5.1 permissions presets: OWNER, STORE_HEAD, CASHIER, FLOOR_STAFF, and STAFF = CASHIER ∪ FLOOR_STAFF', () => {
+  // STAFF is strictly the union of CASHIER and FLOOR_STAFF
+  for (const key of Object.keys(ROLE_PERMISSIONS.OWNER)) {
+    assert.equal(
+      ROLE_PERMISSIONS.STAFF[key],
+      Boolean(ROLE_PERMISSIONS.CASHIER[key] || ROLE_PERMISSIONS.FLOOR_STAFF[key]),
+      `STAFF.${key} must equal CASHIER.${key} || FLOOR_STAFF.${key}`
+    );
+  }
+
+  // Spot-check critical matrix rules
+  assert.equal(ROLE_PERMISSIONS.OWNER.can_view_cost_and_profit, true);
+  assert.equal(ROLE_PERMISSIONS.OWNER.can_manage_settings, true);
+  assert.equal(ROLE_PERMISSIONS.STORE_HEAD.can_manage_purchases, true);
+  assert.equal(ROLE_PERMISSIONS.STORE_HEAD.can_approve_opname, true);
+  assert.equal(ROLE_PERMISSIONS.STORE_HEAD.can_view_cost_and_profit, false);
+  assert.equal(ROLE_PERMISSIONS.STORE_HEAD.can_manage_settings, false);
+  assert.equal(ROLE_PERMISSIONS.CASHIER.can_open_close_shift, true);
+  assert.equal(ROLE_PERMISSIONS.CASHIER.can_submit_blind_opname, false);
+  assert.equal(ROLE_PERMISSIONS.FLOOR_STAFF.can_create_queue, true);
+  assert.equal(ROLE_PERMISSIONS.FLOOR_STAFF.can_submit_blind_opname, true);
+  assert.equal(ROLE_PERMISSIONS.FLOOR_STAFF.can_collect_payment, false);
+  assert.equal(ROLE_PERMISSIONS.FLOOR_STAFF.can_open_close_shift, false);
+  assert.equal(ROLE_PERMISSIONS.STAFF.can_open_close_shift, true);
+  assert.equal(ROLE_PERMISSIONS.STAFF.can_submit_blind_opname, true);
+  assert.equal(ROLE_PERMISSIONS.STAFF.can_manage_purchases, false);
+
+  // Per-user overrides allow enabling optional STORE_HEAD flags cleanly
+  const promotedHead = resolveRolePermissions('STORE_HEAD', { can_view_cost_and_profit: true });
+  assert.equal(promotedHead.can_view_cost_and_profit, true);
+  assert.equal(promotedHead.can_manage_settings, false);
+
+  // createPosApp().can() and validateRoleTab() follow role permissions dynamically
+  const app = createPosApp();
+  app.role = 'OWNER';
+  assert.equal(app.can('can_manage_purchases'), true);
+  app.activeTab = 'kulakan';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'kulakan');
+
+  app.role = 'STORE_HEAD';
+  app.activeTab = 'supplier';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'supplier');
+  app.activeTab = 'laporan';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'beranda');
+
+  app.role = 'FLOOR_STAFF';
+  app.activeTab = 'laci';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'beranda');
+  app.activeTab = 'opname';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'opname');
+
+  app.role = 'STAFF';
+  app.activeTab = 'laci';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'laci');
+  app.activeTab = 'menu';
+  app.validateRoleTab();
+  assert.equal(app.activeTab, 'menu');
+
+  // Header metadata line formatter
+  assert.equal(app.formatProductMetaLine('BRG-01', 'RAK A1', 'Sisa 12 PCS'), 'BRG-01 · RAK A1 · Sisa 12 PCS');
+  assert.equal(app.formatProductMetaLine('', 'RAK B2', 'Sisa 4 PAK'), 'RAK B2 · Sisa 4 PAK');
+});
+
+test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules are wired cleanly', () => {
+  const htmlPath = path.resolve(process.cwd(), 'web/prototype.html');
+  const html = fs.readFileSync(htmlPath, 'utf8');
+
+  // Desktop Sidebar has 3 Opsi C sections and uses can(...) instead of hardcoded role === 'OWNER'
+  const desktopNavMatch = html.match(/<nav aria-label="Navigasi Desktop"[\s\S]*?<\/nav>/);
+  assert.ok(desktopNavMatch, 'Desktop sidebar nav must exist');
+  const desktopNav = desktopNavMatch[0];
+  assert.ok(desktopNav.includes('Kasir &amp; Harian'));
+  assert.ok(desktopNav.includes('Gudang &amp; Kulakan'));
+  assert.ok(desktopNav.includes('Master &amp; Bisnis'));
+  assert.ok(!desktopNav.includes("role === 'OWNER'"), 'Desktop sidebar must use can(...) instead of role === OWNER');
+  assert.ok(desktopNav.includes("can('can_manage_purchases')"));
+  assert.ok(desktopNav.includes("can('can_view_cost_and_profit')"));
+  assert.ok(desktopNav.includes("can('can_edit_prices')"));
+  assert.ok(desktopNav.includes("can('can_open_close_shift')"));
+  assert.ok(desktopNav.includes("activeTab = 'kulakan'"));
+  assert.ok(desktopNav.includes("activeTab = 'opname'"));
+  assert.ok(desktopNav.includes("activeTab = 'retur'"));
+  assert.ok(desktopNav.includes("activeTab = 'supplier'"));
+
+  // Mobile Bottom Navbar has 5 Opsi C slots with grid-cols-5 and Menu hub trigger
+  const mobileNavMatch = html.match(/<nav aria-label="Navigasi Bawah"[\s\S]*?<\/nav>/);
+  assert.ok(mobileNavMatch, 'Mobile bottom nav must exist');
+  const mobileNav = mobileNavMatch[0];
+  assert.ok(mobileNav.includes('grid-cols-5'));
+  assert.ok(!mobileNav.includes("role === 'OWNER'"), 'Mobile bottom nav must use can(...) instead of role === OWNER');
+  for (const label of ['Beranda', 'Transaksi', 'Laci Kas', 'Barang', 'Menu']) {
+    assert.ok(mobileNav.includes(`>${label}<`), `Mobile bottom nav missing slot: ${label}`);
+  }
+
+  // Menu tab Hub Grid and new empty-state tab shells exist
+  assert.ok(html.includes(`x-if="activeTab === 'menu'"`));
+  assert.ok(html.includes(`can('can_manage_settings')`));
+  assert.ok(html.includes(`activeTab === 'kulakan'`));
+  assert.ok(html.includes(`activeTab === 'opname'`));
+  assert.ok(html.includes(`activeTab === 'retur'`));
+  assert.ok(html.includes(`activeTab === 'supplier'`));
+
+  // Bab 3.1 header hierarchy on addProductDialog, editProductDialog, and quickCheckDialog
+  assert.ok(html.includes('>TAMBAH BARANG</p>'));
+  assert.ok(html.includes('>EDIT BARANG</p>'));
+  assert.ok(html.includes('>CEK CEPAT</p>'));
+  assert.ok(html.includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack'));
+  assert.ok(html.includes('formatProductMetaLine(quickCheck.sku, quickCheck.rack'));
+
+  // Bab 3.2 CSS tokens & dialog input contrast rules
+  const cssSrcPath = path.resolve(process.cwd(), 'web/src/input.css');
+  const cssSrc = fs.readFileSync(cssSrcPath, 'utf8');
+  assert.ok(cssSrc.includes('background-color: var(--canvas-bg);'));
+  assert.ok(cssSrc.includes('border: 1px solid var(--border-strong);'));
+  assert.ok(cssSrc.includes('border-color: var(--wise-forest);'));
+  assert.ok(cssSrc.includes('border-color: var(--wise-lime);'));
+  assert.ok(cssSrc.includes('--canvas-bg: #0F172A;'));
 });

@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220e">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220g">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261215c"></script>
+  <script type="module" src="./static/js/app.js?v=20261220g"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -215,75 +215,140 @@
           <kbd class="ml-0.5 rounded bg-[#163300]/12 px-1.5 py-0.5 font-mono text-[10px] font-bold">F2</kbd>
         </button>
 
-        <nav aria-label="Navigasi Desktop" class="space-y-1">
-          <button
-            type="button"
-            @click="activeTab = 'beranda'"
-            :aria-current="activeTab === 'beranda' ? 'page' : false"
-            :class="activeTab === 'beranda' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-            class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
-            <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span>Beranda</span>
-          </button>
-
-          <button
-            type="button"
-            @click="activeTab = 'transaksi'"
-            :aria-current="activeTab === 'transaksi' ? 'page' : false"
-            :class="activeTab === 'transaksi' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-            class="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 text-sm transition">
-            <span class="flex items-center gap-3">
-              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
-              <span>Transaksi</span>
-            </span>
-            <span class="text-xs font-bold tabular-nums" x-show="orderCounts.PENDING + orderCounts.WAITING_APPROVAL > 0" x-text="orderCounts.PENDING + orderCounts.WAITING_APPROVAL"></span>
-          </button>
-
-          <button
-            type="button"
-            @click="activeTab = 'laci'"
-            :aria-current="activeTab === 'laci' ? 'page' : false"
-            :class="activeTab === 'laci' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-            class="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 text-sm transition">
-            <span class="flex items-center gap-3">
-              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
-              <span>Laci Kas</span>
-            </span>
-            <span class="inline-block h-2 w-2 rounded-full" :class="shift?.status === 'OPEN' ? 'bg-[#9FE870]' : 'bg-[var(--border-strong)]'" aria-hidden="true"></span>
-          </button>
-
-          <button
-            type="button"
-            @click="activeTab = 'barang'"
-            :aria-current="activeTab === 'barang' ? 'page' : false"
-            :class="activeTab === 'barang' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-            class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
-            <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-            <span>Barang</span>
-          </button>
-
-          <template x-if="role === 'OWNER'">
+        <nav aria-label="Navigasi Desktop" class="space-y-4 overflow-y-auto no-scrollbar">
+          <!-- Section 1: Kasir & Harian -->
+          <div class="space-y-1">
+            <div class="px-3.5 pb-1 text-[10px] font-bold tracking-wider text-[var(--text-subtle)] uppercase">Kasir &amp; Harian</div>
             <button
               type="button"
-              @click="activeTab = 'laporan'"
-              :aria-current="activeTab === 'laporan' ? 'page' : false"
-              :class="activeTab === 'laporan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+              @click="activeTab = 'beranda'"
+              :aria-current="activeTab === 'beranda' ? 'page' : false"
+              :class="activeTab === 'beranda' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
               class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
-              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-              <span>Laporan</span>
+              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 10 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span>Beranda</span>
             </button>
-          </template>
 
-          <template x-if="role === 'OWNER'">
             <button
               type="button"
-              @click="openCustomersPage()"
-              :aria-current="activeTab === 'pelanggan' ? 'page' : false"
-              :class="activeTab === 'pelanggan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
-              class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
-              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              <span class="truncate">Pelanggan &amp; Harga</span>
+              @click="activeTab = 'transaksi'"
+              :aria-current="activeTab === 'transaksi' ? 'page' : false"
+              :class="activeTab === 'transaksi' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+              class="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 text-sm transition">
+              <span class="flex items-center gap-3">
+                <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+                <span>Transaksi</span>
+              </span>
+              <span class="text-xs font-bold tabular-nums" x-show="orderCounts.PENDING + orderCounts.WAITING_APPROVAL > 0" x-text="orderCounts.PENDING + orderCounts.WAITING_APPROVAL"></span>
             </button>
+
+            <template x-if="can('can_open_close_shift') || can('can_collect_payment')">
+              <button
+                type="button"
+                @click="activeTab = 'laci'"
+                :aria-current="activeTab === 'laci' ? 'page' : false"
+                :class="activeTab === 'laci' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                class="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 text-sm transition">
+                <span class="flex items-center gap-3">
+                  <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+                  <span>Laci Kas</span>
+                </span>
+                <span class="inline-block h-2 w-2 rounded-full" :class="shift?.status === 'OPEN' ? 'bg-[#9FE870]' : 'bg-[var(--border-strong)]'" aria-hidden="true"></span>
+              </button>
+            </template>
+          </div>
+
+          <!-- Section 2: Gudang & Kulakan -->
+          <div class="space-y-1">
+            <div class="px-3.5 pb-1 text-[10px] font-bold tracking-wider text-[var(--text-subtle)] uppercase">Gudang &amp; Kulakan</div>
+            <button
+              type="button"
+              @click="activeTab = 'barang'"
+              :aria-current="activeTab === 'barang' ? 'page' : false"
+              :class="activeTab === 'barang' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+              class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              <span>Barang</span>
+            </button>
+
+            <template x-if="can('can_manage_purchases')">
+              <button
+                type="button"
+                @click="activeTab = 'kulakan'"
+                :aria-current="activeTab === 'kulakan' ? 'page' : false"
+                :class="activeTab === 'kulakan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                <span class="truncate">Kulakan &amp; Struk</span>
+              </button>
+            </template>
+
+            <template x-if="can('can_submit_blind_opname') || can('can_approve_opname')">
+              <button
+                type="button"
+                @click="activeTab = 'opname'"
+                :aria-current="activeTab === 'opname' ? 'page' : false"
+                :class="activeTab === 'opname' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span class="truncate">Stok Opname</span>
+              </button>
+            </template>
+
+            <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
+              <button
+                type="button"
+                @click="activeTab = 'retur'"
+                :aria-current="activeTab === 'retur' ? 'page' : false"
+                :class="activeTab === 'retur' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                <span class="truncate">Rusak / Retur</span>
+              </button>
+            </template>
+          </div>
+
+          <!-- Section 3: Master & Bisnis -->
+          <template x-if="can('can_manage_purchases') || can('can_edit_prices') || can('can_view_cost_and_profit')">
+            <div class="space-y-1">
+              <div class="px-3.5 pb-1 text-[10px] font-bold tracking-wider text-[var(--text-subtle)] uppercase">Master &amp; Bisnis</div>
+
+              <template x-if="can('can_manage_purchases')">
+                <button
+                  type="button"
+                  @click="activeTab = 'supplier'"
+                  :aria-current="activeTab === 'supplier' ? 'page' : false"
+                  :class="activeTab === 'supplier' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                  class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                  <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+                  <span class="truncate">Supplier</span>
+                </button>
+              </template>
+
+              <template x-if="can('can_edit_prices')">
+                <button
+                  type="button"
+                  @click="openCustomersPage()"
+                  :aria-current="activeTab === 'pelanggan' ? 'page' : false"
+                  :class="activeTab === 'pelanggan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                  class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                  <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  <span class="truncate">Pelanggan &amp; Harga</span>
+                </button>
+              </template>
+
+              <template x-if="can('can_view_cost_and_profit')">
+                <button
+                  type="button"
+                  @click="activeTab = 'laporan'"
+                  :aria-current="activeTab === 'laporan' ? 'page' : false"
+                  :class="activeTab === 'laporan' ? 'bg-[var(--wise-mint)] font-bold text-[#163300] dark:text-[#9FE870]' : 'font-medium text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]'"
+                  class="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm transition">
+                  <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                  <span>Laporan</span>
+                </button>
+              </template>
+            </div>
           </template>
         </nav>
       </div>
@@ -432,7 +497,7 @@
             <div class="space-y-2">
               <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Menu Toko</div>
               <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                <template x-if="role === 'OWNER'">
+                <template x-if="can('can_edit_prices')">
                   <button
                     type="button"
                     @click="closeMobileDrawer(true); openCustomersPage()"
@@ -1731,7 +1796,7 @@
           <!-- ===================================================== -->
           <!-- KAMAR 5: LAPORAN OWNER (Wise Insights: 2 Sub-Tab!)    -->
           <!-- ===================================================== -->
-          <template x-if="role === 'OWNER' && activeTab === 'laporan'">
+          <template x-if="can('can_view_cost_and_profit') && activeTab === 'laporan'">
             <section aria-labelledby="h-laporan" class="space-y-5">
               <!-- Top Header -->
               <div class="flex items-end justify-between gap-2 pt-0.5">
@@ -2298,7 +2363,7 @@
           <!-- ======================================================= -->
           <!-- TAB 6: PELANGGAN & HARGA KHUSUS (OWNER, FROM SIDEBAR)   -->
           <!-- ======================================================= -->
-          <template x-if="role === 'OWNER' && activeTab === 'pelanggan'">
+          <template x-if="can('can_edit_prices') && activeTab === 'pelanggan'">
             <section class="space-y-6" aria-label="Pelanggan dan Harga Khusus">
               <!-- Header (Same clean rhythm as Beranda, Barang & Laporan) -->
               <div class="flex items-start justify-between gap-3 pt-0.5">
@@ -2758,6 +2823,190 @@
                     </form>
                   </template>
                 </div>
+              </div>
+            </section>
+          </template>
+
+          <!-- ======================================================= -->
+          <!-- TAB MENU: HUB GRID TERKELOMPOK (Opsi C Mobile Hub)      -->
+          <!-- ======================================================= -->
+          <template x-if="activeTab === 'menu'">
+            <section aria-labelledby="h-menu" class="space-y-6">
+              <div class="pt-0.5">
+                <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Navigasi Lainnya</p>
+                <h1 id="h-menu" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Menu</h1>
+              </div>
+
+              <!-- Grup Gudang & Kulakan -->
+              <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
+                <div class="space-y-2.5">
+                  <h2 class="text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</h2>
+                  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <template x-if="can('can_manage_purchases')">
+                      <button
+                        type="button"
+                        @click="activeTab = 'kulakan'"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Kulakan &amp; Struk</span>
+                      </button>
+                    </template>
+
+                    <template x-if="can('can_submit_blind_opname') || can('can_approve_opname')">
+                      <button
+                        type="button"
+                        @click="activeTab = 'opname'"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Stok Opname</span>
+                      </button>
+                    </template>
+
+                    <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
+                      <button
+                        type="button"
+                        @click="activeTab = 'retur'"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Rusak / Retur</span>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </template>
+
+              <!-- Grup Master & Bisnis -->
+              <template x-if="can('can_manage_purchases') || can('can_view_cost_and_profit') || can('can_edit_prices')">
+                <div class="space-y-2.5">
+                  <h2 class="text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Master &amp; Bisnis</h2>
+                  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <template x-if="can('can_manage_purchases')">
+                      <button
+                        type="button"
+                        @click="activeTab = 'supplier'"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Supplier</span>
+                      </button>
+                    </template>
+
+                    <template x-if="can('can_view_cost_and_profit')">
+                      <button
+                        type="button"
+                        @click="activeTab = 'laporan'"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Laporan</span>
+                      </button>
+                    </template>
+
+                    <template x-if="can('can_edit_prices')">
+                      <button
+                        type="button"
+                        @click="openCustomersPage()"
+                        class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        <span class="text-sm font-bold text-[var(--text-primary)]">Pelanggan &amp; Harga</span>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </template>
+
+              <!-- Grup Sistem -->
+              <template x-if="can('can_manage_settings')">
+                <div class="space-y-2.5">
+                  <h2 class="text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Sistem</h2>
+                  <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <button
+                      type="button"
+                      @click="openSettingsPage()"
+                      class="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 text-left transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                      <svg class="h-5 w-5 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span class="text-sm font-bold text-[var(--text-primary)]">Pengaturan</span>
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </section>
+          </template>
+
+          <!-- ======================================================= -->
+          <!-- TAB KULAKAN & STRUK (Shell siap Phase 1B)               -->
+          <!-- ======================================================= -->
+          <template x-if="can('can_manage_purchases') && activeTab === 'kulakan'">
+            <section aria-labelledby="h-kulakan" class="space-y-6">
+              <div class="flex items-start justify-between gap-3 pt-0.5">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
+                  <h1 id="h-kulakan" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Kulakan &amp; Struk</h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Input faktur masuk multi-item, foto struk WebP, dan antrean Perlu Isi Supplier.</p>
+                </div>
+                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+              </div>
+              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada daftar faktur di layar ini</p>
+                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Modul input faktur masuk, preview foto struk WebP, dan triage supplier sedang disiapkan pada tahap berikutnya.</p>
+              </div>
+            </section>
+          </template>
+
+          <!-- ======================================================= -->
+          <!-- TAB STOK OPNAME (Shell siap Phase 2)                    -->
+          <!-- ======================================================= -->
+          <template x-if="(can('can_submit_blind_opname') || can('can_approve_opname')) && activeTab === 'opname'">
+            <section aria-labelledby="h-opname" class="space-y-6">
+              <div class="flex items-start justify-between gap-3 pt-0.5">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
+                  <h1 id="h-opname" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Stok Opname</h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Pengecekan fisik per rak, multi-lapisan stok, dan mode hitung buta.</p>
+                </div>
+                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+              </div>
+              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada sesi opname aktif</p>
+                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Modul opname per rak dengan progress cek fisik dan persetujuan selisih hadir di Phase 2.</p>
+              </div>
+            </section>
+          </template>
+
+          <!-- ======================================================= -->
+          <!-- TAB RUSAK / RETUR (Shell siap Phase 2)                  -->
+          <!-- ======================================================= -->
+          <template x-if="(can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')) && activeTab === 'retur'">
+            <section aria-labelledby="h-retur" class="space-y-6">
+              <div class="flex items-start justify-between gap-3 pt-0.5">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
+                  <h1 id="h-retur" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Rusak / Retur</h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Catat barang rusak, kadaluarsa, atau retur ke supplier per lapisan stok.</p>
+                </div>
+                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+              </div>
+              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada catatan barang rusak atau retur</p>
+                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Formulir rusak/retur per satuan, rak, dan lapisan stok hadir di Phase 2.</p>
+              </div>
+            </section>
+          </template>
+
+          <!-- ======================================================= -->
+          <!-- TAB SUPPLIER (Shell siap Phase 1B)                      -->
+          <!-- ======================================================= -->
+          <template x-if="can('can_manage_purchases') && activeTab === 'supplier'">
+            <section aria-labelledby="h-supplier" class="space-y-6">
+              <div class="flex items-start justify-between gap-3 pt-0.5">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Master &amp; Bisnis</p>
+                  <h1 id="h-supplier" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Supplier</h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Daftar toko pemasok, nomor WhatsApp, dan alamat kulakan.</p>
+                </div>
+                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+              </div>
+              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada data supplier ditampilkan</p>
+                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Master supplier untuk melengkapi struk kulakan akan terhubung pada Phase 1B.</p>
               </div>
             </section>
           </template>
@@ -3265,10 +3514,10 @@
       </main>
 
       <!-- ========================================================= -->
-      <!-- MOBILE BOTTOM NAVIGATION (Synced 1:1 dengan Sidebar!)      -->
+      <!-- MOBILE BOTTOM NAVIGATION (Opsi C: 5 Slot Tetap + Hub Menu)-->
       <!-- ========================================================= -->
       <nav aria-label="Navigasi Bawah" class="fixed right-0 bottom-0 left-0 z-20 mx-auto max-w-[480px] border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)]/95 px-1 py-1.5 backdrop-blur-sm lg:hidden">
-        <div class="grid gap-0.5" :class="role === 'OWNER' ? 'grid-cols-5' : 'grid-cols-4'">
+        <div class="grid gap-0.5" :class="can('can_open_close_shift') ? 'grid-cols-5' : 'grid-cols-4'">
           <button
             type="button"
             @click="activeTab = 'beranda'"
@@ -3289,16 +3538,18 @@
             <span class="whitespace-nowrap">Transaksi</span>
           </button>
 
-          <!-- Tab 3: Laci Kas selalu di urutan ke-3 untuk STAFF & OWNER -->
-          <button
-            type="button"
-            @click="activeTab = 'laci'"
-            :aria-current="activeTab === 'laci' ? 'page' : false"
-            :class="activeTab === 'laci' ? 'text-[#163300] dark:text-[#9FE870] font-bold' : 'text-[var(--text-muted)] font-medium'"
-            class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
-            <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
-            <span class="whitespace-nowrap">Laci Kas</span>
-          </button>
+          <!-- Slot 3: Laci Kas (disembunyikan khusus FLOOR_STAFF tanpa can_open_close_shift) -->
+          <template x-if="can('can_open_close_shift')">
+            <button
+              type="button"
+              @click="activeTab = 'laci'"
+              :aria-current="activeTab === 'laci' ? 'page' : false"
+              :class="activeTab === 'laci' ? 'text-[#163300] dark:text-[#9FE870] font-bold' : 'text-[var(--text-muted)] font-medium'"
+              class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
+              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+              <span class="whitespace-nowrap">Laci Kas</span>
+            </button>
+          </template>
 
           <button
             type="button"
@@ -3310,17 +3561,15 @@
             <span class="whitespace-nowrap">Barang</span>
           </button>
 
-          <template x-if="role === 'OWNER'">
-            <button
-              type="button"
-              @click="activeTab = 'laporan'"
-              :aria-current="activeTab === 'laporan' ? 'page' : false"
-              :class="activeTab === 'laporan' ? 'text-[#163300] dark:text-[#9FE870] font-bold' : 'text-[var(--text-muted)] font-medium'"
-              class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
-              <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-              <span class="whitespace-nowrap">Laporan</span>
-            </button>
-          </template>
+          <button
+            type="button"
+            @click="activeTab = 'menu'"
+            :aria-current="['menu', 'kulakan', 'opname', 'retur', 'supplier', 'laporan', 'pelanggan', 'pengaturan'].includes(activeTab) ? 'page' : false"
+            :class="['menu', 'kulakan', 'opname', 'retur', 'supplier', 'laporan', 'pelanggan', 'pengaturan'].includes(activeTab) ? 'text-[#163300] dark:text-[#9FE870] font-bold' : 'text-[var(--text-muted)] font-medium'"
+            class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
+            <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="whitespace-nowrap">Menu</span>
+          </button>
         </div>
       </nav>
     </div>
@@ -4214,11 +4463,15 @@
     <!-- OWNER: TAMBAH BARANG BARU (Multi-Satuan Dinamis)          -->
     <!-- ========================================================= -->
     <dialog x-ref="addProductDialog" closedby="any" aria-labelledby="addprod-title" class="wise-sheet wise-modal-fullscreen">
-      <div class="flex shrink-0 items-center border-b border-[var(--border-subtle)] px-5 py-3.5">
+      <div class="flex shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <div class="mx-auto flex w-full max-w-[1140px] items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
             <button type="button" @click="closeDialog('addProductDialog')" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">← Kembali</button>
-            <h1 id="addprod-title" class="truncate text-lg font-bold">Tambah Barang Baru</h1>
+            <div class="min-w-0">
+              <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">TAMBAH BARANG</p>
+              <h1 id="addprod-title" class="truncate text-[22px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="addProductForm.name.trim() || 'Barang Baru'"></h1>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine('SKU otomatis', addProductForm.rack, 'Stok ' + ((addProductForm.track_expiry && addProductForm.batches.length > 0) ? formBatchesTotalStock(addProductForm) : (addProductForm.stock || 0)) + ' ' + ((addProductForm.units && addProductForm.units[0] && addProductForm.units[0].unit) || 'PCS'))"></p>
+            </div>
           </div>
         </div>
       </div>
@@ -4642,13 +4895,14 @@
 
     <!-- Owner Complete Edit Product Dialog (Editable Multi-Unit + Quick +Stok) -->
     <dialog x-ref="editProductDialog" closedby="any" aria-labelledby="edit-prod-title" class="wise-sheet wise-modal-fullscreen">
-      <div class="flex shrink-0 items-center border-b border-[var(--border-subtle)] px-5 py-3.5">
+      <div class="flex shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <div class="mx-auto flex w-full max-w-[1140px] items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
             <button type="button" @click="closeDialog('editProductDialog')" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">← Kembali</button>
             <div class="min-w-0">
-              <h1 id="edit-prod-title" class="truncate text-lg font-bold">Edit Barang</h1>
-              <p class="truncate font-mono text-xs text-[var(--text-muted)]" x-text="editProductForm.sku"></p>
+              <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">EDIT BARANG</p>
+              <h1 id="edit-prod-title" class="truncate text-[22px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="editProductForm.name.trim() || 'Barang'"></h1>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, 'Sisa ' + ((editProductForm.track_expiry || editProductForm.batches.length > 0) ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit)"></p>
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
@@ -5002,12 +5256,12 @@
 
     <!-- Cek Cepat Barang: penanganan barang is_audited=false (HPP, Harga Jual, Stok) -->
     <dialog x-ref="quickCheckDialog" closedby="any" aria-labelledby="quickcheck-title" class="wise-sheet">
-      <div class="flex shrink-0 items-start justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-3.5">
+      <div class="flex shrink-0 items-start justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <div class="min-w-0 flex-1">
-          <h1 id="quickcheck-title" class="truncate text-base font-bold">Cek Cepat Barang</h1>
-          <p class="truncate text-lg leading-tight font-extrabold text-[var(--text-primary)]" x-text="quickCheck.product_name"></p>
-          <p class="truncate text-xs text-[var(--text-muted)]">Lengkapi HPP, harga jual &amp; stok fisik.</p>
-          <p x-show="quickCheckQueueLabel" class="truncate text-[11px] font-semibold text-[#163300] dark:text-[#9FE870]" x-text="quickCheckQueueLabel"></p>
+          <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">CEK CEPAT</p>
+          <h1 id="quickcheck-title" class="truncate text-[22px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="quickCheck.product_name || 'Barang'"></h1>
+          <p class="mt-0.5 truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(quickCheck.sku, quickCheck.rack, 'Sisa ' + (quickCheck.system_stock || '0') + ' ' + (quickCheck.base_unit || 'PCS'))"></p>
+          <p x-show="quickCheckQueueLabel" class="mt-0.5 truncate text-[11px] font-semibold text-[#163300] dark:text-[#9FE870]" x-text="quickCheckQueueLabel"></p>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
           <button type="button" x-show="quickCheckCanGoBack" @click="goBackQuickCheck()" class="min-h-[36px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:opacity-80">← Kembali</button>

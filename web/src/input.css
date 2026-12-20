@@ -11,7 +11,7 @@
   --wise-mint: #EAF4E2;
   --wise-mint-hover: #DFECCF;
 
-  --canvas-bg: #FFFFFF;
+  --canvas-bg: #F6F7F5;
   --canvas-desktop: #FFFFFF;
   --canvas-sidebar: #FAFAF9;
   --canvas-surface: #FFFFFF;
@@ -303,6 +303,48 @@ dialog.wise-sheet.wise-modal-fullscreen {
   margin: 0;
   border-radius: 0;
   border: none;
+  background-color: var(--canvas-bg);
+}
+
+/* Global dialog input contrast standard (Bab 3.2 — anti "lautan putih") */
+dialog:is(.wise-modal, .wise-sheet) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not(.bg-transparent):not(.animate-shake),
+  select:not(.bg-transparent):not(.animate-shake),
+  textarea:not(.bg-transparent):not(.animate-shake)
+) {
+  border: 1px solid var(--border-strong);
+  background-color: var(--canvas-surface);
+  color: var(--text-primary);
+}
+
+dialog:is(.wise-modal, .wise-sheet) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not(.bg-transparent):not(.animate-shake),
+  select:not(.bg-transparent):not(.animate-shake),
+  textarea:not(.bg-transparent):not(.animate-shake)
+):focus {
+  outline: none;
+  border-color: var(--wise-forest);
+  box-shadow: 0 0 0 3px rgba(159, 232, 112, 0.35);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) dialog:is(.wise-modal, .wise-sheet) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not(.bg-transparent):not(.animate-shake),
+  select:not(.bg-transparent):not(.animate-shake),
+  textarea:not(.bg-transparent):not(.animate-shake)
+):focus {
+  border-color: var(--wise-lime);
+  box-shadow: 0 0 0 3px rgba(159, 232, 112, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) dialog:is(.wise-modal, .wise-sheet) :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not(.bg-transparent):not(.animate-shake),
+    select:not(.bg-transparent):not(.animate-shake),
+    textarea:not(.bg-transparent):not(.animate-shake)
+  ):focus {
+    border-color: var(--wise-lime);
+    box-shadow: 0 0 0 3px rgba(159, 232, 112, 0.28);
+  }
 }
 
 dialog.wise-sheet[open] {

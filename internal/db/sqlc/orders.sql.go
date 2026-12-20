@@ -993,7 +993,7 @@ func (q *Queries) LockOrderByID(ctx context.Context, arg LockOrderByIDParams) (O
 }
 
 const lockSellableBatchesFEFO = `-- name: LockSellableBatchesFEFO :many
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
 WHERE tenant_id = $1
   AND product_id = $2
   AND remaining_qty > 0
@@ -1028,6 +1028,8 @@ func (q *Queries) LockSellableBatchesFEFO(ctx context.Context, arg LockSellableB
 			&i.CustomSellPrice,
 			&i.Notes,
 			&i.ReceivedAt,
+			&i.SupplierID,
+			&i.PurchaseID,
 		); err != nil {
 			return nil, err
 		}
