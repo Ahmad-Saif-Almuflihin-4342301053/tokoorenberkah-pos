@@ -1,0 +1,77 @@
+# CODE_MAP — Serambi POS (Auto-Generated)
+Gunakan peta baris ini sebelum membaca kode. DILARANG membaca file >500 baris secara utuh.
+## 1. Backend Go (`internal/`)
+- **internal/auth/google.go** (152 baris): `NewGoogleOAuthClient` (L41), `Enabled` (L54), `BuildAuthURL` (L59), `ExchangeAndFetchProfile` (L75)
+- **internal/auth/password.go** (82 baris): `hashSecretArgon2id` (L24), `HashPassword` (L43), `VerifyPassword` (L51)
+- **internal/auth/pin.go** (34 baris): `IsValidSixDigitPIN` (L8), `HashPIN` (L21), `VerifyPIN` (L29)
+- **internal/auth/service.go** (895 baris): `isRndOwnerEmail` (L48), `NewService` (L125), `issueSessionForUser` (L136), `maxSessionsForRole` (L195), `createTenantWithOwner` (L202), `RegisterTenantOwner` (L300), `LoginOrRegisterWithGoogle` (L319), `loginRndSharedOwner` (L372), `resolveRndSharedTenant` (L435), `Login` (L475), `CreateStaff` (L502), `ListTenantStaff` (L545), `ListPublicStaffRoster` (L564), `UpdateStaff` (L592), `LoginStaffPIN` (L655), `Logout` (L686), `Authenticate` (L694), `GetTenantSettings` (L732), `UpdateTenantSettings` (L757), `isUniqueViolation` (L860), `buildUniqueSlug` (L865), `trimMax` (L890)
+- **internal/auth/session.go** (60 baris): `GenerateSessionToken` (L19), `HashSessionToken` (L29), `SetSessionCookie` (L35), `ClearSessionCookie` (L49)
+- **internal/auth/subscription.go** (41 baris): `ResolveSubscriptionStatus` (L9)
+- **internal/catalog/normalize.go** (203 baris): `parseStrangleMode` (L40), `catalogStrangleMode` (L52), `normalizeName` (L59), `productNameKey` (L65), `normalizeBarcode` (L71), `roundCost4` (L84), `parseFlexibleDate` (L101), `active` (L117), `enforcing` (L124), `normalizeUnitName` (L130), `parseExpiryForMode` (L138), `normalizeSaveProductInput` (L150), `normalizeUnits` (L168), `normalizeBatches` (L190)
+- **internal/catalog/service.go** (1958 baris): `NewService` (L200), `ListProducts` (L211), `ProductsETag` (L329), `CreateProduct` (L347), `UpdateProduct` (L451), `logProductFieldChange` (L589), `recordProductFieldChanges` (L612), `formatNum` (L657), `QuickEditProduct` (L676), `cleanReceiptKey` (L745), `applyQuickEditCostStock` (L758), `applyQuickEditStockPrice` (L808), `resolveQuickEditUnit` (L853), `applyQuickEditRetailPrice` (L875), `applyQuickEditMeta` (L903), `ListProductFieldChanges` (L939), `StockIn` (L968), `WriteOff` (L1155), `findOwnerProduct` (L1274), `toUnitPayload` (L1356), `isManagementRole` (L1383), `fingerprintUnixNano` (L1394), `toPublicBatch` (L1428), `validateUnits` (L1448), `syncUnits` (L1476), `upsertInputBatch` (L1517), `replaceBatches` (L1561), `syncUpdateBatches` (L1573), `reconcileBatchesToStock` (L1601), `updateBatchRemaining` (L1652), `writeOffWithoutBatch` (L1666), `newStockInBatchCode` (L1711), `parseNullableDate` (L1717), `generateSKU` (L1729), `roundQty3` (L1754), `isUniqueErr` (L1758), `reportShadowFindings` (L1780), `productFindings` (L1789), `stockInFindings` (L1897), `PublicView` (L1930), `ReceiptURL` (L1946)
+- **internal/config/config.go** (125 baris): `Load` (L41), `loadFeatureGates` (L64), `envOrDefault` (L75), `envBool` (L83), `envPositiveInt` (L97), `splitOrigins` (L107), `GoogleEnabled` (L118), `IsProduction` (L123)
+- **internal/customers/service.go** (290 baris): `NewService` (L58), `ListCustomers` (L66), `CreateCustomer` (L126), `UpdateCustomer` (L160), `normalizeTier` (L252), `normalizeType` (L261), `generateCustomerCode` (L273)
+- **internal/db/migrate.go** (38 baris): `RunMigrations` (L14)
+- **internal/db/num.go** (51 baris): `NumericFromFloat` (L13), `FloatFromNumeric` (L24), `ParseUUID` (L45)
+- **internal/db/pool.go** (33 baris): `NewPool` (L12)
+- **internal/db/sqlc/db.go** (32 baris): `New` (L20), `WithTx` (L28)
+- **internal/httpx/dto.go** (54 baris): `SerializeProductForRole` (L42), `HandleProductDTOForRole` (L52)
+- **internal/httpx/middleware.go** (296 baris): `PrincipalFromContext` (L36), `WithPrincipal` (L42), `TenantAuthMiddleware` (L47), `RequireRole` (L66), `CSRFOriginMiddleware` (L88), `StaffAccessMiddleware` (L124), `ExtractClientIP` (L176), `clientMatchesWifi` (L193), `clientWithinRadius` (L217), `haversineMeters` (L229), `NewLoginRateLimiter` (L248), `Allow` (L257), `writeJSON` (L285), `writeError` (L291)
+- **internal/httpx/router.go** (1078 baris): `NewRouter` (L51), `NewRouterWithDeps` (L65), `writeOrderError` (L987), `writeShiftError` (L1012), `serveStaticAsset` (L1034), `staticETag` (L1061), `etagMatches` (L1066)
+- **internal/orders/service.go** (1701 baris): `NewService` (L163), `CreateOrder` (L176), `ConfirmPendingOrder` (L315), `ApproveOrder` (L434), `AddInstallment` (L525), `VoidOrder` (L628), `adjustShiftsOnVoid` (L702), `restoreOrderStockOnVoid` (L758), `ListOrders` (L849), `OrdersETag` (L906), `GetOrderQRIS` (L940), `resolvePaymentOutcome` (L985), `rejectStaffOverrides` (L1032), `applyCashApprovalLimit` (L1047), `validateDebtCustomer` (L1057), `loadCustomerContext` (L1074), `lockAndLoadProducts` (L1109), `lockProductWithUnits` (L1140), `priceAndDeductItems` (L1190), `resolveServerUnitPrice` (L1360), `finalizeMoneyFields` (L1390), `bindPaymentToOpenShift` (L1424), `shouldRequireStaffCashShift` (L1456), `addExpectedCashOnShift` (L1460), `persistOrderItemsAndPayments` (L1471), `buildOrderView` (L1536), `assembleOrderView` (L1566), `ShouldRequireOwnerApproval` (L1669), `isManagementRole` (L1687), `roundQty3` (L1692), `maxInt64` (L1696)
+- **internal/qris/emvco.go** (219 baris): `CRC16CCITT` (L28), `ParseTLV` (L44), `ValidatePayload` (L72), `GenerateDynamicQRIS` (L100), `ExtractMeta` (L154), `BuildFallbackStaticQRIS` (L196)
+- **internal/reports/service.go** (369 baris): `NewService` (L93), `ResolvePeriod` (L98), `GetSummary` (L128), `ExportSalesCSV` (L285), `ExportShiftsCSV` (L309)
+- **internal/shifts/service.go** (550 baris): `NewService` (L85), `ListShifts` (L89), `OpenShift` (L117), `RecordCashMovement` (L167), `CloseShift` (L241), `UpdateOpeningCash` (L317), `DeleteShift` (L369), `shiftHasTransactions` (L416), `buildShiftView` (L434), `isManagementRole` (L528), `isOwnerRole` (L533), `insertAuditLog` (L537)
+- **internal/storage/local.go** (121 baris): `NewLocalStore` (L28), `Put` (L40), `PublicURL` (L74), `FileServer` (L86), `resolveImageExt` (L90), `sanitizeSegment` (L113)
+- **internal/storage/s3.go** (125 baris): `NewS3Store` (L39), `Put` (L72), `PublicURL` (L109)
+
+## 2. Frontend JS (`web/static/js/`)
+- **web/static/js/api.js** (243 baris): `constructor` (L4), `requestJson` (L11), `probeProviders` (L30), `listProducts` (L72), `listOrders` (L134), `uploadBlobMedia` (L226), `uploadDataUrlMedia` (L231)
+- **web/static/js/app.js** (7975 baris): `isInteractiveTutorialEnabled` (L54), `computeTourCardPlacement` (L602), `parseAndValidateUnits` (L684), `clone` (L761), `roundQty` (L765), `parseDecimalInput` (L776), `parseStockInput` (L805), `pickBaseUnit` (L812), `parseRupiahInput` (L817), `groupRupiahDigits` (L822), `normalizePhoneDigits` (L831), `phoneMatches` (L836), `formatRupiahInput` (L848), `formatRupiahValue` (L857), `caretPositionAfterFormat` (L869), `computeMoneyInputState` (L885), `computeQuickCheckMargin` (L911), `isSameLocalDay` (L922), `resolveUnitPrice` (L936), `orderDisplayTitle` (L994), `orderDisplaySubtitle` (L1002), `toLocalDateKey` (L1010), `getPeriodBounds` (L1019), `filterOrdersByPeriod` (L1042), `buildProductSalesReport` (L1050), `formatBatchAllocations` (L1110), `computeFinancialSummary` (L1125), `sortBatchesFefo` (L1222), `formatStockBreakdown` (L1231), `formatUnitPriceBreakdown` (L1251), `computeStockInConversion` (L1261), `parseAndValidateBatches` (L1271), `deductFromBatchesFefo` (L1308), `restoreToBatches` (L1402), `productNearestExpiryDays` (L1430), `csvCell` (L1447), `buildSalesCsv` (L1452), `buildShiftCashCsv` (L1491), `formatRp` (L1549), `formatCompactRp` (L1555), `formatTimeHms` (L1563), `formatTimeHm` (L1575), `formatShortDate` (L1586), `formatMinutesAgo` (L1593), `daysUntil` (L1603), `isFullyChecked` (L1612), `needsStockPriceCheck` (L1619), `quickCheckModeFor` (L1626), `compressImageToWebp` (L1634), `formatCompactItemCount` (L1683), `resolveSheetGestureOutcome` (L1689), `resetSheetPresentation` (L1706), `setSheetExpanded` (L1722), `attachSwipeableBottomSheets` (L1738), `findVisibleTourTarget` (L1890), `attachMobileDrawer` (L1902), `createTourController` (L2002), `attachDialogFallbacks` (L2425), `createPosApp` (L2450), `tidyGachaQueueEmpty` (L2493), `tidyGachaStoreKey` (L2497), `tidyGachaLoad` (L2502), `tidyGachaSave` (L2516), `tidyGachaIssues` (L2520), `tidyGachaDrawPool` (L2535), `tidyGachaDraw` (L2547), `tidyGachaOpen` (L2561), `tidyGachaMarkDone` (L2582), `tidyGachaReset` (L2595), `init` (L2858), `loadState` (L2960), `saveState` (L3027), `resetDemoState` (L3058), `syncColorScheme` (L3110), `toggleColorScheme` (L3125), `initApiAuth` (L3142), `applyAuthenticatedUser` (L3174), `syncApiCatalogAndCustomers` (L3192), `refreshApiLightState` (L3246), `normalizeApiOrder` (L3268), `normalizeApiShift` (L3292), `applyApiShiftsPayload` (L3314), `upsertOrderRecord` (L3329), `startOrdersPolling` (L3340), `stopOrdersPolling` (L3359), `nextOrderIdempotencyKey` (L3366), `buildApiOrderPayload` (L3376), `isDefaultCustomer` (L3396), `loadStaffRoster` (L3400), `submitAuthOwner` (L3419), `submitAuthPin` (L3444), `logoutApiSession` (L3464), `loadStaffAccounts` (L3500), `submitCreateStaff` (L3510), `toggleStaffActive` (L3527), `switchRole` (L3538), `_pushTabHistory` (L3549), `_replaceTabHistory` (L3555), `validateRoleTab` (L3561), `focusKasirSearchInput` (L3576), `openNewTransaction` (L3586), `closeTxDialog` (L3598), `goToPayStep` (L3607), `enterPayStep` (L3627), `backToStep1` (L3637), `syncToastPopover` (L3643), `pushToast` (L3660), `openDialog` (L3676), `jumpToLaporanSection` (L3686), `closeDialog` (L3700), `openMobileDrawer` (L3705), `closeMobileDrawer` (L3709), `openSettingsPage` (L3713), `openTutorialDialog` (L3720), `handleShiftRowClick` (L3726), `loadTourProgress` (L3734), `markMissionCompleted` (L3747), `isMissionCompleted` (L3755), `completedMissionCount` (L3759), `missionsByGroup` (L3763) ... (+235 lagi)
+- **web/static/js/mockData.js** (1060 baris): `buildDummyStaticQris` (L9), `addDaysIso` (L30), `minutesAgoIso` (L36), `dayAtTimeIso` (L40), `escapeSvgText` (L601), `makeDummyProductThumb` (L609), `findProd` (L650), `makeOrderItem` (L654), `buildOrder` (L675)
+- **web/static/js/qrisEmvco.js** (385 baris): `crc16Ccitt` (L14), `parseTlv` (L35), `validateQrisPayload` (L68), `generateDynamicQris` (L103), `extractQrisMeta` (L158), `renderQrToCanvas` (L198), `isLikelyMerchantIdOnly` (L239), `inspectStaticQrisInput` (L256), `decodeQrFromImageData` (L282), `scanCanvasRegions` (L292), `decodeQrisFromImageFile` (L331)
+- **web/static/js/quickTypeParser.js** (268 baris): `toPositiveNumber` (L48), `normalizeUnit` (L54), `parseQuickType` (L65), `scoreProduct` (L154), `matchCatalog` (L207)
+- **web/static/js/thermalPrinter.js** (452 baris): `detectPrinterCapabilities` (L37), `defaultPrinterMode` (L50), `loadPrinterPrefs` (L60), `savePrinterPrefs` (L76), `buildEscPosRaw` (L89), `buildEscPosBytes` (L198), `buildEscPosReceiptBase64` (L208), `buildRawBtUrl` (L217), `findWritableBleCharacteristic` (L230), `writeBleBytes` (L288), `connectBluetoothBlePrinter` (L323), `connectSerialPrinter` (L359), `formatPrinterError` (L420)
+
+## 3. Frontend HTML (`web/prototype.html` — 5636 baris)
+- L65: `<!-- Quiet Wise Pill Toast (Top-layer popover so it renders `
+- L223: `<aside class="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:`
+- L240: `<nav aria-label="Navigasi Desktop" class="space-y-1">`
+- L410: `mobileDrawer`
+- L551: `<header class="flex shrink-0 items-center justify-between ga`
+- L576: `<section aria-labelledby="h-beranda" class="space-y-5">`
+- L899: `<section aria-labelledby="h-transaksi" class="space-y-4">`
+- L1115: `<section aria-labelledby="h-laci" class="space-y-5">`
+- L1371: `<section aria-labelledby="h-barang" class="space-y-4">`
+- L1820: `<section aria-labelledby="h-laporan" class="space-y-5">`
+- L2390: `<section class="space-y-6" aria-label="Pelanggan dan Harga K`
+- L2681: `<section aria-labelledby="h-pengaturan" class="space-y-6">`
+- L2856: `<section aria-labelledby="kasir-desktop-title" class="space-`
+- L3360: `<nav aria-label="Navigasi Bawah" class="fixed right-0 bottom`
+- L3423: `<!-- WISE 2-STEP FULL-SCREEN TRANSACTION FLOW (<dialog>)    `
+- L3425: `<dialog x-ref="txDialog" closedby="any" aria-labelledby="tx-`
+- L3893: `<dialog x-ref="orderDetailDialog" closedby="any" aria-labell`
+- L4034: `<dialog x-ref="openShiftDialog" closedby="any" aria-labelled`
+- L4052: `<dialog x-ref="cashOutDialog" closedby="any" aria-labelledby`
+- L4092: `<dialog x-ref="closeShiftDialog" closedby="any" aria-labelle`
+- L4115: `<dialog x-ref="editOpeningCashDialog" closedby="any" aria-la`
+- L4137: `<dialog x-ref="deleteShiftDialog" closedby="any" aria-labell`
+- L4161: `<dialog x-ref="shiftDetailDialog" closedby="any" aria-labell`
+- L4239: `<dialog x-ref="productDetailDialog" closedby="any" aria-labe`
+- L4313: `<dialog x-ref="addProductDialog" closedby="any" aria-labelle`
+- L4517: `<dialog x-ref="profileDialog" closedby="any" aria-labelledby`
+- L4628: `<dialog x-ref="receiptDialog" closedby="any" aria-labelledby`
+- L4655: `<dialog x-ref="voidDialog" closedby="any" aria-labelledby="v`
+- L4675: `<dialog x-ref="installmentDialog" closedby="any" aria-labell`
+- L4698: `<dialog x-ref="editProductDialog" closedby="any" aria-labell`
+- L4951: `<dialog x-ref="stockInDialog" closedby="any" aria-labelledby`
+- L5039: `<dialog x-ref="quickCheckDialog" closedby="any" aria-labelle`
+- L5136: `<dialog x-ref="reportDialog" closedby="any" aria-labelledby=`
+- L5293: `<dialog x-ref="exportDialog" closedby="any" aria-labelledby=`
+- L5326: `<dialog x-ref="writeOffDialog" closedby="any" aria-labelledb`
+- L5375: `<dialog x-ref="photoLightboxDialog" closedby="any" aria-labe`
+- L5406: `<dialog x-ref="qrisSettingsDialog" closedby="any" aria-label`
+- L5446: `<dialog x-ref="qrisScanDialog" @close="stopQrisCameraScan()"`
+- L5464: `<dialog x-ref="scanDialog" closedby="any" aria-labelledby="s`
+- L5483: `<dialog x-ref="customerDialog" closedby="any" aria-labelledb`
+- L5599: `<dialog x-ref="tutorialDialog" closedby="any" aria-labelledb`
