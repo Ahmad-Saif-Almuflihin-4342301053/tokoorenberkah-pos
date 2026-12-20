@@ -590,6 +590,9 @@ test('formatStockBreakdown, formatUnitPriceBreakdown, computeStockInConversion, 
 
 test('Wise Laporan state: unified hero stats, chart bar toggle, top 5 preview, and piutang sub-tab jump', () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.products = structuredClone(DUMMY_PRODUCTS);
   app.customers = structuredClone(DUMMY_CUSTOMERS);
   app.orders = structuredClone(DUMMY_INITIAL_ORDERS);
@@ -700,6 +703,9 @@ test('Stock-in DUS-to-PCS conversion & latest HPP/price override work for all pr
   assert.equal(conv.unitCostPerBase, 750);
 
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   const prod = structuredClone(DUMMY_PRODUCTS[0]); // Cup Puding 120ml (PCS normal = 400)
   prod.cost_price = 260;
   prod.stock = 100;
@@ -829,6 +835,9 @@ test('QRIS upload helpers reject NMID/MID-only input, decode via jsQR, and block
 
   // 3. API mode guardrail: NO dummy QRIS fallback when customStaticQris is empty
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.dataSource = 'api';
   app.customStaticQris = '';
   app.cart = [{ product_id: 1, unit: 'PCS', qty: 1, unit_price: 10000, unit_hpp: 7000 }];
@@ -933,6 +942,9 @@ test('computeMoneyInputState keeps inserted digits at any caret position', () =>
 
 test('filteredProducts shows only archived products when Diarsipkan filter is active', () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.products = [
     { id: 'aktif', name: 'Barang Aktif', sku: 'A', alias: '', rack: 'R1', is_active: true, stock: 5, min_stock: 1 },
     { id: 'arsip', name: 'Barang Arsip', sku: 'B', alias: '', rack: 'R1', is_active: false, stock: 5, min_stock: 1 },
@@ -983,6 +995,9 @@ test('computeFinancialSummary keeps TRANSFER out of cash drawer', () => {
 
 test('goToPayStep queues unaudited products before entering payment', () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.dataSource = 'api';
   app.role = 'OWNER';
   app.products = [
@@ -1037,6 +1052,9 @@ test('goToPayStep queues unaudited products before entering payment', () => {
 
 test('changeCartItemUnit merges duplicate product+unit rows and recomputes wholesale price', () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   const unitPcs = {
     unit: 'PCS',
     conversion: 1,
@@ -1097,6 +1115,9 @@ test('changeCartItemUnit merges duplicate product+unit rows and recomputes whole
 
 test('logoutApiSession clears all sensitive API state', async () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.dataSource = 'api';
   app.apiAuthenticated = true;
   app.authForm.tenant_slug = '';
@@ -1204,6 +1225,9 @@ test('loadPrinterPrefs and savePrinterPrefs default to 58mm and persist across A
   globalThis.localStorage = mockStorage;
   try {
     const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
     app.$nextTick = () => {};
     app.dataSource = 'api';
     app.saveState(); // must not wipe printer prefs
@@ -1393,6 +1417,9 @@ test('API post-transaction sync updates local state directly and avoids redundan
 
   try {
     const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
     app.dataSource = 'api';
     app.apiAuthenticated = true;
     app.role = 'OWNER';
@@ -1553,6 +1580,9 @@ test('Bab 5.1 permissions presets: OWNER, STORE_HEAD, CASHIER, FLOOR_STAFF, and 
 
   // createPosApp().can() and validateRoleTab() follow role permissions dynamically
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.role = 'OWNER';
   assert.equal(app.can('can_manage_purchases'), true);
   app.activeTab = 'kulakan';
@@ -1609,19 +1639,24 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
   assert.ok(desktopNav.includes("activeTab = 'retur'"));
   assert.ok(desktopNav.includes("activeTab = 'supplier'"));
 
-  // Mobile Bottom Navbar has 5 Opsi C slots with grid-cols-5 and Menu hub trigger
+  // Mobile Bottom Navbar has 4 clean slots (no redundant Menu tab); secondary nav lives in #mobileDrawer
   const mobileNavMatch = html.match(/<nav aria-label="Navigasi Bawah"[\s\S]*?<\/nav>/);
   assert.ok(mobileNavMatch, 'Mobile bottom nav must exist');
   const mobileNav = mobileNavMatch[0];
-  assert.ok(mobileNav.includes('grid-cols-5'));
+  assert.ok(mobileNav.includes('grid-cols-4'));
   assert.ok(!mobileNav.includes("role === 'OWNER'"), 'Mobile bottom nav must use can(...) instead of role === OWNER');
-  for (const label of ['Beranda', 'Transaksi', 'Laci Kas', 'Barang', 'Menu']) {
+  for (const label of ['Beranda', 'Transaksi', 'Laci Kas', 'Barang']) {
     assert.ok(mobileNav.includes(`>${label}<`), `Mobile bottom nav missing slot: ${label}`);
   }
+  assert.ok(!mobileNav.includes('>Menu<'), 'Redundant Menu tab should be removed from mobile bottom nav');
 
-  // Menu tab Hub Grid and new empty-state tab shells exist
-  assert.ok(html.includes(`x-if="activeTab === 'menu'"`));
-  assert.ok(html.includes(`can('can_manage_settings')`));
+  // Secondary menu lives in #mobileDrawer and new tab shells exist
+  assert.ok(!html.includes(`x-if="activeTab === 'menu'"`), 'Separate menu tab should be deleted');
+  const drawerMatch = html.match(/<dialog id="mobileDrawer"[\s\S]*?<\/dialog>/);
+  assert.ok(drawerMatch, '#mobileDrawer must exist');
+  assert.ok(drawerMatch[0].includes("activeTab = 'kulakan'"));
+  assert.ok(drawerMatch[0].includes("activeTab = 'supplier'"));
+  assert.ok(drawerMatch[0].includes('logoutApiSession()'));
   assert.ok(html.includes(`activeTab === 'kulakan'`));
   assert.ok(html.includes(`activeTab === 'opname'`));
   assert.ok(html.includes(`activeTab === 'retur'`));
@@ -1646,6 +1681,9 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
 
 test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and subtotal/total calculation', async () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.pushToast = () => {};
 
   // Permission guard: STAFF cannot load purchases module
@@ -1709,6 +1747,9 @@ test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and
 
 test('Kulakan & Supplier: triage queue flow and local supplier CRUD', async () => {
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.pushToast = () => {};
   app.role = 'STORE_HEAD';
   await app.loadPurchasesModule();
@@ -1793,7 +1834,7 @@ test('Static check: fetch calls to /api/v1/suppliers and /api/v1/purchases use c
   assert.ok(saveSupplierBlock[0].includes("credentials: 'same-origin'"));
 });
 
-test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-detail supplier, drawer stockIn, and safe purchase/customer forms', () => {
+test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-detail supplier, drawer stockIn, and safe purchase/customer forms', async () => {
   const htmlPath = path.resolve(process.cwd(), 'web/prototype.html');
   const html = fs.readFileSync(htmlPath, 'utf8');
 
@@ -1804,19 +1845,22 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   assert.ok(desktopNav[0].includes('min-h-0'));
   assert.ok(desktopNav[0].includes('overflow-y-auto'));
 
-  // 2. Mobile menu tab uses minimalist divide-y list instead of 2-column card grid
-  const menuSection = html.match(/<template x-if="activeTab === 'menu'">[\s\S]*?<\/section>\s*<\/template>/);
-  assert.ok(menuSection, 'Menu tab template must exist');
-  assert.ok(menuSection[0].includes('divide-y divide-[var(--border-subtle)]'));
-  assert.ok(!menuSection[0].includes('grid-cols-2 gap-3 sm:grid-cols-3'));
+  // 2. Mobile secondary nav lives inside #mobileDrawer with plain divide-y sections and Logout at bottom
+  const drawerBlock = html.match(/<dialog id="mobileDrawer"[\s\S]*?<\/dialog>/);
+  assert.ok(drawerBlock, '#mobileDrawer must exist');
+  assert.ok(drawerBlock[0].includes('divide-y divide-[var(--border-subtle)]'));
+  assert.ok(drawerBlock[0].includes('Gudang &amp; Kulakan'));
+  assert.ok(drawerBlock[0].includes('Master &amp; Bisnis'));
+  assert.ok(drawerBlock[0].indexOf('logoutApiSession()') > drawerBlock[0].indexOf('Pengaturan, QRIS &amp; Tema'));
 
-  // 3. Supplier tab is Master-Detail 2-col and supplierDialog popup is removed
+  // 3. Supplier tab is Master-Detail 2-col, no redundant + Baru button, and supplierDialog popup is removed
   assert.ok(!html.includes('x-ref="supplierDialog"'), 'supplierDialog popup should be removed');
   const supplierTab = html.match(/<template x-if="can\('can_manage_purchases'\) && activeTab === 'supplier'">[\s\S]*?<\/section>\s*<\/template>/);
   assert.ok(supplierTab, 'Supplier tab must exist');
   assert.ok(supplierTab[0].includes('lg:grid-cols-12'));
   assert.ok(supplierTab[0].includes('supplierEditorOpen'));
   assert.ok(supplierTab[0].includes('saveSupplier()'));
+  assert.ok(!supplierTab[0].includes('+ Baru'), 'Redundant + Baru button should be removed from supplier tab');
 
   // 4. stockInDialog is a right drawer with @close reset, full-area click + chevron, and Clarity masking
   const stockInMatch = html.match(/<dialog x-ref="stockInDialog"[\s\S]*?<\/dialog>/);
@@ -1859,6 +1903,9 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
 
   // 9. Runtime safety: openSupplierDialog / closeSupplierDialog work without supplierDialog ref, and customerMassRuleOpen auto-opens for non-NORMAL mode
   const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
   app.openSupplierDialog();
   assert.equal(app.supplierEditorOpen, true);
   app.closeSupplierDialog();
@@ -1871,4 +1918,29 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   assert.equal(app.customerMassRuleOpen, false);
   app.selectEditCustomer('c-sppg');
   assert.equal(app.customerMassRuleOpen, true);
+
+  // 10. Batch 1 polish: searchable+creatable supplier combobox in purchaseDialog, default qty='1' in stockIn, and Edit Barang sets is_audited=true
+  assert.ok(pDlg[0].includes('id="pf-supplier"'));
+  assert.ok(pDlg[0].includes('purchaseSupplierQuery'));
+  assert.ok(pDlg[0].includes('createPurchaseSupplierFromQuery()'));
+  assert.ok(!pDlg[0].includes('<select\n                      id="pf-supplier"'));
+
+  await app.loadPurchasesModule();
+  app.openPurchaseDialog();
+  app.purchaseSupplierQuery = 'Toko Baru Uji';
+  assert.equal(app.purchaseSupplierExactMatch, false);
+  await app.createPurchaseSupplierFromQuery();
+  const autoSup = app.suppliers.find((s) => s.name === 'Toko Baru Uji');
+  assert.ok(autoSup);
+  assert.equal(String(app.purchaseForm.supplier_id), String(autoSup.id));
+
+  app.products = [
+    { id: 'p-saos', sku: 'SAOS-35', name: '35ML CUP SAOS', rack: 'RAK L4', cost_price: 9000, min_stock: 2, stock: 10, base_unit: 'BUNGKUS', is_active: true, is_audited: false, units: [{ unit: 'BUNGKUS', conversion: 1, retail_price: 12500 }] },
+  ];
+  app.editProductForm = { id: 'p-saos', sku: 'SAOS-35', alias: '', name: '35ML CUP SAOS', rack: 'RAK L4', cost_price: '9000', min_stock: '2', is_active: true, track_expiry: false, photo_url: '', units: [{ unit: 'BUNGKUS', conversion: '1', retail_price: '12500' }, { unit: 'DUS', conversion: '500', retail_price: '6250000' }], batches: [], error: '' };
+  app.role = 'OWNER';
+  await app.submitEditProduct();
+  assert.equal(app.products[0].is_audited, true);
+  app.openStockInDialog(app.products[0]);
+  assert.equal(app.stockInForm.qty, '1');
 });

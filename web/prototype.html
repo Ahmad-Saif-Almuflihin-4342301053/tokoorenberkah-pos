@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220i">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220j">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261220i"></script>
+  <script type="module" src="./static/js/app.js?v=20261220j"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -500,41 +500,102 @@
               </div>
             </div>
 
-            <!-- Menu Sekunder Minimalis (Zero Nested Cards) -->
-            <div class="space-y-2">
-              <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Menu Toko</div>
-              <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                <template x-if="can('can_edit_prices')">
-                  <button
-                    type="button"
-                    @click="closeMobileDrawer(true); openCustomersPage()"
-                    class="flex min-h-[52px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-80">
-                    <span class="min-w-0">
-                      <span class="block text-sm font-bold text-[var(--text-primary)]">Pelanggan &amp; Harga Khusus</span>
-                      <span class="block truncate text-xs text-[var(--text-muted)]">Atur harga SPPG, diskon &amp; harga per barang</span>
-                    </span>
-                    <span class="shrink-0 text-sm text-[var(--text-muted)]" aria-hidden="true">›</span>
-                  </button>
-                </template>
+            <!-- Menu Toko Polos (Garis Tipis, Tanpa Kotak per Fitur) -->
+            <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
+              <div class="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+                <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</div>
+                <div class="divide-y divide-[var(--border-subtle)]">
+                  <template x-if="can('can_manage_purchases')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); activeTab = 'kulakan'"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Kulakan &amp; Struk</span>
+                      <span class="flex shrink-0 items-center gap-2">
+                        <span
+                          x-show="needsSupplierCount > 0"
+                          x-text="needsSupplierCount + ' perlu'"
+                          class="text-[11px] font-bold tabular-nums text-[var(--status-pending)]"></span>
+                        <span class="text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                      </span>
+                    </button>
+                  </template>
+                  <template x-if="can('can_submit_blind_opname') || can('can_approve_opname')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); activeTab = 'opname'"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Stok Opname</span>
+                      <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                    </button>
+                  </template>
+                  <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); activeTab = 'retur'"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Rusak / Retur</span>
+                      <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <template x-if="can('can_manage_purchases') || can('can_view_cost_and_profit') || can('can_edit_prices')">
+              <div class="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+                <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Master &amp; Bisnis</div>
+                <div class="divide-y divide-[var(--border-subtle)]">
+                  <template x-if="can('can_manage_purchases')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); activeTab = 'supplier'"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Supplier</span>
+                      <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                    </button>
+                  </template>
+                  <template x-if="can('can_view_cost_and_profit')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); activeTab = 'laporan'"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Laporan</span>
+                      <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                    </button>
+                  </template>
+                  <template x-if="can('can_edit_prices')">
+                    <button
+                      type="button"
+                      @click="closeMobileDrawer(true); openCustomersPage()"
+                      class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                      <span class="text-sm font-semibold text-[var(--text-primary)]">Pelanggan &amp; Harga</span>
+                      <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <div class="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+              <div class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Sistem</div>
+              <div class="divide-y divide-[var(--border-subtle)]">
                 <button
                   type="button"
                   @click="closeMobileDrawer(true); openDialog('profileDialog')"
-                  class="flex min-h-[52px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-80">
-                  <span class="min-w-0">
-                    <span class="block text-sm font-bold text-[var(--text-primary)]">Pengaturan, QRIS &amp; Tema</span>
-                    <span class="block truncate text-xs text-[var(--text-muted)]">Printer thermal, QRIS statis/dinamis &amp; tampilan</span>
-                  </span>
-                  <span class="shrink-0 text-sm text-[var(--text-muted)]" aria-hidden="true">›</span>
+                  class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
+                  <span class="text-sm font-semibold text-[var(--text-primary)]">Pengaturan, QRIS &amp; Tema</span>
+                  <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
                 </button>
               </div>
             </div>
 
-            <div class="border-t border-[var(--border-subtle)] pt-2" x-show="dataSource === 'api' && apiAuthenticated">
+            <div class="border-t border-[var(--border-subtle)] pt-3" x-show="dataSource === 'api' && apiAuthenticated">
               <button
                 type="button"
-                @click="logoutApiSession()"
-                class="flex min-h-[52px] w-full items-center justify-between gap-3 py-2.5 text-left text-[var(--status-unpaid)] transition active:opacity-80">
-                <span class="font-semibold">Keluar</span>
+                @click="closeMobileDrawer(true); logoutApiSession()"
+                class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2 text-left text-[var(--status-unpaid)] transition active:opacity-70">
+                <span class="text-sm font-bold">Keluar</span>
                 <span class="shrink-0 text-sm" aria-hidden="true">›</span>
               </button>
             </div>
@@ -2846,137 +2907,6 @@
           </template>
 
           <!-- ======================================================= -->
-          <!-- TAB MENU: HUB GRID TERKELOMPOK (Opsi C Mobile Hub)      -->
-          <!-- ======================================================= -->
-          <template x-if="activeTab === 'menu'">
-            <section aria-labelledby="h-menu" class="space-y-6">
-              <div class="pt-0.5">
-                <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Navigasi Lainnya</p>
-                <h1 id="h-menu" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Menu</h1>
-              </div>
-
-              <!-- Grup Gudang & Kulakan -->
-              <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
-                <div class="space-y-1.5">
-                  <h2 class="px-1 text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</h2>
-                  <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
-                    <template x-if="can('can_manage_purchases')">
-                      <button
-                        type="button"
-                        @click="activeTab = 'kulakan'"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Kulakan &amp; Struk</span>
-                        </span>
-                        <span class="flex shrink-0 items-center gap-2">
-                          <span
-                            x-show="needsSupplierCount > 0"
-                            x-text="needsSupplierCount + ' perlu'"
-                            class="inline-flex items-center rounded-full border border-[var(--status-pending)]/30 bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--status-pending)]"></span>
-                          <svg class="h-4 w-4 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                        </span>
-                      </button>
-                    </template>
-
-                    <template x-if="can('can_submit_blind_opname') || can('can_approve_opname')">
-                      <button
-                        type="button"
-                        @click="activeTab = 'opname'"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Stok Opname</span>
-                        </span>
-                        <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </template>
-
-                    <template x-if="can('can_manage_purchases') || can('can_submit_blind_opname') || can('can_approve_opname')">
-                      <button
-                        type="button"
-                        @click="activeTab = 'retur'"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Rusak / Retur</span>
-                        </span>
-                        <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </template>
-                  </div>
-                </div>
-              </template>
-
-              <!-- Grup Master & Bisnis -->
-              <template x-if="can('can_manage_purchases') || can('can_view_cost_and_profit') || can('can_edit_prices')">
-                <div class="space-y-1.5">
-                  <h2 class="px-1 text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Master &amp; Bisnis</h2>
-                  <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
-                    <template x-if="can('can_manage_purchases')">
-                      <button
-                        type="button"
-                        @click="activeTab = 'supplier'"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Supplier</span>
-                        </span>
-                        <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </template>
-
-                    <template x-if="can('can_view_cost_and_profit')">
-                      <button
-                        type="button"
-                        @click="activeTab = 'laporan'"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Laporan</span>
-                        </span>
-                        <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </template>
-
-                    <template x-if="can('can_edit_prices')">
-                      <button
-                        type="button"
-                        @click="openCustomersPage()"
-                        class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                        <span class="flex min-w-0 items-center gap-3">
-                          <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                          <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Pelanggan &amp; Harga</span>
-                        </span>
-                        <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </template>
-                  </div>
-                </div>
-              </template>
-
-              <!-- Grup Sistem -->
-              <template x-if="can('can_manage_settings')">
-                <div class="space-y-1.5">
-                  <h2 class="px-1 text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">Sistem</h2>
-                  <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] bg-[var(--canvas-surface)]">
-                    <button
-                      type="button"
-                      @click="openSettingsPage()"
-                      class="flex min-h-[52px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition hover:bg-[var(--canvas-subtle)] active:bg-[var(--canvas-subtle)]">
-                      <span class="flex min-w-0 items-center gap-3">
-                        <svg class="h-4.5 w-4.5 shrink-0 text-[#163300] dark:text-[#9FE870]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                        <span class="truncate text-sm font-semibold text-[var(--text-primary)]">Pengaturan</span>
-                      </span>
-                      <svg class="h-4 w-4 shrink-0 text-[var(--text-subtle)]" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-                    </button>
-                  </div>
-                </div>
-              </template>
-            </section>
-          </template>
-
-          <!-- ======================================================= -->
           <!-- TAB KULAKAN & STRUK (Phase 1B)                          -->
           <!-- ======================================================= -->
           <template x-if="can('can_manage_purchases') && activeTab === 'kulakan'">
@@ -2989,7 +2919,7 @@
                   <p class="mt-0.5 text-xs text-[var(--text-muted)]">Faktur masuk multi-item, foto struk WebP, dan antrean Perlu Isi Supplier.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <button type="button" @click="activeTab = 'menu'" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                  <button type="button" @click="openMobileDrawer()" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
                   <button
                     type="button"
                     x-show="needsSupplierCount > 0"
@@ -3137,7 +3067,7 @@
                   <h1 id="h-opname" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Stok Opname</h1>
                   <p class="mt-0.5 text-xs text-[var(--text-muted)]">Pengecekan fisik per rak, multi-lapisan stok, dan mode hitung buta.</p>
                 </div>
-                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                <button type="button" @click="openMobileDrawer()" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
               </div>
               <div class="border-y border-[var(--border-subtle)] py-12 text-center">
                 <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada sesi opname aktif</p>
@@ -3157,7 +3087,7 @@
                   <h1 id="h-retur" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Rusak / Retur</h1>
                   <p class="mt-0.5 text-xs text-[var(--text-muted)]">Catat barang rusak, kadaluarsa, atau retur ke supplier per lapisan stok.</p>
                 </div>
-                <button type="button" @click="activeTab = 'menu'" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                <button type="button" @click="openMobileDrawer()" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
               </div>
               <div class="border-y border-[var(--border-subtle)] py-12 text-center">
                 <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada catatan barang rusak atau retur</p>
@@ -3178,7 +3108,7 @@
                   <p class="mt-0.5 text-xs text-[var(--text-muted)]">Daftar toko pemasok, nomor WhatsApp, dan alamat kulakan.</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" @click="activeTab = 'menu'" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">← Menu</button>
+                  <button type="button" @click="openMobileDrawer()" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
                   <button
                     type="button"
                     @click="openSupplierDialog()"
@@ -3257,18 +3187,9 @@
                       <span>Kembali ke Daftar Supplier</span>
                     </button>
 
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase" x-text="supplierForm.id ? 'EDIT SUPPLIER' : 'SUPPLIER BARU'"></p>
-                        <h2 class="truncate text-lg font-extrabold tracking-tight text-[var(--text-primary)]" x-text="supplierForm.name.trim() || (supplierForm.id ? 'Edit Supplier' : 'Tambah Supplier')"></h2>
-                      </div>
-                      <button
-                        type="button"
-                        x-show="supplierForm.id"
-                        @click="openSupplierDialog()"
-                        class="min-h-[34px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)]">
-                        + Baru
-                      </button>
+                    <div class="min-w-0">
+                      <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase" x-text="supplierForm.id ? 'EDIT SUPPLIER' : 'SUPPLIER BARU'"></p>
+                      <h2 class="truncate text-lg font-extrabold tracking-tight text-[var(--text-primary)]" x-text="supplierForm.name.trim() || (supplierForm.id ? 'Edit Supplier' : 'Tambah Supplier')"></h2>
                     </div>
 
                     <div class="space-y-3">
@@ -3841,7 +3762,7 @@
       <!-- MOBILE BOTTOM NAVIGATION (Opsi C: 5 Slot Tetap + Hub Menu)-->
       <!-- ========================================================= -->
       <nav aria-label="Navigasi Bawah" class="fixed right-0 bottom-0 left-0 z-20 mx-auto max-w-[480px] border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)]/95 px-1 py-1.5 backdrop-blur-sm lg:hidden">
-        <div class="grid gap-0.5" :class="can('can_open_close_shift') ? 'grid-cols-5' : 'grid-cols-4'">
+        <div class="grid gap-0.5" :class="can('can_open_close_shift') ? 'grid-cols-4' : 'grid-cols-3'">
           <button
             type="button"
             @click="activeTab = 'beranda'"
@@ -3883,16 +3804,6 @@
             class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
             <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
             <span class="whitespace-nowrap">Barang</span>
-          </button>
-
-          <button
-            type="button"
-            @click="activeTab = 'menu'"
-            :aria-current="['menu', 'kulakan', 'opname', 'retur', 'supplier', 'laporan', 'pelanggan', 'pengaturan'].includes(activeTab) ? 'page' : false"
-            :class="['menu', 'kulakan', 'opname', 'retur', 'supplier', 'laporan', 'pelanggan', 'pengaturan'].includes(activeTab) ? 'text-[#163300] dark:text-[#9FE870] font-bold' : 'text-[var(--text-muted)] font-medium'"
-            class="flex min-h-[50px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px]">
-            <svg class="h-5 w-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-            <span class="whitespace-nowrap">Menu</span>
           </button>
         </div>
       </nav>
@@ -6174,18 +6085,57 @@
                 </div>
 
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div class="sm:col-span-2">
+                  <div class="relative sm:col-span-2" @click="openPurchaseSupplierCombo()" @click.outside="closePurchaseSupplierCombo()">
                     <label for="pf-supplier" class="block text-xs font-medium text-[var(--text-muted)]">Supplier</label>
-                    <select
+                    <input
                       id="pf-supplier"
-                      x-model="purchaseForm.supplier_id"
-                      :disabled="purchaseForm.defer_supplier"
-                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)] disabled:opacity-50">
-                      <option value="">— Kosong (masuk antrean Perlu Isi Supplier) —</option>
-                      <template x-for="s in suppliers.filter(x => x.is_active !== false)" :key="s.id">
-                        <option :value="s.id" x-text="s.name"></option>
-                      </template>
-                    </select>
+                      type="text"
+                      x-model="purchaseSupplierQuery"
+                      @focus="openPurchaseSupplierCombo()"
+                      @input="purchaseSupplierOpen = true"
+                      @keydown.escape.stop="closePurchaseSupplierCombo()"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-controls="pf-supplier-options"
+                      :aria-expanded="purchaseSupplierOpen ? 'true' : 'false'"
+                      placeholder="Ketik / cari nama supplier..."
+                      class="mt-1 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 pr-8 text-sm font-semibold text-[var(--text-primary)]">
+                    <span class="pointer-events-none absolute top-[35px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
+                    <template x-if="purchaseSupplierOpen">
+                      <div id="pf-supplier-options" role="listbox" class="absolute right-0 left-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                        <button
+                          type="button"
+                          @click.stop="clearPurchaseSupplier()"
+                          class="block w-full border-b border-[var(--border-subtle)] px-3.5 py-2.5 text-left text-xs font-medium text-[var(--status-pending)] hover:bg-[var(--canvas-subtle)]">
+                          — Kosong (Isi Supplier Nanti) —
+                        </button>
+                        <div class="divide-y divide-[var(--border-subtle)]">
+                          <template x-for="s in filteredPurchaseSuppliers" :key="'pf-sup-' + s.id">
+                            <button
+                              type="button"
+                              role="option"
+                              :aria-selected="String(purchaseForm.supplier_id) === String(s.id) ? 'true' : 'false'"
+                              @click.stop="selectPurchaseSupplier(s)"
+                              class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition hover:bg-[var(--canvas-subtle)]">
+                              <span class="truncate font-semibold text-[var(--text-primary)]" x-text="s.name"></span>
+                              <span class="shrink-0 text-[10px] font-bold text-[#163300] dark:text-[#9FE870]" x-show="String(purchaseForm.supplier_id) === String(s.id)" aria-hidden="true">✓</span>
+                            </button>
+                          </template>
+                        </div>
+                        <template x-if="filteredPurchaseSuppliers.length === 0 && !purchaseSupplierQuery.trim()">
+                          <div class="px-3.5 py-3 text-center text-xs text-[var(--text-muted)]">Belum ada supplier terdaftar.</div>
+                        </template>
+                        <template x-if="purchaseSupplierQuery.trim() && !purchaseSupplierExactMatch">
+                          <button
+                            type="button"
+                            :disabled="supplierSubmitting"
+                            @click.stop="createPurchaseSupplierFromQuery()"
+                            class="block w-full border-t border-[var(--border-subtle)] bg-[var(--wise-mint)] px-3.5 py-2.5 text-left text-xs font-bold text-[#163300] dark:text-[#9FE870] hover:opacity-90 disabled:opacity-50">
+                            <span x-text="supplierSubmitting ? 'Menambahkan...' : '+ Tambah supplier &quot;' + purchaseSupplierQuery.trim() + '&quot;'"></span>
+                          </button>
+                        </template>
+                      </div>
+                    </template>
                   </div>
 
                   <div>

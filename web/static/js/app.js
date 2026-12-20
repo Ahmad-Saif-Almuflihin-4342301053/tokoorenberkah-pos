@@ -1685,7 +1685,7 @@ export function createPosApp() {
     store: DUMMY_STORE,
     storeUnits: STORE_UNITS,
     role: 'STAFF',
-    activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'kulakan' | 'opname' | 'retur' | 'supplier' | 'pelanggan' | 'laporan' | 'menu' | 'pengaturan' | 'kasir'
+    activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'kulakan' | 'opname' | 'retur' | 'supplier' | 'pelanggan' | 'laporan' | 'pengaturan' | 'kasir'
     orderFilter: 'PENDING',
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
     auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)
@@ -1714,6 +1714,8 @@ export function createPosApp() {
     supplierSearch: '',
     purchaseForm: createEmptyPurchaseForm(),
     purchaseDraftItem: createEmptyPurchaseDraftItem(),
+    purchaseSupplierOpen: false,
+    purchaseSupplierQuery: '',
     purchaseSubmitting: false,
     receiptViewer: { zoom: 1, rotate: 0, mobileExpanded: false },
     triageQueue: [],
@@ -5970,6 +5972,7 @@ export function createPosApp() {
       prod.photo_url = f.photo_url || '';
       prod.base_unit = parsedUnits.baseUnit;
       prod.units = parsedUnits.units;
+      prod.is_audited = true;
 
       this.dismissPriceAlert(prod.id);
       this.products = [...this.products];
@@ -5999,7 +6002,7 @@ export function createPosApp() {
       this.stockInForm = {
         product_id: target.id,
         unit_name: defaultUnit,
-        qty: '',
+        qty: '1',
         unit_buy_price: formatRupiahValue(Math.round((target.cost_price || 0) * defaultConv)),
         sell_price: '',
         expiry_date: '',
@@ -7363,6 +7366,8 @@ export function createPosApp() {
         this.purchaseForm = createEmptyPurchaseForm();
       }
       this.purchaseDraftItem = createEmptyPurchaseDraftItem();
+      this.purchaseSupplierOpen = false;
+      this.purchaseSupplierQuery = this._supplierNameById(this.purchaseForm.supplier_id);
       this.receiptViewer = { zoom: 1, rotate: 0, mobileExpanded: false };
       this._showRefDialog('purchaseDialog');
     },
@@ -7370,7 +7375,100 @@ export function createPosApp() {
     closePurchaseDialog() {
       revokeBlobUrl(this.purchaseForm?.receipt_preview_url);
       if (this.purchaseForm) this.purchaseForm.receipt_file = null;
+      this.purchaseSupplierOpen = false;
       this._hideRefDialog('purchaseDialog');
+    },
+
+    get filteredPurchaseSuppliers() {
+      const q = String(this.purchaseSupplierQuery || '').trim().toLowerCase();
+      return (this.suppliers || []).filter((s) => {
+        if (!s || s.is_active === false) return false;
+        if (!q) return true;
+        return (
+          String(s.name || '').toLowerCase().includes(q)
+          || String(s.phone || '').toLowerCase().includes(q)
+          || phoneMatches(s.phone, q)
+        );
+      });
+    },
+
+    get purchaseSupplierExactMatch() {
+      const q = String(this.purchaseSupplierQuery || '').trim().toLowerCase();
+      if (!q) return true;
+      return (this.suppliers || []).some(
+        (s) => s && s.is_active !== false && String(s.name || '').trim().toLowerCase() === q
+      );
+    },
+
+    openPurchaseSupplierCombo() {
+      if (this.purchaseForm?.defer_supplier) {
+        this.purchaseForm.defer_supplier = false;
+      }
+      if (!this.purchaseSupplierOpen) {
+        this.purchaseSupplierOpen = true;
+        this.purchaseSupplierQuery = '';
+      }
+    },
+
+    closePurchaseSupplierCombo() {
+      this.purchaseSupplierOpen = false;
+      this.purchaseSupplierQuery = this.purchaseForm?.supplier_id
+        ? this._supplierNameById(this.purchaseForm.supplier_id)
+        : '';
+    },
+
+    selectPurchaseSupplier(supplier) {
+      if (!supplier || !supplier.id) return;
+      this.purchaseForm.supplier_id = supplier.id;
+      this.purchaseForm.defer_supplier = false;
+      this.purchaseSupplierQuery = supplier.name || '';
+      this.purchaseSupplierOpen = false;
+    },
+
+    clearPurchaseSupplier() {
+      this.purchaseForm.supplier_id = '';
+      this.purchaseForm.defer_supplier = true;
+      this.purchaseSupplierQuery = '';
+      this.purchaseSupplierOpen = false;
+    },
+
+    async createPurchaseSupplierFromQuery() {
+      if (this.supplierSubmitting) return;
+      const name = String(this.purchaseSupplierQuery || '').trim();
+      if (!name) {
+        this.pushToast('Ketik nama supplier baru terlebih dahulu.');
+        return;
+      }
+      this.supplierSubmitting = true;
+      try {
+        let created;
+        if (this.dataSource === 'api') {
+          const res = await fetch('/api/v1/suppliers', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, phone: '', address: '', notes: '' }),
+          });
+          const data = await this._parseApiJson(res, 'Gagal menambahkan supplier baru.');
+          created = data?.supplier || data;
+        } else {
+          created = {
+            id: `sup-demo-${Date.now()}`,
+            name,
+            phone: '',
+            address: '',
+            notes: '',
+            is_active: true,
+          };
+        }
+        this._upsertSupplierLocal(created);
+        this.selectPurchaseSupplier(created);
+        this.pushToast(`Supplier "${created.name}" ditambahkan & dipilih.`);
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menambahkan supplier baru.');
+      } finally {
+        this.supplierSubmitting = false;
+      }
     },
 
     handlePurchaseReceiptFile(event) {
