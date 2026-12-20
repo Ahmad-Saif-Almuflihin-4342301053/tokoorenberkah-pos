@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220k">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261220l">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261220k"></script>
+  <script type="module" src="./static/js/app.js?v=20261220l"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -582,7 +582,7 @@
               <div class="divide-y divide-[var(--border-subtle)]">
                 <button
                   type="button"
-                  @click="closeMobileDrawer(true); openDialog('profileDialog')"
+                  @click="closeMobileDrawer(true); openSettingsPage()"
                   class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
                   <span class="text-sm font-semibold text-[var(--text-primary)]">Pengaturan, QRIS &amp; Tema</span>
                   <span class="shrink-0 text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
@@ -1654,13 +1654,13 @@
                 <ul class="divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)] border-t lg:border-t-0">
                   <template x-for="(p, pIdx) in visibleProducts" :key="p.id">
                     <li :class="[p.is_active === false ? 'opacity-60' : '', activeProductDetail?.id === p.id ? 'lg:bg-[var(--canvas-subtle)]/40' : '']" class="py-2.5 lg:px-2 lg:py-0">
-                      <div class="flex items-center gap-3 lg:grid lg:grid-cols-12 lg:gap-3 lg:py-2.5 lg:transition lg:hover:bg-[var(--canvas-subtle)]">
+                      <div @click="selectProduct(p)" class="flex cursor-pointer items-center gap-3 lg:grid lg:grid-cols-12 lg:gap-3 lg:py-2.5 lg:transition lg:hover:bg-[var(--canvas-subtle)]">
                         <!-- Mobile Photo Thumbnail + Name Column on Desktop -->
                         <div class="flex min-w-0 flex-1 items-center gap-3 lg:col-span-5">
                           <template x-if="p.photo_url">
                             <button
                               type="button"
-                              @click="openPhotoLightbox(p)"
+                              @click.stop="openPhotoLightbox(p)"
                               :aria-label="'Perbesar foto ' + p.name"
                               class="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)] transition hover:opacity-90 active:scale-[0.96]">
                               <img :src="p.photo_url" :alt="p.name" loading="lazy" class="h-full w-full object-cover">
@@ -1668,7 +1668,7 @@
                           </template>
                           <button
                             type="button"
-                            @click="selectProduct(p)"
+                            @click.stop="selectProduct(p)"
                             class="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-2 text-left transition active:scale-[0.99]">
                             <div class="min-w-0 flex-1 space-y-0.5">
                               <div class="flex items-center justify-between gap-2">
@@ -2731,143 +2731,135 @@
           </template>
 
           <!-- ======================================================= -->
-          <!-- TAB 7: PENGATURAN, PRINTER & QRIS INLINE (DESKTOP)      -->
+          <!-- TAB 7: PENGATURAN (3 Sub-Tab Tenang: Umum/Printer/QRIS) -->
           <!-- ======================================================= -->
           <template x-if="activeTab === 'pengaturan'">
             <section aria-labelledby="h-pengaturan" class="space-y-6">
-              <div class="flex items-center justify-between gap-3 pt-0.5">
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-0.5">
                 <div>
-                  <h1 id="h-pengaturan" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Pengaturan &amp; QRIS</h1>
-                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Tema tampilan, printer thermal Bluetooth, dan QRIS statis toko</p>
+                  <h1 id="h-pengaturan" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Pengaturan</h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Profil toko, printer thermal, QRIS statis, dan akun kasir</p>
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
-                <!-- Left Column: Profil, Tema, Printer Thermal & Reset -->
-                <div class="space-y-5 lg:col-span-6">
-                  <div class="flex items-center gap-3">
-                    <div class="flex h-12 w-12 items-center justify-center rounded-full bg-[#163300] text-base font-extrabold text-[#9FE870]" x-text="(dataSource === 'api' && apiUser?.full_name) ? apiUser.full_name.slice(0,2).toUpperCase() : (role === 'OWNER' ? 'OW' : 'KS')"></div>
-                    <div>
-                      <div class="text-sm font-bold text-[var(--text-primary)]" x-text="(dataSource === 'api' && apiUser?.full_name) ? apiUser.full_name : (role === 'OWNER' ? 'Owner (Manajemen)' : 'Kasir')"></div>
-                      <div class="text-xs text-[var(--text-muted)]" x-text="store.name"></div>
-                    </div>
+              <!-- 3 Sub-Tab Segmented Bar -->
+              <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-1 text-xs font-bold" role="tablist" aria-label="Bagian pengaturan">
+                <button
+                  type="button"
+                  role="tab"
+                  @click="settingsTab = 'umum'"
+                  :aria-selected="settingsTab === 'umum'"
+                  :class="settingsTab === 'umum' ? 'bg-[var(--canvas-surface)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+                  class="min-h-[36px] rounded-full px-4 transition">
+                  Umum
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  @click="settingsTab = 'printer'"
+                  :aria-selected="settingsTab === 'printer'"
+                  :class="settingsTab === 'printer' ? 'bg-[var(--canvas-surface)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+                  class="min-h-[36px] rounded-full px-4 transition">
+                  Printer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  @click="settingsTab = 'qris_tim'"
+                  :aria-selected="settingsTab === 'qris_tim'"
+                  :class="settingsTab === 'qris_tim' ? 'bg-[var(--canvas-surface)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+                  class="min-h-[36px] rounded-full px-4 transition">
+                  QRIS &amp; Tim
+                </button>
+              </div>
+
+              <!-- SUB-TAB 1: UMUM -->
+              <div x-show="settingsTab === 'umum'" class="max-w-xl space-y-5">
+                <div class="flex items-center gap-3">
+                  <div class="flex h-12 w-12 items-center justify-center rounded-full bg-[#163300] text-base font-extrabold text-[#9FE870]" x-text="(dataSource === 'api' && apiUser?.full_name) ? apiUser.full_name.slice(0,2).toUpperCase() : (role === 'OWNER' ? 'OW' : 'KS')"></div>
+                  <div>
+                    <div class="text-sm font-bold text-[var(--text-primary)]" x-text="(dataSource === 'api' && apiUser?.full_name) ? apiUser.full_name : (role === 'OWNER' ? 'Owner (Manajemen)' : 'Kasir')"></div>
+                    <div class="text-xs text-[var(--text-muted)]" x-text="store.name"></div>
                   </div>
-
-                  <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-sm">
-                    <button type="button" @click="activeTab = 'laci'" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left transition hover:opacity-80">
-                      <span class="font-medium">Laci Kas &amp; Histori Shift</span>
-                      <span class="text-xs font-bold text-[var(--text-muted)]" x-text="shift?.status === 'OPEN' ? 'Aktif ›' : 'Tutup ›'"></span>
-                    </button>
-
-                    <button type="button" @click="toggleColorScheme()" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left transition hover:opacity-80">
-                      <span class="font-medium">Tema Tampilan</span>
-                      <span class="text-xs font-bold text-[var(--text-muted)]" x-text="resolvedDark ? 'Mode Gelap ›' : 'Mode Terang ›'"></span>
-                    </button>
-
-                    <div class="space-y-2.5 py-3">
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="font-medium text-[var(--text-primary)]">Printer Thermal Struk</div>
-                          <div class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerModeHint"></div>
-                        </div>
-                      </div>
-                      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span class="text-[var(--text-muted)]">Mode Cetak</span>
-                        <div class="inline-flex flex-wrap gap-1 rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
-                          <button type="button" @click="setPrinterMode('bluetooth')" :aria-pressed="printerMode === 'bluetooth'" :class="printerMode === 'bluetooth' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Bluetooth</button>
-                          <button type="button" x-show="printerCaps.hasWebSerial || printerMode === 'serial'" @click="setPrinterMode('serial')" :aria-pressed="printerMode === 'serial'" :class="printerMode === 'serial' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">BT / Serial</button>
-                          <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">RawBT</button>
-                          <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">Browser</button>
-                        </div>
-                      </div>
-                      <template x-if="printerMode === 'bluetooth' || printerMode === 'serial'">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                          <span class="min-w-0 truncate font-medium" :class="connectedPrinterName ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'" x-text="connectedPrinterName ? 'Terhubung: ' + connectedPrinterName : 'Belum terhubung'"></span>
-                          <div class="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              x-show="!connectedPrinterName"
-                              @click="connectPrinter(printerMode)"
-                              :disabled="isConnectingPrinter || isPrintingThermal"
-                              :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
-                              class="min-h-[32px] rounded-full bg-[#163300] px-3 text-xs font-bold text-[#9FE870] active:scale-[0.98]"
-                              x-text="isConnectingPrinter ? 'Menghubungkan...' : 'Hubungkan'">
-                            </button>
-                            <button
-                              type="button"
-                              x-show="connectedPrinterName"
-                              @click="disconnectPrinter()"
-                              :disabled="isConnectingPrinter || isPrintingThermal"
-                              :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
-                              class="min-h-[32px] rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-body)] active:scale-[0.98]">
-                              Putus
-                            </button>
-                          </div>
-                        </div>
-                      </template>
-                      <div class="flex items-center justify-between gap-2 text-xs">
-                        <span class="text-[var(--text-muted)]">Lebar Kertas</span>
-                        <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih ukuran kertas thermal">
-                          <button type="button" @click="setPrinterPaperMm(58)" :aria-pressed="printerPaperMm === 58" :class="printerPaperMm === 58 ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">58mm (32)</button>
-                          <button type="button" @click="setPrinterPaperMm(80)" :aria-pressed="printerPaperMm === 80" :class="printerPaperMm === 80 ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[30px] rounded-full px-3">80mm (48)</button>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <button
-                          type="button"
-                          @click="testPrintThermal()"
-                          :disabled="isPrintingThermal || isConnectingPrinter"
-                          :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
-                          class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]"
-                          x-text="isPrintingThermal ? 'Mencetak...' : 'Tes Print ' + printerPaperMm + 'mm'">
-                        </button>
-                      </div>
-                      <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
-                    </div>
-
-                    <button type="button" @click="resetDemoState(true)" x-show="dataSource === 'demo'" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left text-[var(--status-unpaid)] transition hover:opacity-80">
-                      <span class="font-semibold">Reset Data Simulasi</span>
-                      <span>›</span>
-                    </button>
-                    <button type="button" @click="logoutApiSession()" x-show="dataSource === 'api' && apiAuthenticated" class="flex min-h-[50px] w-full items-center justify-between py-2.5 text-left text-[var(--status-unpaid)] transition hover:opacity-80">
-                      <span class="font-semibold">Keluar</span>
-                      <span>›</span>
-                    </button>
-                  </div>
-
-                  <!-- OWNER ONLY (API MODE): KELOLA AKUN KASIR (PIN 6 DIGIT) -->
-                  <template x-if="dataSource === 'api' && role === 'OWNER'">
-                    <div class="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-                      <div>
-                        <h2 class="text-base font-bold text-[var(--text-primary)]">Akun Kasir (PIN 6 Digit)</h2>
-                        <p class="mt-0.5 text-xs text-[var(--text-muted)]">Kode toko: <code class="font-mono font-bold text-[var(--text-primary)]" x-text="apiUser?.tenant_slug || '-'"></code>. Kasir masuk memakai username &amp; PIN 6 digit.</p>
-                      </div>
-                      <form @submit.prevent="submitCreateStaff()" class="grid grid-cols-2 gap-2 text-xs">
-                        <input x-model="staffForm.full_name" type="text" required placeholder="Nama lengkap kasir" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
-                        <input x-model="staffForm.username" type="text" required placeholder="username (mis. kasir1)" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
-                        <input x-model="staffForm.pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN 6 digit" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3 font-mono">
-                        <button type="submit" class="min-h-[38px] rounded-full bg-[#9FE870] font-bold text-[#163300]">+ Tambah Kasir</button>
-                      </form>
-                      <template x-if="staffForm.error">
-                        <p class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="staffForm.error"></p>
-                      </template>
-                      <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-xs" x-show="staffAccounts.length > 0">
-                        <template x-for="st in staffAccounts" :key="st.id">
-                          <li class="flex items-center justify-between gap-2 py-2.5">
-                            <div>
-                              <div class="font-bold text-[var(--text-primary)]" x-text="st.full_name + ' (@' + st.username + ')'"></div>
-                              <div class="text-[11px] text-[var(--text-muted)]" x-text="st.role + ' · ' + (st.is_active ? 'Aktif' : 'Nonaktif')"></div>
-                            </div>
-                            <button type="button" @click="toggleStaffActive(st)" :class="st.is_active ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" class="min-h-[32px] rounded-full bg-[var(--canvas-subtle)] px-3 font-bold" x-text="st.is_active ? 'Nonaktifkan' : 'Aktifkan'"></button>
-                          </li>
-                        </template>
-                      </ul>
-                    </div>
-                  </template>
                 </div>
 
-                <!-- Right Column: Inline QRIS Statis Toko -->
-                <div class="space-y-4 border-t border-[var(--border-subtle)] pt-5 lg:col-span-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+                <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-sm">
+                  <button type="button" @click="toggleColorScheme()" class="flex min-h-[52px] w-full items-center justify-between py-2.5 text-left transition hover:opacity-80">
+                    <span class="font-medium">Tema Tampilan</span>
+                    <span class="text-xs font-bold text-[var(--text-muted)]" x-text="resolvedDark ? 'Mode Gelap ›' : 'Mode Terang ›'"></span>
+                  </button>
+                  <button type="button" @click="resetDemoState(true)" x-show="dataSource === 'demo'" class="flex min-h-[52px] w-full items-center justify-between py-2.5 text-left text-[var(--status-unpaid)] transition hover:opacity-80">
+                    <span class="font-semibold">Reset Data Simulasi</span>
+                    <span>›</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- SUB-TAB 2: PRINTER -->
+              <div x-show="settingsTab === 'printer'" class="max-w-xl space-y-4">
+                <div>
+                  <h2 class="text-base font-bold text-[var(--text-primary)]">Printer Thermal Struk</h2>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="printerModeHint"></p>
+                </div>
+                <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <span class="font-medium text-[var(--text-muted)]">Mode Cetak</span>
+                    <div class="inline-flex flex-wrap gap-1 rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih mode printer">
+                      <button type="button" @click="setPrinterMode('bluetooth')" :aria-pressed="printerMode === 'bluetooth'" :class="printerMode === 'bluetooth' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">Bluetooth</button>
+                      <button type="button" x-show="printerCaps.hasWebSerial || printerMode === 'serial'" @click="setPrinterMode('serial')" :aria-pressed="printerMode === 'serial'" :class="printerMode === 'serial' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">BT / Serial</button>
+                      <button type="button" @click="setPrinterMode('rawbt')" :aria-pressed="printerMode === 'rawbt'" :class="printerMode === 'rawbt' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">RawBT</button>
+                      <button type="button" @click="setPrinterMode('browser')" :aria-pressed="printerMode === 'browser'" :class="printerMode === 'browser' ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">Browser</button>
+                    </div>
+                  </div>
+                  <template x-if="printerMode === 'bluetooth' || printerMode === 'serial'">
+                    <div class="flex items-center justify-between gap-2 py-3">
+                      <span class="min-w-0 truncate font-medium" :class="connectedPrinterName ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'" x-text="connectedPrinterName ? 'Terhubung: ' + connectedPrinterName : 'Belum terhubung'"></span>
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          x-show="!connectedPrinterName"
+                          @click="connectPrinter(printerMode)"
+                          :disabled="isConnectingPrinter || isPrintingThermal"
+                          :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                          class="min-h-[34px] rounded-full bg-[#163300] px-3.5 text-xs font-bold text-[#9FE870] active:scale-[0.98]"
+                          x-text="isConnectingPrinter ? 'Menghubungkan...' : 'Hubungkan'">
+                        </button>
+                        <button
+                          type="button"
+                          x-show="connectedPrinterName"
+                          @click="disconnectPrinter()"
+                          :disabled="isConnectingPrinter || isPrintingThermal"
+                          :class="(isConnectingPrinter || isPrintingThermal) ? 'opacity-50 pointer-events-none' : ''"
+                          class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold text-[var(--text-body)] active:scale-[0.98]">
+                          Putus
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                  <div class="flex items-center justify-between gap-2 py-3">
+                    <span class="font-medium text-[var(--text-muted)]">Lebar Kertas</span>
+                    <div class="inline-flex rounded-full bg-[var(--canvas-subtle)] p-0.5 font-semibold" role="group" aria-label="Pilih ukuran kertas thermal">
+                      <button type="button" @click="setPrinterPaperMm(58)" :aria-pressed="printerPaperMm === 58" :class="printerPaperMm === 58 ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">58mm (32)</button>
+                      <button type="button" @click="setPrinterPaperMm(80)" :aria-pressed="printerPaperMm === 80" :class="printerPaperMm === 80 ? 'bg-[#163300] text-white' : 'text-[var(--text-body)]'" class="min-h-[32px] rounded-full px-3">80mm (48)</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    @click="testPrintThermal()"
+                    :disabled="isPrintingThermal || isConnectingPrinter"
+                    :class="(isPrintingThermal || isConnectingPrinter) ? 'opacity-50 pointer-events-none' : ''"
+                    class="min-h-[40px] rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] active:scale-[0.98]"
+                    x-text="isPrintingThermal ? 'Mencetak...' : 'Tes Print ' + printerPaperMm + 'mm'">
+                  </button>
+                </div>
+                <p x-show="printerNotice" class="text-[11px] leading-snug text-[var(--status-pending)]" x-text="printerNotice"></p>
+              </div>
+
+              <!-- SUB-TAB 3: QRIS & TIM -->
+              <div x-show="settingsTab === 'qris_tim'" class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
+                <div class="space-y-4 lg:col-span-6">
                   <div>
                     <h2 class="text-base font-bold text-[var(--text-primary)]" x-text="dataSource === 'api' ? 'QRIS Statis Toko' : 'QRIS Statis Toko (Lokal Demo)'"></h2>
                     <p class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="dataSource === 'api' ? 'Upload foto atau scan poster QRIS toko (BRI Merchant, BCA, GoPay, dll.) agar kasir bisa menampilkan QRIS Dinamis. Tersimpan permanen di server toko.' : 'Upload foto/scan QRIS atau tempel string EMVCo — tersimpan hanya di browser ini. Kosongkan untuk kembali ke simulasi demo.'"></p>
@@ -2902,6 +2894,36 @@
                     </form>
                   </template>
                 </div>
+
+                <!-- OWNER ONLY (API MODE): KELOLA AKUN KASIR (PIN 6 DIGIT) -->
+                <template x-if="dataSource === 'api' && role === 'OWNER'">
+                  <div class="space-y-3 border-t border-[var(--border-subtle)] pt-5 lg:col-span-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+                    <div>
+                      <h2 class="text-base font-bold text-[var(--text-primary)]">Akun Kasir (PIN 6 Digit)</h2>
+                      <p class="mt-0.5 text-xs text-[var(--text-muted)]">Kode toko: <code class="font-mono font-bold text-[var(--text-primary)]" x-text="apiUser?.tenant_slug || '-'"></code>. Kasir masuk memakai username &amp; PIN 6 digit.</p>
+                    </div>
+                    <form @submit.prevent="submitCreateStaff()" class="grid grid-cols-2 gap-2 text-xs">
+                      <input x-model="staffForm.full_name" type="text" required placeholder="Nama lengkap kasir" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
+                      <input x-model="staffForm.username" type="text" required placeholder="username (mis. kasir1)" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
+                      <input x-model="staffForm.pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN 6 digit" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3 font-mono">
+                      <button type="submit" class="min-h-[38px] rounded-full bg-[#9FE870] font-bold text-[#163300]">+ Tambah Kasir</button>
+                    </form>
+                    <template x-if="staffForm.error">
+                      <p class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="staffForm.error"></p>
+                    </template>
+                    <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] text-xs" x-show="staffAccounts.length > 0">
+                      <template x-for="st in staffAccounts" :key="st.id">
+                        <li class="flex items-center justify-between gap-2 py-2.5">
+                          <div>
+                            <div class="font-bold text-[var(--text-primary)]" x-text="st.full_name + ' (@' + st.username + ')'"></div>
+                            <div class="text-[11px] text-[var(--text-muted)]" x-text="st.role + ' · ' + (st.is_active ? 'Aktif' : 'Nonaktif')"></div>
+                          </div>
+                          <button type="button" @click="toggleStaffActive(st)" :class="st.is_active ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" class="min-h-[32px] rounded-full bg-[var(--canvas-subtle)] px-3 font-bold" x-text="st.is_active ? 'Nonaktifkan' : 'Aktifkan'"></button>
+                        </li>
+                      </template>
+                    </ul>
+                  </div>
+                </template>
               </div>
             </section>
           </template>
@@ -5125,10 +5147,10 @@
       <div class="flex shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <div class="mx-auto flex w-full max-w-[1140px] items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
-            <button type="button" @click="closeDialog('editProductDialog')" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">← Kembali</button>
+            <button type="button" @click="closeDialog('editProductDialog')" aria-label="Kembali" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">←<span class="hidden sm:inline"> Kembali</span></button>
             <div class="min-w-0">
               <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">EDIT BARANG</p>
-              <h1 id="edit-prod-title" class="truncate text-[22px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="editProductForm.name.trim() || 'Barang'"></h1>
+              <h1 id="edit-prod-title" class="truncate text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[22px]" x-text="editProductForm.name.trim() || 'Barang'"></h1>
               <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, 'Sisa ' + ((editProductForm.track_expiry || editProductForm.batches.length > 0) ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit)"></p>
             </div>
           </div>
@@ -5136,8 +5158,8 @@
             <button
               type="button"
               @click="closeDialog('editProductDialog'); openStockInDialog(products.find(x => x.id === editProductForm.id))"
-              class="min-h-[34px] rounded-full bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">
-              + Stok Masuk
+              class="min-h-[34px] whitespace-nowrap rounded-full bg-[var(--wise-mint)] px-3 text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+              + Stok<span class="hidden sm:inline"> Masuk</span>
             </button>
           </div>
         </div>

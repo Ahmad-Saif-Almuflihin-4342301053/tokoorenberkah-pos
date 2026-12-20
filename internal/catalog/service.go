@@ -1024,10 +1024,10 @@ func (s *Service) StockIn(ctx context.Context, tenantID, actorID, productID pgty
 		if _, err := q.MarkProductAudited(ctx, sqlc.MarkProductAuditedParams{
 			ID:        productID,
 			TenantID:  tenantID,
-			IsAudited: false,
-			AuditedBy: pgtype.UUID{},
+			IsAudited: true,
+			AuditedBy: actorID,
 		}); err != nil {
-			return ProductOwnerView{}, fmt.Errorf("reset audit flag: %w", err)
+			return ProductOwnerView{}, fmt.Errorf("mark product audited: %w", err)
 		}
 	}
 

@@ -1686,6 +1686,7 @@ export function createPosApp() {
     storeUnits: STORE_UNITS,
     role: 'STAFF',
     activeTab: 'beranda', // 'beranda' | 'transaksi' | 'laci' | 'barang' | 'kulakan' | 'opname' | 'retur' | 'supplier' | 'pelanggan' | 'laporan' | 'pengaturan' | 'kasir'
+    settingsTab: 'umum', // 'umum' | 'printer' | 'qris_tim'
     orderFilter: 'PENDING',
     stockStatusFilter: 'ALL', // 'ALL' | 'EXPIRING' | 'LOW_STOCK'
     auditFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' (Cek Cepat / opname)

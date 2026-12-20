@@ -1967,4 +1967,23 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   await app.submitStockIn();
   assert.equal(app.products[0].stock, 30);
   assert.ok(app.products[0].units.some((u) => u.unit === 'RENCENG' && u.conversion === 10));
+
+  // 12. Closing Phase 1 polish: full 12-col row click on Barang, 3-tab Pengaturan, drawer -> openSettingsPage, compact Edit Barang header
+  const barangRowMatch = html.match(/<div @click="selectProduct\(p\)" class="flex cursor-pointer items-center gap-3 lg:grid lg:grid-cols-12/);
+  assert.ok(barangRowMatch, 'Barang desktop 12-col row wrapper must have @click="selectProduct(p)"');
+  assert.ok(html.includes('@click.stop="openPhotoLightbox(p)"'), 'Photo thumbnail must stop propagation');
+
+  assert.equal(app.settingsTab, 'umum');
+  const settingsTabMatch = html.match(/<template x-if="activeTab === 'pengaturan'">[\s\S]*?<\/section>\s*<\/template>/);
+  assert.ok(settingsTabMatch, 'Pengaturan tab must exist');
+  assert.ok(settingsTabMatch[0].includes("settingsTab = 'umum'"));
+  assert.ok(settingsTabMatch[0].includes("settingsTab = 'printer'"));
+  assert.ok(settingsTabMatch[0].includes("settingsTab = 'qris_tim'"));
+  assert.ok(!settingsTabMatch[0].includes('logoutApiSession()'), 'Duplicate Keluar should be removed from Pengaturan');
+  assert.ok(!settingsTabMatch[0].includes("activeTab = 'laci'"), 'Stray Laci Kas link should be removed from Pengaturan');
+  assert.ok(drawerBlock[0].includes('openSettingsPage()'), '#mobileDrawer should open unified Pengaturan page');
+
+  const editHeader = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<form/);
+  assert.ok(editHeader && editHeader[0].includes('text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[22px]'));
+  assert.ok(editHeader[0].includes('+ Stok<span class="hidden sm:inline"> Masuk</span>'));
 });
