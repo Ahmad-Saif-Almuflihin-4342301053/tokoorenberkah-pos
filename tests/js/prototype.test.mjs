@@ -43,10 +43,6 @@ import {
   createPosApp,
   formatCompactItemCount,
   resolveSheetGestureOutcome,
-  isInteractiveTutorialEnabled,
-  TUTORIAL_MISSIONS,
-  TUTORIAL_GROUPS,
-  computeTourCardPlacement,
   buildEscPosReceiptBase64,
   parseDecimalInput,
   caretPositionAfterFormat,
@@ -672,77 +668,6 @@ test('formatCompactItemCount and resolveSheetGestureOutcome handle minimalist co
   assert.equal(resolveSheetGestureOutcome({ isExpanded: true, deltaY: 80, velocityY: 0.2, viewportHeight: 760 }), 'half');
   assert.equal(resolveSheetGestureOutcome({ isExpanded: true, deltaY: 300, velocityY: 0.4, viewportHeight: 760 }), 'close');
   assert.equal(resolveSheetGestureOutcome({ isExpanded: true, deltaY: 60, velocityY: 1.3, viewportHeight: 760 }), 'close');
-});
-
-test('Interactive game tutorial missions, feature flag, placement math, and progress tracking work accurately', () => {
-  assert.equal(isInteractiveTutorialEnabled(''), true);
-  assert.equal(isInteractiveTutorialEnabled('?tutorial=1'), true);
-  assert.equal(isInteractiveTutorialEnabled('?tutorial=0'), false);
-  assert.equal(isInteractiveTutorialEnabled('?a=1&tutorial=off'), false);
-
-  assert.equal(TUTORIAL_MISSIONS.length, 13);
-  assert.equal(TUTORIAL_GROUPS.length, 3);
-  const protoHtml = fs.readFileSync(
-    path.resolve(import.meta.dirname, '../../web/prototype.html'),
-    'utf8'
-  );
-  const modesSeen = new Set();
-  for (const m of TUTORIAL_MISSIONS) {
-    assert.ok(TUTORIAL_GROUPS.includes(m.group), `Unknown group ${m.group}`);
-    assert.ok(m.steps.length >= 3 && m.steps.length <= 7, `Mission ${m.id} should be 3-7 steps`);
-    for (const s of m.steps) {
-      const mode = s.mode || 'click';
-      modesSeen.add(mode);
-      assert.ok(['info', 'click', 'type'].includes(mode));
-      if (mode === 'type') assert.ok(s.expectedQuery && s.expectedQuery.length > 0);
-      assert.ok(s.title && s.body);
-      const tourMatches = [...s.selector.matchAll(/\[data-tour="([^"]+)"\]/g)].map((x) => x[1]);
-      assert.ok(tourMatches.length > 0, `Missing data-tour selector in ${m.id}`);
-      for (const dt of tourMatches) {
-        assert.ok(protoHtml.includes(dt), `data-tour="${dt}" missing in prototype.html`);
-      }
-    }
-  }
-  assert.deepEqual([...modesSeen].sort(), ['click', 'info', 'type']);
-  assert.equal(TUTORIAL_MISSIONS.find((m) => m.id === 'owner-laporan-lengkap')?.requiresOwner, true);
-
-  // Top target -> card placed below, pointer pointing UP at target
-  const below = computeTourCardPlacement({
-    targetRect: { left: 20, top: 80, right: 180, bottom: 126, width: 160, height: 46 },
-    viewportWidth: 360,
-    viewportHeight: 760,
-    cardWidth: 312,
-    cardHeight: 164,
-  });
-  assert.equal(below.placement, 'below');
-  assert.equal(below.pointerDir, 'up');
-  assert.ok(below.left >= 12 && below.left + 312 <= 360 - 12);
-  assert.ok(below.top > 126);
-
-  // Bottom nav target -> card placed above, pointer pointing DOWN at target
-  const above = computeTourCardPlacement({
-    targetRect: { left: 260, top: 704, right: 340, bottom: 754, width: 80, height: 50 },
-    viewportWidth: 360,
-    viewportHeight: 760,
-    cardWidth: 312,
-    cardHeight: 164,
-  });
-  assert.equal(above.placement, 'above');
-  assert.equal(above.pointerDir, 'down');
-  assert.ok(above.left >= 12 && above.left + 312 <= 360 - 12);
-  assert.ok(above.top + 164 < 704);
-
-  // Mission completion dedup + group filtering
-  const app = createPosApp();
-  assert.equal(app.completedMissionCount, 0);
-  assert.equal(app.missionsByGroup('Dasar & Pengaturan').length, 2);
-  assert.equal(app.missionsByGroup('Operasional Kasir & Stok').length, 6);
-  assert.equal(app.missionsByGroup('Manajemen Owner').length, 5);
-  app.markMissionCompleted('beranda-role');
-  app.markMissionCompleted('beranda-role');
-  assert.equal(app.completedMissionCount, 1);
-  assert.equal(app.isMissionCompleted('beranda-role'), true);
-  assert.equal(app.isMissionCompleted('kasir-pencarian'), false);
 });
 
 test('deductFromBatchesFefo supports preferredBatchCode for both expiring and non-expiring products', () => {
