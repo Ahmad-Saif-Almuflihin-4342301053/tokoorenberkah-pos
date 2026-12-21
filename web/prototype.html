@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261221e">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261221f">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261221e"></script>
+  <script type="module" src="./static/js/app.js?v=20261221f"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -5403,30 +5403,29 @@
             </button>
             <div class="min-w-0 flex-1">
               <h1 id="edit-prod-title" class="truncate text-base leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-lg" x-text="editProductForm.name.trim() || 'Barang'"></h1>
-              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())"></p>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="editProductSubtitle()"></p>
             </div>
             <div class="relative inline-flex shrink-0 items-stretch rounded-xl bg-[#9FE870] text-[#163300]" @click.outside="editSaveMenuOpen = false">
               <button
                 type="submit"
                 :disabled="isSubmitting"
-                class="min-h-[40px] rounded-l-xl px-4 text-sm font-bold disabled:opacity-50"
+                class="min-h-[40px] rounded-l-xl px-4 text-sm font-bold hover:bg-[#8FE05E] active:bg-[#82D650] disabled:opacity-50"
                 x-text="isSubmitting ? 'Menyimpan...' : 'Simpan'">
               </button>
-              <span class="my-2 w-px bg-[#163300]/20" aria-hidden="true"></span>
               <button
                 type="button"
                 @click="editSaveMenuOpen = !editSaveMenuOpen"
                 :aria-expanded="editSaveMenuOpen"
                 aria-haspopup="menu"
                 aria-label="Menu aksi lainnya"
-                class="inline-flex min-h-[40px] min-w-[36px] items-center justify-center rounded-r-xl px-2 text-xs font-bold">
+                class="inline-flex min-h-[40px] min-w-[36px] items-center justify-center rounded-r-xl border-l border-[#163300]/25 px-2 text-xs font-bold hover:bg-[#8FE05E] active:bg-[#82D650]">
                 ▾
               </button>
               <div
                 x-show="editSaveMenuOpen"
                 x-cloak
                 role="menu"
-                class="absolute top-full right-0 z-50 mt-1.5 w-48 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] py-1 shadow-lg">
+                class="absolute right-0 top-full mt-1.5 z-50 w-48 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] py-1 shadow-lg">
                 <button
                   type="button"
                   role="menuitem"
@@ -5671,12 +5670,7 @@
                     </button>
 
                     <div x-show="isEditBatchExpanded(row)" class="mt-2.5 border-t border-[var(--border-subtle)] pt-3">
-                      <div class="flex flex-col gap-3 md:flex-row md:items-start">
-                        <template x-if="receiptLinkURL(row.b)">
-                          <a :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="block w-full shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)] md:w-36" title="Buka pratinjau nota di tab baru">
-                            <img :src="receiptLinkURL(row.b)" :alt="'Nota ' + batchDisplayCode(row.b)" class="max-h-40 w-full object-cover md:h-36">
-                          </a>
-                        </template>
+                      <div class="flex flex-col gap-3" :class="receiptLinkURL(row.b) ? 'md:grid md:grid-cols-[1fr_200px] md:gap-4 md:items-start' : ''">
                         <div class="min-w-0 flex-1 space-y-2.5">
                           <div class="grid grid-cols-3 gap-2">
                             <div>
@@ -5710,6 +5704,12 @@
                             </template>
                           </div>
                         </div>
+                        <template x-if="receiptLinkURL(row.b)">
+                          <a :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="order-first block w-full md:order-last" title="Buka pratinjau nota di tab baru">
+                            <img :src="receiptLinkURL(row.b)" :alt="'Nota ' + batchDisplayCode(row.b)" class="max-h-48 w-full object-contain rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)]">
+                            <span class="mt-1 block text-center text-[10px] text-[var(--text-muted)]">Klik gambar untuk buka penuh</span>
+                          </a>
+                        </template>
                       </div>
                     </div>
                   </div>

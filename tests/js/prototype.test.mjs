@@ -1673,7 +1673,7 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
   // Bab 3.1 header hierarchy on addProductDialog, editProductDialog, and quickCheckDialog
   assert.ok(html.includes('>TAMBAH BARANG</p>'));
   assert.ok(html.includes('>CEK CEPAT</p>'));
-  assert.ok(html.includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack'));
+  assert.ok(html.includes('editProductSubtitle()'));
   assert.ok(html.includes('formatProductMetaLine(quickCheck.sku, quickCheck.rack'));
 
   // Bab 3.2 CSS tokens & dialog input contrast rules
@@ -2482,7 +2482,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
 
   const editForm = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<\/dialog>/);
   assert.ok(editForm, 'editProductDialog must exist');
-  assert.ok(editForm[0].includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())'));
+  assert.ok(editForm[0].includes('editProductSubtitle()'));
   assert.ok(!editForm[0].includes('>EDIT BARANG</p>'), 'Edit Barang eyebrow must be removed for a single calm header');
   assert.ok(editForm[0].includes('aria-label="Kembali"'), 'Header must keep plain back arrow button');
   assert.ok(editForm[0].includes("x-text=\"isSubmitting ? 'Menyimpan...' : 'Simpan'\""), 'Split button Simpan must expose a loading label');

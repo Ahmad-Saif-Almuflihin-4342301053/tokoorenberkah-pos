@@ -6135,6 +6135,19 @@ export function createPosApp() {
       return `${stock ?? 0} ${f.base_unit || 'PCS'}`;
     },
 
+    editProductSubtitle() {
+      const f = this.editProductForm;
+      if (!f) return '';
+      const alias = String(f.alias || '').trim();
+      const sku = String(f.sku || '').trim();
+      const name = String(f.name || '').trim().toLowerCase();
+      let label = alias;
+      if (!label && sku && !name.includes(sku.toLowerCase())) {
+        label = sku;
+      }
+      return this.formatProductMetaLine(label, f.rack, this.editProductStockText());
+    },
+
     requestBatchDelete(idx) {
       const f = this.editProductForm;
       const batch = f?.batches?.[idx];
