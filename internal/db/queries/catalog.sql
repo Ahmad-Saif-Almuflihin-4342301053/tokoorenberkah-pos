@@ -132,6 +132,49 @@ SELECT * FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2
 ORDER BY expiry_date ASC NULLS LAST, received_at ASC;
 
+-- name: ListProductBatchOwnerMetaByTenant :many
+SELECT
+    pb.id AS batch_id,
+    COALESCE(s.name, '')::text AS supplier_name,
+    pu.purchase_date,
+    COALESCE(pu.receipt_photo_url, '')::text AS receipt_photo_url,
+    EXISTS (
+        SELECT 1
+        FROM order_item_batches oib
+        WHERE oib.tenant_id = pb.tenant_id
+          AND oib.batch_id = pb.id
+    ) AS has_sales
+FROM product_batches pb
+LEFT JOIN purchases pu
+    ON pu.id = pb.purchase_id
+   AND pu.tenant_id = pb.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = COALESCE(pb.supplier_id, pu.supplier_id)
+   AND s.tenant_id = pb.tenant_id
+WHERE pb.tenant_id = $1;
+
+-- name: ListProductBatchOwnerMetaByProduct :many
+SELECT
+    pb.id AS batch_id,
+    COALESCE(s.name, '')::text AS supplier_name,
+    pu.purchase_date,
+    COALESCE(pu.receipt_photo_url, '')::text AS receipt_photo_url,
+    EXISTS (
+        SELECT 1
+        FROM order_item_batches oib
+        WHERE oib.tenant_id = pb.tenant_id
+          AND oib.batch_id = pb.id
+    ) AS has_sales
+FROM product_batches pb
+LEFT JOIN purchases pu
+    ON pu.id = pb.purchase_id
+   AND pu.tenant_id = pb.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = COALESCE(pb.supplier_id, pu.supplier_id)
+   AND s.tenant_id = pb.tenant_id
+WHERE pb.tenant_id = $1
+  AND pb.product_id = $2;
+
 -- name: UpsertProductBatch :one
 INSERT INTO product_batches (
     tenant_id,
@@ -169,6 +212,20 @@ RETURNING *;
 -- name: DeleteProductBatchesByProduct :exec
 DELETE FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2;
+
+-- name: DeleteUnusedProductBatchByCode :execrows
+DELETE FROM product_batches pb
+WHERE pb.tenant_id = $1
+  AND pb.product_id = $2
+  AND pb.batch_code = $3
+  AND pb.remaining_qty <= 0
+  AND pb.purchase_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM order_item_batches oib
+      WHERE oib.tenant_id = pb.tenant_id
+        AND oib.batch_id = pb.id
+  );
 
 -- name: InsertStockMovement :one
 INSERT INTO stock_movements (
@@ -231,3 +288,23 @@ RETURNING *;
 SELECT * FROM product_field_changes
 WHERE tenant_id = $1 AND product_id = $2
 ORDER BY created_at DESC;
+
+-- name: ListProductFieldChangesWithActorByProduct :many
+SELECT
+    pfc.id,
+    pfc.tenant_id,
+    pfc.product_id,
+    pfc.field_name,
+    pfc.old_value,
+    pfc.new_value,
+    pfc.actor_id,
+    pfc.source_context,
+    pfc.created_at,
+    COALESCE(u.full_name, '')::text AS actor_name
+FROM product_field_changes pfc
+LEFT JOIN users u
+    ON u.id = pfc.actor_id
+   AND u.tenant_id = pfc.tenant_id
+WHERE pfc.tenant_id = $1
+  AND pfc.product_id = $2
+ORDER BY pfc.created_at DESC;

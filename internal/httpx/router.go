@@ -17,8 +17,8 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/config"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
-	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/opname"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/purchases"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/reports"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/shifts"
@@ -474,7 +474,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
 							return
 						}
-						updated, err := deps.Catalog.UpdateProduct(r.Context(), p.TenantID, p.UserID, prodID, body)
+						updated, err := deps.Catalog.UpdateProduct(r.Context(), p.TenantID, p.UserID, prodID, p.Role, body)
 						if err != nil {
 							switch {
 							case errors.Is(err, catalog.ErrProductNotFound):

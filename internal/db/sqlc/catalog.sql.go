@@ -119,6 +119,35 @@ func (q *Queries) DeleteRemovedProductUnits(ctx context.Context, arg DeleteRemov
 	return err
 }
 
+const deleteUnusedProductBatchByCode = `-- name: DeleteUnusedProductBatchByCode :execrows
+DELETE FROM product_batches pb
+WHERE pb.tenant_id = $1
+  AND pb.product_id = $2
+  AND pb.batch_code = $3
+  AND pb.remaining_qty <= 0
+  AND pb.purchase_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM order_item_batches oib
+      WHERE oib.tenant_id = pb.tenant_id
+        AND oib.batch_id = pb.id
+  )
+`
+
+type DeleteUnusedProductBatchByCodeParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ProductID pgtype.UUID `json:"product_id"`
+	BatchCode string      `json:"batch_code"`
+}
+
+func (q *Queries) DeleteUnusedProductBatchByCode(ctx context.Context, arg DeleteUnusedProductBatchByCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnusedProductBatchByCode, arg.TenantID, arg.ProductID, arg.BatchCode)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCatalogFingerprintByTenant = `-- name: GetCatalogFingerprintByTenant :one
 SELECT
     COUNT(*)::bigint AS product_count,
@@ -386,6 +415,124 @@ func (q *Queries) ListOpenPriceAlertsByTenant(ctx context.Context, tenantID pgty
 	return items, nil
 }
 
+const listProductBatchOwnerMetaByProduct = `-- name: ListProductBatchOwnerMetaByProduct :many
+SELECT
+    pb.id AS batch_id,
+    COALESCE(s.name, '')::text AS supplier_name,
+    pu.purchase_date,
+    COALESCE(pu.receipt_photo_url, '')::text AS receipt_photo_url,
+    EXISTS (
+        SELECT 1
+        FROM order_item_batches oib
+        WHERE oib.tenant_id = pb.tenant_id
+          AND oib.batch_id = pb.id
+    ) AS has_sales
+FROM product_batches pb
+LEFT JOIN purchases pu
+    ON pu.id = pb.purchase_id
+   AND pu.tenant_id = pb.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = COALESCE(pb.supplier_id, pu.supplier_id)
+   AND s.tenant_id = pb.tenant_id
+WHERE pb.tenant_id = $1
+  AND pb.product_id = $2
+`
+
+type ListProductBatchOwnerMetaByProductParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ProductID pgtype.UUID `json:"product_id"`
+}
+
+type ListProductBatchOwnerMetaByProductRow struct {
+	BatchID         pgtype.UUID `json:"batch_id"`
+	SupplierName    string      `json:"supplier_name"`
+	PurchaseDate    pgtype.Date `json:"purchase_date"`
+	ReceiptPhotoUrl string      `json:"receipt_photo_url"`
+	HasSales        bool        `json:"has_sales"`
+}
+
+func (q *Queries) ListProductBatchOwnerMetaByProduct(ctx context.Context, arg ListProductBatchOwnerMetaByProductParams) ([]ListProductBatchOwnerMetaByProductRow, error) {
+	rows, err := q.db.Query(ctx, listProductBatchOwnerMetaByProduct, arg.TenantID, arg.ProductID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductBatchOwnerMetaByProductRow{}
+	for rows.Next() {
+		var i ListProductBatchOwnerMetaByProductRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.SupplierName,
+			&i.PurchaseDate,
+			&i.ReceiptPhotoUrl,
+			&i.HasSales,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProductBatchOwnerMetaByTenant = `-- name: ListProductBatchOwnerMetaByTenant :many
+SELECT
+    pb.id AS batch_id,
+    COALESCE(s.name, '')::text AS supplier_name,
+    pu.purchase_date,
+    COALESCE(pu.receipt_photo_url, '')::text AS receipt_photo_url,
+    EXISTS (
+        SELECT 1
+        FROM order_item_batches oib
+        WHERE oib.tenant_id = pb.tenant_id
+          AND oib.batch_id = pb.id
+    ) AS has_sales
+FROM product_batches pb
+LEFT JOIN purchases pu
+    ON pu.id = pb.purchase_id
+   AND pu.tenant_id = pb.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = COALESCE(pb.supplier_id, pu.supplier_id)
+   AND s.tenant_id = pb.tenant_id
+WHERE pb.tenant_id = $1
+`
+
+type ListProductBatchOwnerMetaByTenantRow struct {
+	BatchID         pgtype.UUID `json:"batch_id"`
+	SupplierName    string      `json:"supplier_name"`
+	PurchaseDate    pgtype.Date `json:"purchase_date"`
+	ReceiptPhotoUrl string      `json:"receipt_photo_url"`
+	HasSales        bool        `json:"has_sales"`
+}
+
+func (q *Queries) ListProductBatchOwnerMetaByTenant(ctx context.Context, tenantID pgtype.UUID) ([]ListProductBatchOwnerMetaByTenantRow, error) {
+	rows, err := q.db.Query(ctx, listProductBatchOwnerMetaByTenant, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductBatchOwnerMetaByTenantRow{}
+	for rows.Next() {
+		var i ListProductBatchOwnerMetaByTenantRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.SupplierName,
+			&i.PurchaseDate,
+			&i.ReceiptPhotoUrl,
+			&i.HasSales,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProductBatchesByProduct = `-- name: ListProductBatchesByProduct :many
 SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2
@@ -503,6 +650,76 @@ func (q *Queries) ListProductFieldChangesByProduct(ctx context.Context, arg List
 			&i.ActorID,
 			&i.SourceContext,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProductFieldChangesWithActorByProduct = `-- name: ListProductFieldChangesWithActorByProduct :many
+SELECT
+    pfc.id,
+    pfc.tenant_id,
+    pfc.product_id,
+    pfc.field_name,
+    pfc.old_value,
+    pfc.new_value,
+    pfc.actor_id,
+    pfc.source_context,
+    pfc.created_at,
+    COALESCE(u.full_name, '')::text AS actor_name
+FROM product_field_changes pfc
+LEFT JOIN users u
+    ON u.id = pfc.actor_id
+   AND u.tenant_id = pfc.tenant_id
+WHERE pfc.tenant_id = $1
+  AND pfc.product_id = $2
+ORDER BY pfc.created_at DESC
+`
+
+type ListProductFieldChangesWithActorByProductParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ProductID pgtype.UUID `json:"product_id"`
+}
+
+type ListProductFieldChangesWithActorByProductRow struct {
+	ID            pgtype.UUID        `json:"id"`
+	TenantID      pgtype.UUID        `json:"tenant_id"`
+	ProductID     pgtype.UUID        `json:"product_id"`
+	FieldName     string             `json:"field_name"`
+	OldValue      string             `json:"old_value"`
+	NewValue      string             `json:"new_value"`
+	ActorID       pgtype.UUID        `json:"actor_id"`
+	SourceContext string             `json:"source_context"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ActorName     string             `json:"actor_name"`
+}
+
+func (q *Queries) ListProductFieldChangesWithActorByProduct(ctx context.Context, arg ListProductFieldChangesWithActorByProductParams) ([]ListProductFieldChangesWithActorByProductRow, error) {
+	rows, err := q.db.Query(ctx, listProductFieldChangesWithActorByProduct, arg.TenantID, arg.ProductID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductFieldChangesWithActorByProductRow{}
+	for rows.Next() {
+		var i ListProductFieldChangesWithActorByProductRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProductID,
+			&i.FieldName,
+			&i.OldValue,
+			&i.NewValue,
+			&i.ActorID,
+			&i.SourceContext,
+			&i.CreatedAt,
+			&i.ActorName,
 		); err != nil {
 			return nil, err
 		}
