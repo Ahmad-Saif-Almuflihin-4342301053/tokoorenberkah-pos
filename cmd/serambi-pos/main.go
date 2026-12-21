@@ -17,6 +17,7 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/httpx"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/opname"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/purchases"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/reports"
@@ -81,6 +82,7 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	customerSvc := customers.NewService(pool)
 	orderSvc := orders.NewService(pool, cfg.FeatureGates)
 	purchasesSvc := purchases.NewService(pool, localStore)
+	opnameSvc := opname.NewService(pool)
 	shiftSvc := shifts.NewService(pool)
 	reportSvc := reports.NewService(pool)
 
@@ -90,6 +92,7 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		Catalog:     catalogSvc,
 		Customers:   customerSvc,
 		Orders:      orderSvc,
+		Opname:      opnameSvc,
 		Purchases:   purchasesSvc,
 		Shifts:      shiftSvc,
 		Reports:     reportSvc,

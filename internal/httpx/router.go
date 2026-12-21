@@ -18,6 +18,7 @@ import (
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/customers"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/orders"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/opname"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/purchases"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/reports"
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/shifts"
@@ -41,6 +42,7 @@ type RouterDeps struct {
 	Catalog     *catalog.Service
 	Customers   *customers.Service
 	Orders      *orders.Service
+	Opname      *opname.Service
 	Purchases   *purchases.Service
 	Shifts      *shifts.Service
 	Reports     *reports.Service
@@ -1036,6 +1038,10 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						})
 					})
 				})
+			}
+
+			if deps.Opname != nil {
+				registerOpnameRoutes(authed, deps.Opname)
 			}
 
 			if deps.Reports != nil {

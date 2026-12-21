@@ -28,7 +28,7 @@ INSERT INTO product_batches (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 )
-RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id
 `
 
 type CreateProductBatchFromPurchaseParams struct {
@@ -77,6 +77,7 @@ func (q *Queries) CreateProductBatchFromPurchase(ctx context.Context, arg Create
 		&i.ReceivedAt,
 		&i.SupplierID,
 		&i.PurchaseID,
+		&i.LocationID,
 	)
 	return i, err
 }

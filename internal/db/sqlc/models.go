@@ -88,6 +88,40 @@ type CustomerPrice struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OpnameItem struct {
+	ID               pgtype.UUID        `json:"id"`
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	SessionID        pgtype.UUID        `json:"session_id"`
+	ProductID        pgtype.UUID        `json:"product_id"`
+	BatchID          pgtype.UUID        `json:"batch_id"`
+	LayerLabel       string             `json:"layer_label"`
+	SystemQty        pgtype.Numeric     `json:"system_qty"`
+	CountedQty       pgtype.Numeric     `json:"counted_qty"`
+	Reason           string             `json:"reason"`
+	RecountRequested bool               `json:"recount_requested"`
+	OwnerNote        string             `json:"owner_note"`
+	CountedBy        pgtype.UUID        `json:"counted_by"`
+	CountedAt        pgtype.Timestamptz `json:"counted_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OpnameSession struct {
+	ID          pgtype.UUID        `json:"id"`
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	LocationID  pgtype.UUID        `json:"location_id"`
+	Status      string             `json:"status"`
+	Note        string             `json:"note"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	SubmittedBy pgtype.UUID        `json:"submitted_by"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	ReviewedBy  pgtype.UUID        `json:"reviewed_by"`
+	ReviewedAt  pgtype.Timestamptz `json:"reviewed_at"`
+	ReviewNote  string             `json:"review_note"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Order struct {
 	ID             pgtype.UUID        `json:"id"`
 	TenantID       pgtype.UUID        `json:"tenant_id"`
@@ -182,6 +216,7 @@ type Product struct {
 	IsAudited    bool               `json:"is_audited"`
 	AuditedAt    pgtype.Timestamptz `json:"audited_at"`
 	AuditedBy    pgtype.UUID        `json:"audited_by"`
+	LocationID   pgtype.UUID        `json:"location_id"`
 }
 
 type ProductBatch struct {
@@ -198,6 +233,7 @@ type ProductBatch struct {
 	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
 	SupplierID      pgtype.UUID        `json:"supplier_id"`
 	PurchaseID      pgtype.UUID        `json:"purchase_id"`
+	LocationID      pgtype.UUID        `json:"location_id"`
 }
 
 type ProductFieldChange struct {
@@ -279,6 +315,30 @@ type StockMovement struct {
 	Reason       string             `json:"reason"`
 	CreatedBy    pgtype.UUID        `json:"created_by"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	LocationID   pgtype.UUID        `json:"location_id"`
+}
+
+type StorageArea struct {
+	ID        pgtype.UUID        `json:"id"`
+	TenantID  pgtype.UUID        `json:"tenant_id"`
+	Name      string             `json:"name"`
+	SortOrder int32              `json:"sort_order"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type StorageLocation struct {
+	ID           pgtype.UUID        `json:"id"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	AreaID       pgtype.UUID        `json:"area_id"`
+	Code         string             `json:"code"`
+	Name         string             `json:"name"`
+	SortOrder    int32              `json:"sort_order"`
+	IsActive     bool               `json:"is_active"`
+	LastOpnameAt pgtype.Timestamptz `json:"last_opname_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Supplier struct {

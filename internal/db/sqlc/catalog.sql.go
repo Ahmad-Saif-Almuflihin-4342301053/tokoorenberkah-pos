@@ -28,7 +28,7 @@ INSERT INTO products (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
-RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by
+RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id
 `
 
 type CreateProductParams struct {
@@ -81,6 +81,7 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (P
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -157,7 +158,7 @@ func (q *Queries) GetCatalogFingerprintByTenant(ctx context.Context, tenantID pg
 }
 
 const getProductByID = `-- name: GetProductByID :one
-SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by FROM products
+SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id FROM products
 WHERE id = $1 AND tenant_id = $2
 LIMIT 1
 `
@@ -189,6 +190,7 @@ func (q *Queries) GetProductByID(ctx context.Context, arg GetProductByIDParams) 
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -301,7 +303,7 @@ INSERT INTO stock_movements (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
-RETURNING id, tenant_id, product_id, batch_id, movement_type, qty_delta, unit_cost, loss_amount, reference_id, reason, created_by, created_at
+RETURNING id, tenant_id, product_id, batch_id, movement_type, qty_delta, unit_cost, loss_amount, reference_id, reason, created_by, created_at, location_id
 `
 
 type InsertStockMovementParams struct {
@@ -344,6 +346,7 @@ func (q *Queries) InsertStockMovement(ctx context.Context, arg InsertStockMoveme
 		&i.Reason,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -384,7 +387,7 @@ func (q *Queries) ListOpenPriceAlertsByTenant(ctx context.Context, tenantID pgty
 }
 
 const listProductBatchesByProduct = `-- name: ListProductBatchesByProduct :many
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2
 ORDER BY expiry_date ASC NULLS LAST, received_at ASC
 `
@@ -417,6 +420,7 @@ func (q *Queries) ListProductBatchesByProduct(ctx context.Context, arg ListProdu
 			&i.ReceivedAt,
 			&i.SupplierID,
 			&i.PurchaseID,
+			&i.LocationID,
 		); err != nil {
 			return nil, err
 		}
@@ -429,7 +433,7 @@ func (q *Queries) ListProductBatchesByProduct(ctx context.Context, arg ListProdu
 }
 
 const listProductBatchesByTenant = `-- name: ListProductBatchesByTenant :many
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id FROM product_batches
 WHERE tenant_id = $1
 ORDER BY product_id ASC, expiry_date ASC NULLS LAST, received_at ASC
 `
@@ -457,6 +461,7 @@ func (q *Queries) ListProductBatchesByTenant(ctx context.Context, tenantID pgtyp
 			&i.ReceivedAt,
 			&i.SupplierID,
 			&i.PurchaseID,
+			&i.LocationID,
 		); err != nil {
 			return nil, err
 		}
@@ -587,7 +592,7 @@ func (q *Queries) ListProductUnitsByTenant(ctx context.Context, tenantID pgtype.
 }
 
 const listProductsByTenant = `-- name: ListProductsByTenant :many
-SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by FROM products
+SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id FROM products
 WHERE tenant_id = $1
 ORDER BY created_at DESC, name ASC
 `
@@ -620,6 +625,7 @@ func (q *Queries) ListProductsByTenant(ctx context.Context, tenantID pgtype.UUID
 			&i.IsAudited,
 			&i.AuditedAt,
 			&i.AuditedBy,
+			&i.LocationID,
 		); err != nil {
 			return nil, err
 		}
@@ -632,7 +638,7 @@ func (q *Queries) ListProductsByTenant(ctx context.Context, tenantID pgtype.UUID
 }
 
 const lockProductBatchByCode = `-- name: LockProductBatchByCode :one
-SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id FROM product_batches
+SELECT id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = $3
 FOR UPDATE
 `
@@ -660,12 +666,13 @@ func (q *Queries) LockProductBatchByCode(ctx context.Context, arg LockProductBat
 		&i.ReceivedAt,
 		&i.SupplierID,
 		&i.PurchaseID,
+		&i.LocationID,
 	)
 	return i, err
 }
 
 const lockProductByID = `-- name: LockProductByID :one
-SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by FROM products
+SELECT id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id FROM products
 WHERE id = $1 AND tenant_id = $2
 FOR UPDATE
 `
@@ -697,6 +704,7 @@ func (q *Queries) LockProductByID(ctx context.Context, arg LockProductByIDParams
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -708,7 +716,7 @@ SET is_audited = $3,
     audited_by = $4,
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2
-RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by
+RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id
 `
 
 type MarkProductAuditedParams struct {
@@ -745,6 +753,7 @@ func (q *Queries) MarkProductAudited(ctx context.Context, arg MarkProductAudited
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -781,7 +790,7 @@ SET alias = $3,
     is_active = $12,
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2
-RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by
+RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id
 `
 
 type UpdateProductParams struct {
@@ -834,6 +843,7 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (P
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -842,7 +852,7 @@ const updateProductBatchRemaining = `-- name: UpdateProductBatchRemaining :one
 UPDATE product_batches
 SET remaining_qty = $4
 WHERE id = $1 AND tenant_id = $2 AND product_id = $3
-RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id
 `
 
 type UpdateProductBatchRemainingParams struct {
@@ -874,6 +884,7 @@ func (q *Queries) UpdateProductBatchRemaining(ctx context.Context, arg UpdatePro
 		&i.ReceivedAt,
 		&i.SupplierID,
 		&i.PurchaseID,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -902,7 +913,7 @@ SET current_stock = $3,
     cost_price = $4,
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2
-RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by
+RETURNING id, tenant_id, sku, alias, name, rack_location, base_unit, cost_price, current_stock, min_stock, track_expiry, photo_key, is_active, created_at, updated_at, is_audited, audited_at, audited_by, location_id
 `
 
 type UpdateProductStockAndCostParams struct {
@@ -939,6 +950,7 @@ func (q *Queries) UpdateProductStockAndCost(ctx context.Context, arg UpdateProdu
 		&i.IsAudited,
 		&i.AuditedAt,
 		&i.AuditedBy,
+		&i.LocationID,
 	)
 	return i, err
 }
@@ -987,7 +999,7 @@ SET expiry_date = EXCLUDED.expiry_date,
     unit_cost = EXCLUDED.unit_cost,
     custom_sell_price = EXCLUDED.custom_sell_price,
     notes = EXCLUDED.notes
-RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id
 `
 
 type UpsertProductBatchParams struct {
@@ -1031,6 +1043,7 @@ func (q *Queries) UpsertProductBatch(ctx context.Context, arg UpsertProductBatch
 		&i.ReceivedAt,
 		&i.SupplierID,
 		&i.PurchaseID,
+		&i.LocationID,
 	)
 	return i, err
 }
