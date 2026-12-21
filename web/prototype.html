@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261221a">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261221b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261221a"></script>
+  <script type="module" src="./static/js/app.js?v=20261221b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -1688,9 +1688,6 @@
                                   <template x-if="p.is_active === false">
                                     <span class="rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
                                   </template>
-                                  <template x-if="productLayerCount(p) > 1">
-                                    <span class="rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-body)]" x-text="productLayerCount(p) + ' Lapis'"></span>
-                                  </template>
                                 </div>
                               </div>
                               <!-- Desktop alias subtitle -->
@@ -1722,9 +1719,6 @@
                         <div class="hidden flex-wrap items-center justify-end gap-x-2 gap-y-1 pl-3 lg:col-span-1 lg:flex">
                           <template x-if="p.is_active === false">
                             <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
-                          </template>
-                          <template x-if="productLayerCount(p) > 1">
-                            <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-body)]" x-text="productLayerCount(p) + ' Lapis'"></span>
                           </template>
                           <template x-if="p.is_active !== false">
                             <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" :class="isUnaudited(p) ? 'text-[var(--status-pending)]' : 'text-[var(--text-muted)]'" class="cursor-pointer whitespace-nowrap text-[10px] font-semibold hover:underline" x-text="isUnaudited(p) ? 'Belum Dicek' : 'Sudah Dicek'"></button>
@@ -1851,9 +1845,6 @@
                       </div>
                       <div class="flex items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]">
                         <strong :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="truncate tabular-nums" x-text="formatStockBreakdown(p)"></strong>
-                        <template x-if="productLayerCount(p) > 1">
-                          <span class="shrink-0 rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]" x-text="productLayerCount(p) + ' Lapis'"></span>
-                        </template>
                         <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]" x-text="productHasPriceAlert(p.id) ? 'Cek' : p.rack" :class="productHasPriceAlert(p.id) ? 'font-bold text-[var(--status-pending)]' : ''"></span>
                       </div>
                     </button>
@@ -3096,7 +3087,7 @@
                 <div class="min-w-0">
                   <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
                   <h1 id="h-opname" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="opnameSessionOpen ? (opnameSession?.location_name || 'Stok Opname') : 'Stok Opname'"></h1>
-                  <p class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="opnameSessionOpen ? ((opnameSession?.area_name || 'Tanpa area') + ' · ' + (opnameSession?.location_code || '-') + ' · ' + opnameStatusLabel(opnameSessionStatus)) : 'Pengecekan fisik per rak, multi-lapisan stok, dan mode hitung buta.'"></p>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="opnameSessionOpen ? ((opnameSession?.area_name || 'Tanpa area') + ' · ' + (opnameSession?.location_code || '-') + ' · ' + opnameStatusLabel(opnameSessionStatus)) : 'Hitung fisik barang per rak untuk mencocokkan stok di aplikasi.'"></p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   <button
@@ -3199,7 +3190,7 @@
                 </div>
 
                 <template x-if="!opnameCanApprove">
-                  <p class="border-l-2 border-[var(--border-strong)] pl-3 text-[11px] text-[var(--text-muted)]">Mode hitung buta: stok sistem, HPP, dan nilai selisih tidak ditampilkan. Isi jumlah fisik sesuai hasil hitung di rak.</p>
+                  <p class="border-l-2 border-[var(--border-strong)] pl-3 text-[11px] text-[var(--text-muted)]">Stok sistem, HPP, dan nilai selisih tidak ditampilkan selama penghitungan. Isi jumlah fisik sesuai hasil hitung di rak.</p>
                 </template>
 
                 <template x-if="opnameSessionStatus === 'NEEDS_RECOUNT'">
@@ -4991,7 +4982,7 @@
             <div class="min-w-0">
               <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">TAMBAH BARANG</p>
               <h1 id="addprod-title" class="truncate text-[22px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="addProductForm.name.trim() || 'Barang Baru'"></h1>
-              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine('SKU otomatis', addProductForm.rack, 'Stok ' + ((addProductForm.track_expiry && addProductForm.batches.length > 0) ? formBatchesTotalStock(addProductForm) : (addProductForm.stock || 0)) + ' ' + ((addProductForm.units && addProductForm.units[0] && addProductForm.units[0].unit) || 'PCS'))"></p>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine('SKU otomatis', addProductForm.rack, 'Stok ' + (addProductForm.batches.length > 0 ? formBatchesTotalStock(addProductForm) : (addProductForm.stock || 0)) + ' ' + ((addProductForm.units && addProductForm.units[0] && addProductForm.units[0].unit) || 'PCS'))"></p>
             </div>
           </div>
         </div>
@@ -5000,7 +4991,7 @@
       <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[1140px] p-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
       <div class="space-y-4 lg:col-span-6">
-        <p class="text-xs text-[var(--text-muted)]">Foto opsional (otomatis dikompresi WebP). Aktifkan toggle kadaluarsa khusus untuk bahan pangan/kue.</p>
+        <p class="text-xs text-[var(--text-muted)]">Foto opsional (otomatis dikompresi WebP). Isi lapisan stok bila barang punya stok lama/baru; tanggal kadaluarsa opsional.</p>
 
         <!-- Optional Product Photo Upload (WebP) -->
         <div class="flex items-center gap-3 py-1">
@@ -5058,10 +5049,10 @@
           </div>
           <div>
             <label for="ap-stock" class="block text-xs font-medium text-[var(--text-muted)]">Stok Awal</label>
-            <template x-if="!addProductForm.track_expiry">
+            <template x-if="!addProductForm.batches.length">
               <input id="ap-stock" x-model="addProductForm.stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
             </template>
-            <template x-if="addProductForm.track_expiry">
+            <template x-if="addProductForm.batches.length">
               <div class="mt-1 flex min-h-[42px] items-center rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-extrabold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formBatchesTotalStock(addProductForm) + ' (auto)'"></div>
             </template>
           </div>
@@ -5071,58 +5062,45 @@
           </div>
         </div>
 
-        <!-- Toggle Masa Kadaluarsa + Multi-Batch Editor -->
+        <!-- Lapisan Stok / Multi-Batch Editor (tanggal kadaluarsa opsional) -->
         <div class="space-y-2.5 py-1">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
-              <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="addProductForm.track_expiry"
-              @click="onToggleTrackExpiry(addProductForm)"
-              :class="addProductForm.track_expiry ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
-              class="min-h-[34px] shrink-0 rounded-full px-3.5 text-xs font-bold transition"
-              x-text="addProductForm.track_expiry ? 'Aktif' : 'Nonaktif'">
-            </button>
+          <div>
+            <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
+            <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
           </div>
 
-          <template x-if="addProductForm.track_expiry">
-            <div class="space-y-2.5 pt-1">
-              <div class="divide-y divide-[var(--border-subtle)]">
-                <template x-for="(b, bIdx) in addProductForm.batches" :key="bIdx">
-                  <div class="space-y-2 py-2.5">
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="font-bold text-[#163300] dark:text-[#9FE870]" x-text="'Batch ke-' + (bIdx + 1)"></span>
-                      <template x-if="addProductForm.batches.length > 1">
-                        <button type="button" @click="removeBatchRowFrom(addProductForm, bIdx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
-                      </template>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2">
-                      <div>
-                        <label :for="'ap-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP *</label>
-                        <input :id="'ap-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
-                      </div>
-                      <div>
-                        <label :for="'ap-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa Stok</label>
-                        <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
-                      </div>
-                      <div>
-                        <label :for="'ap-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
-                        <input :id="'ap-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
-                      </div>
-                    </div>
-                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
+          <div class="space-y-2.5 pt-1">
+            <div class="divide-y divide-[var(--border-subtle)]">
+              <template x-for="(b, bIdx) in addProductForm.batches" :key="bIdx">
+                <div class="space-y-2 py-2.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-[#163300] dark:text-[#9FE870]" x-text="'Batch ke-' + (bIdx + 1)"></span>
+                    <template x-if="addProductForm.batches.length > 1">
+                      <button type="button" @click="removeBatchRowFrom(addProductForm, bIdx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                    </template>
                   </div>
-                </template>
-              </div>
-              <button type="button" @click="addBatchRowTo(addProductForm)" class="min-h-[38px] w-full rounded-xl bg-[var(--wise-mint)] text-xs font-bold text-[#163300] dark:text-[#9FE870]">
-                + Tambah Batch Lain (Stok Lama / Baru)
-              </button>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div>
+                      <label :for="'ap-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP</label>
+                      <input :id="'ap-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
+                    </div>
+                    <div>
+                      <label :for="'ap-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa Stok</label>
+                      <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    </div>
+                    <div>
+                      <label :for="'ap-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
+                      <input :id="'ap-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    </div>
+                  </div>
+                  <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
+                </div>
+              </template>
             </div>
-          </template>
+            <button type="button" @click="addBatchRowTo(addProductForm)" class="min-h-[38px] w-full rounded-xl bg-[var(--wise-mint)] text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+              + Tambah Batch (Stok Lama / Baru)
+            </button>
+          </div>
         </div>
       </div>
 
@@ -5423,7 +5401,7 @@
             <div class="min-w-0">
               <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">EDIT BARANG</p>
               <h1 id="edit-prod-title" class="truncate text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[22px]" x-text="editProductForm.name.trim() || 'Barang'"></h1>
-              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, 'Sisa ' + ((editProductForm.track_expiry || editProductForm.batches.length > 0) ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit)"></p>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, 'Sisa ' + (editProductForm.batches.length > 0 ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit)"></p>
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
@@ -5442,7 +5420,7 @@
       <div class="space-y-4 lg:col-span-6">
         <div class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-4 py-2.5 text-xs">
           <span class="text-[var(--text-muted)]">Sisa Stok Saat Ini</span>
-          <strong class="text-sm font-extrabold tabular-nums text-[var(--text-primary)]" x-text="((editProductForm.track_expiry || editProductForm.batches.length > 0) ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit"></strong>
+          <strong class="text-sm font-extrabold tabular-nums text-[var(--text-primary)]" x-text="(editProductForm.batches.length > 0 ? formBatchesTotalStock(editProductForm) : editProductForm.stock) + ' ' + editProductForm.base_unit"></strong>
         </div>
 
         <!-- Optional Product Photo Upload (WebP) -->
@@ -5505,77 +5483,64 @@
           </div>
         </div>
 
-        <!-- Toggle Masa Kadaluarsa & Multi-Batch Editor (Stok Lama vs Baru + Tarik Batch) -->
+        <!-- Multi-Batch Editor (Stok Lama vs Baru + Tarik Batch) -->
         <div class="space-y-2.5 py-1">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
-              <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="editProductForm.track_expiry"
-              @click="onToggleTrackExpiry(editProductForm)"
-              :class="editProductForm.track_expiry ? 'bg-[#163300] text-[#9FE870]' : 'bg-[var(--canvas-subtle)] text-[var(--text-muted)]'"
-              class="min-h-[34px] shrink-0 rounded-full px-3.5 text-xs font-bold transition"
-              x-text="editProductForm.track_expiry ? 'Aktif' : 'Nonaktif'">
-            </button>
+          <div>
+            <div class="text-sm font-bold text-[var(--text-primary)]">Lapisan Stok (Stok Lama / Baru)</div>
+            <div class="text-[11px] text-[var(--text-muted)]">Pisah HPP per kulakan · tanggal kadaluarsa opsional</div>
           </div>
 
-          <template x-if="editProductForm.track_expiry">
-            <div class="space-y-2.5 pt-1">
-              <div class="divide-y divide-[var(--border-subtle)]">
-                <template x-for="(b, bIdx) in editProductForm.batches" :key="bIdx">
-                  <div class="space-y-2 py-2.5">
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="font-bold text-[var(--text-primary)]" x-text="b.code || ('Batch #' + (bIdx + 1))"></span>
-                        <template x-if="b.expiry_date">
-                          <span
-                            class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold"
-                            :class="batchStatusMeta(b, editProductForm.batches).tone === 'unpaid' ? 'text-[var(--status-unpaid)]' : batchStatusMeta(b, editProductForm.batches).tone === 'pending' ? 'text-[var(--status-pending)]' : batchStatusMeta(b, editProductForm.batches).tone === 'paid' ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'"
-                            x-text="batchStatusMeta(b, editProductForm.batches).tag">
-                          </span>
-                        </template>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-2">
-                        <template x-if="b.code && Number(b.remaining_qty) > 0">
-                          <button
-                            type="button"
-                            @click="openWriteOffDialog(products.find(x => x.id === editProductForm.id), b)"
-                            class="min-h-[28px] rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[11px] font-bold text-[var(--status-unpaid)]">
-                            Barang Rusak / Retur
-                          </button>
-                        </template>
-                        <template x-if="editProductForm.batches.length > 1">
-                          <button type="button" @click="removeBatchRowFrom(editProductForm, bIdx)" class="text-[11px] font-semibold text-[var(--text-muted)]">Hapus</button>
-                        </template>
-                      </div>
+          <div class="space-y-2.5 pt-1">
+            <div class="divide-y divide-[var(--border-subtle)]">
+              <template x-for="(b, bIdx) in editProductForm.batches" :key="bIdx">
+                <div class="space-y-2 py-2.5">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-bold text-[var(--text-primary)]" x-text="b.code || ('Batch #' + (bIdx + 1))"></span>
+                      <template x-if="b.expiry_date">
+                        <span
+                          class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold"
+                          :class="batchStatusMeta(b, editProductForm.batches).tone === 'unpaid' ? 'text-[var(--status-unpaid)]' : batchStatusMeta(b, editProductForm.batches).tone === 'pending' ? 'text-[var(--status-pending)]' : batchStatusMeta(b, editProductForm.batches).tone === 'paid' ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'"
+                          x-text="batchStatusMeta(b, editProductForm.batches).tag">
+                        </span>
+                      </template>
                     </div>
-                    <div class="grid grid-cols-3 gap-2">
-                      <div>
-                        <label :for="'ep-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP *</label>
-                        <input :id="'ep-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
-                      </div>
-                      <div>
-                        <label :for="'ep-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
-                        <input :id="'ep-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
-                      </div>
-                      <div>
-                        <label :for="'ep-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
-                        <input :id="'ep-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
-                      </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <template x-if="b.code && Number(b.remaining_qty) > 0">
+                        <button
+                          type="button"
+                          @click="openWriteOffDialog(products.find(x => x.id === editProductForm.id), b)"
+                          class="min-h-[28px] rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[11px] font-bold text-[var(--status-unpaid)]">
+                          Barang Rusak / Retur
+                        </button>
+                      </template>
+                      <template x-if="editProductForm.batches.length > 1">
+                        <button type="button" @click="removeBatchRowFrom(editProductForm, bIdx)" class="text-[11px] font-semibold text-[var(--text-muted)]">Hapus</button>
+                      </template>
                     </div>
-                    <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
                   </div>
-                </template>
-              </div>
-              <button type="button" @click="addBatchRowTo(editProductForm)" class="min-h-[38px] w-full rounded-xl bg-[var(--wise-mint)] text-xs font-bold text-[#163300] dark:text-[#9FE870]">
-                + Tambah Batch Kadaluarsa
-              </button>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div>
+                      <label :for="'ep-b-exp-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Tgl EXP</label>
+                      <input :id="'ep-b-exp-' + bIdx" x-model="b.expiry_date" type="date" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2 min-h-[42px] text-sm font-medium">
+                    </div>
+                    <div>
+                      <label :for="'ep-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
+                      <input :id="'ep-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    </div>
+                    <div>
+                      <label :for="'ep-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
+                      <input :id="'ep-b-cost-' + bIdx" x-model="b.unit_cost" @input="formatMoneyInput(b, 'unit_cost', $event)" type="text" inputmode="numeric" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    </div>
+                  </div>
+                  <input x-model="b.notes" type="text" placeholder="Catatan lokasi (opsional, mis. Rak depan / Gudang)" class="w-full rounded-xl bg-[var(--canvas-subtle)] px-3 min-h-[42px] text-sm font-medium">
+                </div>
+              </template>
             </div>
-          </template>
+            <button type="button" @click="addBatchRowTo(editProductForm)" class="min-h-[38px] w-full rounded-xl bg-[var(--wise-mint)] text-xs font-bold text-[#163300] dark:text-[#9FE870]">
+              + Tambah Batch (Stok Lama / Baru)
+            </button>
+          </div>
         </div>
       </div>
 

@@ -52,7 +52,6 @@ import {
   ROLE_PERMISSIONS,
   resolveRolePermissions,
   computePurchaseItemSubtotal,
-  countProductBatchLayers,
   buildOpnameCountPayload,
   buildOpnameCountDraft,
 } from '../../web/static/js/app.js';
@@ -563,6 +562,12 @@ test('formatStockBreakdown, formatUnitPriceBreakdown, computeStockInConversion, 
 
   const batchErr = parseAndValidateBatches([{ expiry_date: '', remaining_qty: '5' }], 10000);
   assert.match(batchErr.error, /wajib diisi/i);
+
+  const batchOptional = parseAndValidateBatches([{ expiry_date: '', remaining_qty: '5' }], 10000, false);
+  assert.equal(batchOptional.error, '');
+  assert.equal(batchOptional.totalStock, 5);
+  assert.equal(batchOptional.batches[0].expiry_date, '');
+  assert.equal(batchOptional.batches[0].code, 'B-TANPA-1');
 
   assert.equal(
     formatBatchAllocations(
@@ -1963,22 +1968,11 @@ test('Stok opname UI: dialog lewat helper terpusat, blind count tersembunyi, dan
   assert.ok(section.includes('data-clarity-mask="true"'), 'Value delta must be Clarity-masked');
   assert.ok(section.includes('layer_label'), 'Count rows must expose per-layer labels');
 
-  const layerBadge = /productLayerCount\(p\) > 1[\s\S]{0,220}?' Lapis'/;
-  assert.ok(layerBadge.test(html), 'Barang rows must show multi-layer badge when batches > 1');
+  assert.ok(!html.includes("' Lapis'"), 'Barang rows must not show multi-layer badge');
+  assert.ok(!html.includes('onToggleTrackExpiry('), 'Batch aktif toggle must be removed from product forms');
+  assert.ok(!html.includes('Tgl EXP *'), 'Expiry date must be optional in product forms');
+  assert.ok(html.includes('Hitung fisik barang per rak untuk mencocokkan stok di aplikasi.'));
 });
-
-test('Barang: hitung lapisan batch untuk indikator multi-lapisan', () => {
-  assert.equal(countProductBatchLayers({ batches: [{}, {}] }), 2);
-  assert.equal(countProductBatchLayers({ batches: [] }), 0);
-  assert.equal(countProductBatchLayers({}), 0);
-  assert.equal(countProductBatchLayers(null), 0);
-
-  const app = createPosApp();
-  assert.equal(app.productLayerCount({ batches: [{}, {}, {}] }), 3);
-  assert.equal(app.productLayerCount({ batches: [] }), 0);
-  assert.equal(app.productLayerCount(undefined), 0);
-});
-
 
 test('Centralized Back navigation: tab change returns to previous tab and keeps ?mode=api', async () => {
   const { app, browser, cleanup } = setupMockNavApp();

@@ -347,7 +347,7 @@ export function computeMoneyInputState(rawValue, caretPos, inputType = 'insertTe
   const pos = Math.max(0, Math.min(Number(caretPos) || 0, raw.length));
   let digitsBefore = raw.substring(0, pos).replace(/[^0-9]/g, '').length;
   let next = formatRupiahInput(raw);
-  const deleting = /^delete/.test(String(inputType || ''));
+  const deleting = String(inputType || '').startsWith('delete');
 
   if (
     deleting &&
@@ -749,7 +749,7 @@ export function parseAndValidateBatches(batchRows, fallbackCost = 0, requireExpi
     const sellPrice = parsedSell > 0 ? parsedSell : 0;
     const code =
       String(r.code || '').trim() ||
-      `B-${expiryDate.replaceAll('-', '').slice(2)}-${i + 1}`;
+      `B-${expiryDate ? expiryDate.replaceAll('-', '').slice(2) : 'TANPA'}-${i + 1}`;
     batches.push({
       code,
       expiry_date: expiryDate,
@@ -1069,11 +1069,6 @@ export function daysUntil(dateStr) {
   return Math.round((target.getTime() - today.getTime()) / 86400000);
 }
 
-/** Jumlah lapisan batch pada satu produk (indikator multi-lapisan stok). */
-export function countProductBatchLayers(product) {
-  return Array.isArray(product?.batches) ? product.batches.length : 0;
-}
-
 /**
  * Menyusun payload PUT /opname/sessions/{id}/counts.
  * Hanya mengirim qty fisik + alasan; data sistem/HPP tidak pernah ikut,
@@ -1383,18 +1378,6 @@ function attachSwipeableBottomSheets(announce, requestClose) {
       setSheetExpanded(dlg, next, announce);
     });
   }
-}
-
-function findVisibleTourTarget(selector) {
-  if (typeof document === 'undefined' || !selector) return null;
-  const nodes = document.querySelectorAll(selector);
-  for (const el of nodes) {
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) return el;
-  }
-  return null;
 }
 
 function attachMobileDrawer(app) {
@@ -3469,7 +3452,7 @@ export function createPosApp() {
       if (el && typeof el.setSelectionRange === 'function') {
         this.$nextTick(() => {
           if (el.value !== state.value) el.value = state.value;
-          try { el.setSelectionRange(state.caret, state.caret); } catch (e) {}
+          try { el.setSelectionRange(state.caret, state.caret); } catch {}
         });
       }
     },
@@ -3600,19 +3583,19 @@ export function createPosApp() {
 
     openComboMenu(key) {
       if (!key || this.comboIsOpen(key)) return;
-      this.comboOpen = { ...(this.comboOpen || {}), [key]: true };
-      this.comboFilter = { ...(this.comboFilter || {}), [key]: '' };
+      this.comboOpen = { ...this.comboOpen, [key]: true };
+      this.comboFilter = { ...this.comboFilter, [key]: '' };
     },
 
     closeComboMenu(key) {
       if (!key) return;
-      this.comboOpen = { ...(this.comboOpen || {}), [key]: false };
+      this.comboOpen = { ...this.comboOpen, [key]: false };
     },
 
     onComboInput(key, value) {
       if (!key) return;
-      this.comboOpen = { ...(this.comboOpen || {}), [key]: true };
-      this.comboFilter = { ...(this.comboFilter || {}), [key]: String(value ?? '') };
+      this.comboOpen = { ...this.comboOpen, [key]: true };
+      this.comboFilter = { ...this.comboFilter, [key]: String(value ?? '') };
     },
 
     filterComboOptions(options, key) {
@@ -4140,10 +4123,6 @@ export function createPosApp() {
       return productNearestExpiryDays(p);
     },
 
-    productLayerCount(p) {
-      return countProductBatchLayers(p);
-    },
-
     formatStockBreakdown(p) {
       if (!p) return '0';
       return formatStockBreakdown(p.stock, p.units, p.base_unit);
@@ -4611,7 +4590,7 @@ export function createPosApp() {
         phone_wa: c.phone_wa || '',
         pricing_mode: mode,
         percent_value: pctVal,
-        custom_prices: { ...(c.custom_prices || {}) },
+        custom_prices: { ...c.custom_prices },
         add_product_id: firstProd ? String(firstProd.id) : '',
         add_unit: firstProd?.units?.[0]?.unit || '',
         add_price: '',
@@ -4725,14 +4704,14 @@ export function createPosApp() {
         return;
       }
       this.customerPriceForm.custom_prices = {
-        ...(this.customerPriceForm.custom_prices || {}),
+        ...this.customerPriceForm.custom_prices,
         [`${pid}:${unit}`]: price,
       };
       this.customerPriceForm.add_price = '';
     },
 
     removeCustomerCustomPriceEntry(key) {
-      const next = { ...(this.customerPriceForm.custom_prices || {}) };
+      const next = { ...this.customerPriceForm.custom_prices };
       delete next[key];
       this.customerPriceForm.custom_prices = next;
     },
@@ -4751,7 +4730,7 @@ export function createPosApp() {
       const pendingPrice = parseRupiahInput(this.customerPriceForm.add_price);
       if (pendingPid && pendingUnit && pendingPrice > 0) {
         this.customerPriceForm.custom_prices = {
-          ...(this.customerPriceForm.custom_prices || {}),
+          ...this.customerPriceForm.custom_prices,
           [`${pendingPid}:${pendingUnit}`]: pendingPrice,
         };
         this.customerPriceForm.add_price = '';
@@ -4766,7 +4745,7 @@ export function createPosApp() {
           : signedPct !== 0 || Object.keys(this.customerPriceForm.custom_prices || {}).length > 0
             ? 'CUSTOM'
             : 'RETAIL';
-      const customPrices = { ...(this.customerPriceForm.custom_prices || {}) };
+      const customPrices = { ...this.customerPriceForm.custom_prices };
 
       if (this.dataSource === 'api' && this.apiAuthenticated) {
         try {
@@ -6012,23 +5991,6 @@ export function createPosApp() {
       form.photo_url = '';
     },
 
-    onToggleTrackExpiry(form) {
-      if (!form) return;
-      form.track_expiry = !form.track_expiry;
-      if (form.track_expiry && (!Array.isArray(form.batches) || form.batches.length === 0)) {
-        form.batches = [
-          {
-            code: '',
-            expiry_date: '',
-            remaining_qty: String(form.stock || '0'),
-            unit_cost: String(form.cost_price || '0'),
-            notes: '',
-            received_at: new Date().toISOString(),
-          },
-        ];
-      }
-    },
-
     addBatchRowTo(form) {
       if (!form) return;
       if (!Array.isArray(form.batches)) form.batches = [];
@@ -6115,8 +6077,8 @@ export function createPosApp() {
       }
 
       let batches = [];
-      if (f.track_expiry) {
-        const parsedBatches = parseAndValidateBatches(f.batches, cost);
+      if (Array.isArray(f.batches) && f.batches.length > 0) {
+        const parsedBatches = parseAndValidateBatches(f.batches, cost, false);
         if (parsedBatches.error) {
           f.error = parsedBatches.error;
           return;
@@ -6124,6 +6086,7 @@ export function createPosApp() {
         batches = parsedBatches.batches;
         stock = parsedBatches.totalStock;
       }
+      const trackExpiry = batches.length > 0;
 
       if (this.dataSource === 'api' && this.apiAuthenticated) {
         try {
@@ -6135,7 +6098,7 @@ export function createPosApp() {
             cost_price: cost,
             stock,
             min_stock: minStock,
-            track_expiry: Boolean(f.track_expiry),
+            track_expiry: trackExpiry,
             photo_url: photoUrl,
             is_active: true,
             units: parsedUnits.units,
@@ -6167,7 +6130,7 @@ export function createPosApp() {
         stock,
         min_stock: minStock,
         cost_price: cost,
-        track_expiry: Boolean(f.track_expiry),
+        track_expiry: trackExpiry,
         photo_url: f.photo_url || '',
         is_active: true,
         batches,
@@ -6254,16 +6217,19 @@ export function createPosApp() {
         return;
       }
 
+      const hasBatches = Array.isArray(f.batches) && f.batches.length > 0;
       let nextBatches = prod.batches || [];
       let nextStock = prod.stock;
-      if (f.track_expiry || (Array.isArray(f.batches) && f.batches.length > 0)) {
-        const parsedBatches = parseAndValidateBatches(f.batches, cost, f.track_expiry);
+      let nextTrackExpiry = Boolean(prod.track_expiry);
+      if (hasBatches) {
+        const parsedBatches = parseAndValidateBatches(f.batches, cost, false);
         if (parsedBatches.error) {
           f.error = parsedBatches.error;
           return;
         }
         nextBatches = parsedBatches.batches;
         nextStock = parsedBatches.totalStock;
+        nextTrackExpiry = true;
       }
 
       if (this.dataSource === 'api' && this.apiAuthenticated) {
@@ -6275,7 +6241,7 @@ export function createPosApp() {
             rack,
             cost_price: cost,
             min_stock: minStock,
-            track_expiry: Boolean(f.track_expiry),
+            track_expiry: nextTrackExpiry,
             photo_url: photoUrl,
             is_active: f.is_active,
             units: parsedUnits.units,
@@ -6303,7 +6269,7 @@ export function createPosApp() {
       prod.cost_price = cost;
       prod.min_stock = minStock;
       prod.is_active = f.is_active;
-      prod.track_expiry = Boolean(f.track_expiry);
+      prod.track_expiry = nextTrackExpiry;
       prod.photo_url = f.photo_url || '';
       prod.base_unit = parsedUnits.baseUnit;
       prod.units = parsedUnits.units;
@@ -8017,7 +7983,7 @@ export function createPosApp() {
             ? (this.purchases || []).find((p) => String(p.id) === String(form.id))
             : null;
           const saved = {
-            ...(existing || {}),
+            ...existing,
             id: isEdit ? form.id : `pur-demo-${Date.now()}`,
             supplier_id: supplierId,
             supplier_name: supplierId ? this._supplierNameById(supplierId) : '',
@@ -8233,7 +8199,7 @@ export function createPosApp() {
             ? (this.suppliers || []).find((s) => String(s.id) === String(form.id))
             : null;
           saved = {
-            ...(existing || {}),
+            ...existing,
             id: isEdit ? form.id : `sup-demo-${Date.now()}`,
             ...payload,
             is_active: existing?.is_active !== false,
