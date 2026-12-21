@@ -1679,6 +1679,280 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
   assert.ok(cssSrc.includes('--canvas-bg: #0F172A;'));
 });
 
+function createMockNavBrowser({ pathname = '/pos', search = '?mode=api', hash = '', innerWidth = 390 } = {}) {
+  const location = { pathname, search, hash, protocol: 'https:' };
+  const entries = [{ state: null, url: `${pathname}${search}${hash}` }];
+  let index = 0;
+  const listeners = [];
+
+  const currentUrl = () => `${location.pathname}${location.search}${location.hash}`;
+  const applyUrl = (url) => {
+    const raw = String(url || '');
+    const hashIdx = raw.indexOf('#');
+    const pathAndSearch = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+    const hashPart = hashIdx >= 0 ? raw.slice(hashIdx) : '';
+    const queryIdx = pathAndSearch.indexOf('?');
+    location.pathname = queryIdx >= 0 ? pathAndSearch.slice(0, queryIdx) : pathAndSearch;
+    location.search = queryIdx >= 0 ? pathAndSearch.slice(queryIdx) : '';
+    location.hash = hashPart;
+  };
+  const dispatchPopState = (state) => {
+    for (const fn of [...listeners]) fn({ state });
+  };
+  const history = {
+    get state() {
+      return entries[index] ? entries[index].state : null;
+    },
+    get length() {
+      return entries.length;
+    },
+    backCalls: 0,
+    pushState(state, _title, url) {
+      entries.splice(index + 1);
+      if (url) applyUrl(url);
+      entries.push({ state, url: currentUrl() });
+      index = entries.length - 1;
+    },
+    replaceState(state, _title, url) {
+      if (url) applyUrl(url);
+      entries[index] = { state, url: currentUrl() };
+    },
+    back() {
+      history.backCalls += 1;
+      if (index <= 0) return;
+      index -= 1;
+      const entry = entries[index];
+      applyUrl(entry.url);
+      queueMicrotask(() => dispatchPopState(entry.state));
+    },
+  };
+  const win = {
+    location,
+    history,
+    innerWidth,
+    addEventListener(type, fn) {
+      if (type === 'popstate') listeners.push(fn);
+    },
+  };
+  return {
+    window: win,
+    history,
+    location,
+    flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  };
+}
+
+function createMockDialog() {
+  const listeners = new Map();
+  return {
+    open: false,
+    classList: { contains: () => false },
+    dataset: {},
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      if (!this.open) return;
+      this.open = false;
+      for (const fn of listeners.get('close') || []) fn({ target: this });
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+  };
+}
+
+function setupMockNavApp({ hash = '', innerWidth = 390, role = 'OWNER' } = {}) {
+  const previousWindow = globalThis.window;
+  const app = createPosApp();
+  app.role = role;
+  app.$nextTick = (fn) => fn();
+  app.$refs = {};
+  const browser = createMockNavBrowser({ hash, innerWidth });
+  globalThis.window = browser.window;
+  app._initBrowserHistory();
+  browser.window.addEventListener('popstate', (e) => app._handleNavPopState(e));
+  const cleanup = () => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  };
+  return { app, browser, cleanup };
+}
+
+test('Centralized Back navigation: tab change returns to previous tab and keeps ?mode=api', async () => {
+  const { app, browser, cleanup } = setupMockNavApp();
+  try {
+    assert.equal(app.activeTab, 'beranda');
+    assert.equal(browser.location.search, '?mode=api');
+    assert.equal(browser.location.hash, '#beranda');
+    assert.deepEqual(browser.history.state, {
+      __serambiNav: 1,
+      tab: 'beranda',
+      layer: null,
+      depth: 0,
+    });
+
+    app.activeTab = 'kulakan';
+    app._syncNavHistory();
+    assert.equal(browser.history.state.tab, 'kulakan');
+    assert.equal(browser.location.hash, '#kulakan');
+    assert.equal(browser.location.search, '?mode=api');
+
+    browser.history.back();
+    await browser.flush();
+
+    assert.equal(app.activeTab, 'beranda');
+    assert.equal(browser.history.state.tab, 'beranda');
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.location.hash, '#beranda');
+    assert.equal(browser.location.search, '?mode=api');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Centralized Back navigation: closes open dialog without leaving tab or double-backing', async () => {
+  const { app, browser, cleanup } = setupMockNavApp();
+  try {
+    app.activeTab = 'kulakan';
+    app._syncNavHistory();
+    const tx = createMockDialog();
+    app.$refs.txDialog = tx;
+
+    app.openDialog('txDialog');
+    assert.equal(tx.open, true);
+    assert.equal(browser.history.state.tab, 'kulakan');
+    assert.deepEqual(browser.history.state.layer, { type: 'dialog', id: 'txDialog' });
+    assert.equal(browser.history.state.depth, 1);
+
+    const backCallsBefore = browser.history.backCalls;
+    browser.history.back();
+    await browser.flush();
+
+    assert.equal(tx.open, false);
+    assert.equal(app.activeTab, 'kulakan');
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.layer, null);
+    assert.equal(browser.history.state.tab, 'kulakan');
+    assert.equal(browser.location.hash, '#kulakan');
+    assert.equal(
+      browser.history.backCalls,
+      backCallsBefore + 1,
+      'native dialog close during popstate must not trigger a second history.back()'
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('Centralized Back navigation: stacked dialogs close LIFO on successive Back presses', async () => {
+  const { app, browser, cleanup } = setupMockNavApp();
+  try {
+    app.activeTab = 'barang';
+    app._syncNavHistory();
+    const dialogA = createMockDialog();
+    const dialogB = createMockDialog();
+    app.$refs.dialogA = dialogA;
+    app.$refs.dialogB = dialogB;
+
+    app.openDialog('dialogA');
+    app.openDialog('dialogB');
+    assert.equal(browser.history.state.depth, 2);
+    assert.deepEqual(browser.history.state.layer, { type: 'dialog', id: 'dialogB' });
+
+    browser.history.back();
+    await browser.flush();
+    assert.equal(dialogB.open, false);
+    assert.equal(dialogA.open, true);
+    assert.equal(browser.history.state.depth, 1);
+    assert.deepEqual(browser.history.state.layer, { type: 'dialog', id: 'dialogA' });
+
+    browser.history.back();
+    await browser.flush();
+    assert.equal(dialogB.open, false);
+    assert.equal(dialogA.open, false);
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.layer, null);
+    assert.equal(app.activeTab, 'barang');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Centralized Back navigation: UI close and native close each back once without double-back', async () => {
+  const { app, browser, cleanup } = setupMockNavApp();
+  try {
+    app.activeTab = 'transaksi';
+    app._syncNavHistory();
+
+    const dialogA = createMockDialog();
+    app.$refs.dialogA = dialogA;
+    app.openDialog('dialogA');
+    const beforeUiClose = browser.history.backCalls;
+
+    app.closeDialog('dialogA');
+    await browser.flush();
+    assert.equal(dialogA.open, false);
+    assert.equal(browser.history.backCalls, beforeUiClose + 1);
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.tab, 'transaksi');
+    assert.equal(app.activeTab, 'transaksi');
+
+    const dialogB = createMockDialog();
+    app.$refs.dialogB = dialogB;
+    app.openDialog('dialogB');
+    const beforeNativeClose = browser.history.backCalls;
+    dialogB.close();
+    await browser.flush();
+    assert.equal(dialogB.open, false);
+    assert.equal(browser.history.backCalls, beforeNativeClose + 1);
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.tab, 'transaksi');
+    assert.equal(app.activeTab, 'transaksi');
+
+    browser.history.back();
+    await browser.flush();
+    assert.equal(app.activeTab, 'beranda');
+    assert.equal(browser.history.backCalls, beforeNativeClose + 2);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Centralized Back navigation: reads valid initial hash and pushes one report drilldown layer', async () => {
+  const { app, browser, cleanup } = setupMockNavApp({ hash: '#kulakan', innerWidth: 1280 });
+  try {
+    assert.equal(app.activeTab, 'kulakan');
+    assert.equal(browser.location.hash, '#kulakan');
+    assert.equal(browser.location.search, '?mode=api');
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.tab, 'kulakan');
+
+    app.activeTab = 'laporan';
+    app._syncNavHistory();
+    const reportDialog = createMockDialog();
+    app.$refs.reportDialog = reportDialog;
+    const beforeDrilldown = browser.history.length;
+
+    app.openReportDrilldown('fast');
+    assert.equal(app.desktopReportInlineOpen, true);
+    assert.equal(reportDialog.open, false, 'desktop drilldown must not also open reportDialog');
+    assert.equal(browser.history.length, beforeDrilldown + 1, 'report drilldown must push exactly one history layer');
+    assert.equal(browser.history.state.depth, 1);
+    assert.deepEqual(browser.history.state.layer, { type: 'subview', id: 'reportDrilldown' });
+
+    browser.history.back();
+    await browser.flush();
+    assert.equal(app.desktopReportInlineOpen, false);
+    assert.equal(app.activeTab, 'laporan');
+    assert.equal(browser.history.state.depth, 0);
+  } finally {
+    cleanup();
+  }
+});
+
 test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and subtotal/total calculation', async () => {
   const app = createPosApp();
   app.$nextTick = () => {};

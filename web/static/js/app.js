@@ -48,6 +48,16 @@ export {
 
 const STORAGE_KEY = 'serambi_proto_state_v6';
 const SCHEME_KEY = 'serambi_color_scheme';
+const NAV_TAB_IDS = new Set([
+  'beranda', 'kasir', 'transaksi', 'laci', 'barang', 'kulakan', 'opname',
+  'retur', 'supplier', 'pelanggan', 'laporan', 'menu', 'pengaturan',
+]);
+
+function sameNavLayer(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.type === b.type && a.id === b.id;
+}
 
 export function computeTourCardPlacement({
   targetRect,
@@ -1163,12 +1173,15 @@ function setSheetExpanded(dlg, expanded, announce) {
   }
 }
 
-function attachSwipeableBottomSheets(announce) {
+function attachSwipeableBottomSheets(announce, requestClose) {
   const isMobileViewport = () => window.innerWidth < 1024;
 
   for (const dlg of document.querySelectorAll('dialog.wise-sheet')) {
     if (dlg.dataset.sheetGestureBound) continue;
     dlg.dataset.sheetGestureBound = '1';
+    const closeSheet = () => {
+      if (typeof requestClose === 'function') requestClose(dlg);
+    };
 
     const header = dlg.firstElementChild;
     const handle = document.createElement('button');
@@ -1199,7 +1212,7 @@ function attachSwipeableBottomSheets(announce) {
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (expanded) setSheetExpanded(dlg, false, announce);
-        else dlg.close();
+        else closeSheet();
       }
     });
 
@@ -1291,7 +1304,7 @@ function attachSwipeableBottomSheets(announce) {
         viewportHeight: window.innerHeight || 800,
       });
       if (outcome === 'close') {
-        dlg.close();
+        closeSheet();
       } else {
         setSheetExpanded(dlg, outcome === 'expand', announce);
       }
@@ -1350,7 +1363,7 @@ function attachMobileDrawer(app) {
   }
 
   const finalizeClose = () => {
-    if (drawer.open) drawer.close();
+    if (drawer.open && typeof app._closeDialogElement === 'function') app._closeDialogElement(drawer);
     app.mobileDrawerOpen = false;
     drawer.style.setProperty('--drawer-backdrop', '0');
   };
@@ -1392,7 +1405,7 @@ function attachMobileDrawer(app) {
     if (drawer.open) return;
     openingGuard = true;
     clearTimeout(guardTimer);
-    drawer.showModal();
+    app._openDialogElement(drawer, 'mobileDrawer');
     app.mobileDrawerOpen = true;
 
     if (!CSS.supports('scroll-initial-target', 'nearest')) {
@@ -2095,15 +2108,22 @@ export function createPosApp() {
     _tour: null,
     _openDrawerEl: null,
     _closeDrawerEl: null,
+    _navDialogs: [],
+    _navPendingBacks: 0,
+    _navApplyingPop: false,
+    _navReady: false,
 
     init() {
       this.loadState();
       this.syncColorScheme();
       this.initApiAuth();
       this.$nextTick(() => {
-        attachSwipeableBottomSheets((msg) => {
-          this.liveMessage = msg;
-        });
+        attachSwipeableBottomSheets(
+          (msg) => {
+            this.liveMessage = msg;
+          },
+          (dlg) => this._closeDialogElement(dlg)
+        );
         attachMobileDrawer(this);
       });
 
@@ -2140,30 +2160,20 @@ export function createPosApp() {
         }
       });
 
-      // --- Sync activeTab with browser history (Back button / gesture support) ---
-      this._handlingPopstate = false;
-      this._replaceTabHistory(this.activeTab);
+      // --- Centralized browser/Android Back navigation (tabs, dialogs, subviews) ---
+      this._initBrowserHistory();
 
       this.$watch('activeTab', (val) => {
         if ((val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
           this.loadPurchasesModule();
         }
-        if (this._handlingPopstate) return;
-        if (typeof window === 'undefined' || !window.history) return;
-        const current = window.history.state && window.history.state.tab;
-        if (current === val) return; // sudah sinkron (mis. hasil popstate) -> tidak menumpuk entri
-        this._pushTabHistory(val);
+        this._syncNavHistory();
       });
+      this.$watch('desktopReportInlineOpen', () => this._syncNavHistory());
+      this.$watch('mobileCustomerEditorOpen', () => this._syncNavHistory());
+      this.$watch('supplierEditorOpen', () => this._syncNavHistory());
 
-      window.addEventListener('popstate', (e) => {
-        const tab = e.state && e.state.tab;
-        if (!tab) return; // riwayat non-internal (mis. halaman auth) -> biarkan browser menanganinya
-        this._handlingPopstate = true;
-        if (tab !== this.activeTab) this.activeTab = tab;
-        this.validateRoleTab();
-        if (this.activeTab !== tab) this._replaceTabHistory(this.activeTab);
-        this._handlingPopstate = false;
-      });
+      window.addEventListener('popstate', (e) => this._handleNavPopState(e));
 
       this.$watch('role', () => this.saveState());
       this.$watch('cart', () => this.saveState());
@@ -2850,16 +2860,247 @@ export function createPosApp() {
       );
     },
 
-    _pushTabHistory(tab) {
+    _navUrlForTab(tab) {
+      if (typeof window === 'undefined' || !window.location) return '';
+      const pathname = window.location.pathname || '';
+      const search = window.location.search || '';
+      return `${pathname}${search}#${tab}`;
+    },
+
+    _navMakeState(tab, layer = null, depth = 0) {
+      return {
+        __serambiNav: 1,
+        tab,
+        layer: layer ? { type: layer.type, id: layer.id } : null,
+        depth,
+      };
+    },
+
+    _navPushState(tab, layer, depth) {
       try {
-        window.history.pushState({ tab }, '', window.location.href);
+        window.history.pushState(this._navMakeState(tab, layer, depth), '', this._navUrlForTab(tab));
       } catch { /* no history support (sandbox / restricted) */ }
     },
 
-    _replaceTabHistory(tab) {
+    _navReplaceState(tab, layer, depth) {
       try {
-        window.history.replaceState({ tab }, '', window.location.href);
+        window.history.replaceState(this._navMakeState(tab, layer, depth), '', this._navUrlForTab(tab));
       } catch { /* no history support (sandbox / restricted) */ }
+    },
+
+    _navRequestBack() {
+      if (typeof window === 'undefined' || !window.history) return false;
+      const state = window.history.state;
+      // Never leave the app: only go back when the current entry is ours and has a layer.
+      if (!state || state.__serambiNav !== 1 || (Number(state.depth) || 0) <= 0) return false;
+      this._navPendingBacks = (Number(this._navPendingBacks) || 0) + 1;
+      try {
+        window.history.back();
+      } catch {
+        this._navPendingBacks = Math.max(0, (Number(this._navPendingBacks) || 0) - 1);
+        return false;
+      }
+      return true;
+    },
+
+    _initBrowserHistory() {
+      this._navDialogs = [];
+      this._navPendingBacks = 0;
+      this._navApplyingPop = false;
+      this._navReady = false;
+      if (typeof window === 'undefined' || !window.history || !window.location) return;
+      const rawHash = String(window.location.hash || '').replace(/^#/, '');
+      let hashTab = rawHash;
+      try {
+        hashTab = decodeURIComponent(rawHash);
+      } catch { /* ignore malformed hash */ }
+      if (NAV_TAB_IDS.has(hashTab)) this.activeTab = hashTab;
+      this.validateRoleTab();
+      this._navReady = true;
+      try {
+        window.history.replaceState(this._navMakeState(this.activeTab, null, 0), '', this._navUrlForTab(this.activeTab));
+      } catch { /* no history support (sandbox / restricted) */ }
+    },
+
+    _currentNavSubviewId() {
+      const viewportWidth = typeof window !== 'undefined' ? Number(window.innerWidth || 1024) : 1024;
+      if (viewportWidth < 1024) {
+        if (this.activeTab === 'supplier' && this.supplierEditorOpen) return 'supplierEditor';
+        if (this.activeTab === 'pelanggan' && this.mobileCustomerEditorOpen) return 'customerEditor';
+        return null;
+      }
+      if (this.activeTab === 'laporan' && this.desktopReportInlineOpen) return 'reportDrilldown';
+      return null;
+    },
+
+    _currentNavLayers() {
+      const layers = [];
+      const subviewId = this._currentNavSubviewId();
+      if (subviewId) layers.push({ type: 'subview', id: subviewId });
+      const dialogs = Array.isArray(this._navDialogs) ? this._navDialogs : [];
+      for (const id of dialogs) layers.push({ type: 'dialog', id });
+      return layers;
+    },
+
+    _syncNavHistory() {
+      if (!this._navReady || typeof window === 'undefined' || !window.history) return;
+      if (this._navApplyingPop) return;
+      if ((Number(this._navPendingBacks) || 0) > 0) return;
+      const state = window.history.state;
+      if (!state || state.__serambiNav !== 1) return;
+
+      const layers = this._currentNavLayers();
+      const desiredLayer = layers.length ? layers[layers.length - 1] : null;
+      const desiredDepth = layers.length;
+      const desiredTab = NAV_TAB_IDS.has(this.activeTab) ? this.activeTab : 'beranda';
+      const currentDepth = Math.max(0, Number(state.depth) || 0);
+      const currentLayer = state.layer || null;
+
+      if (currentDepth > desiredDepth) {
+        if (!this._navRequestBack()) this._navReplaceState(desiredTab, desiredLayer, desiredDepth);
+        return;
+      }
+      if (currentDepth < desiredDepth) {
+        this._navPushState(desiredTab, desiredLayer, desiredDepth);
+        return;
+      }
+      if (!sameNavLayer(currentLayer, desiredLayer)) {
+        this._navReplaceState(desiredTab, desiredLayer, desiredDepth);
+        return;
+      }
+      if (state.tab !== desiredTab) {
+        this._navPushState(desiredTab, desiredLayer, desiredDepth);
+        return;
+      }
+      if (window.location && window.location.hash !== `#${desiredTab}`) {
+        try {
+          window.history.replaceState(state, '', this._navUrlForTab(desiredTab));
+        } catch { /* ignore */ }
+      }
+    },
+
+    _openDialogElement(dlg, id) {
+      if (!dlg || dlg.open || typeof dlg.showModal !== 'function') return false;
+      if (dlg.classList?.contains?.('wise-sheet')) resetSheetPresentation(dlg);
+      dlg._serambiNavId = id;
+      if (!dlg._serambiNavCloseBound && typeof dlg.addEventListener === 'function') {
+        dlg._serambiNavCloseBound = true;
+        dlg.addEventListener('close', () => this._onDialogClosed(dlg));
+      }
+      dlg.showModal();
+      if (!Array.isArray(this._navDialogs)) this._navDialogs = [];
+      const existingIndex = this._navDialogs.lastIndexOf(id);
+      if (existingIndex >= 0) this._navDialogs.splice(existingIndex, 1);
+      this._navDialogs.push(id);
+      this._syncNavHistory();
+      return true;
+    },
+
+    _closeDialogElement(dlg) {
+      if (!dlg) return;
+      if (dlg.open && typeof dlg.close === 'function') {
+        try {
+          dlg.close();
+        } catch { /* ignore close errors */ }
+      }
+      this._onDialogClosed(dlg);
+    },
+
+    _onDialogClosed(dlg) {
+      if (!dlg) return;
+      const id = dlg._serambiNavId || (dlg.id === 'mobileDrawer' ? 'mobileDrawer' : '');
+      if (!id) return;
+      const list = Array.isArray(this._navDialogs) ? this._navDialogs : [];
+      const idx = list.lastIndexOf(id);
+      if (idx === -1) return;
+      list.splice(idx, 1);
+      if (id === 'mobileDrawer') this.mobileDrawerOpen = false;
+      if (!this._navApplyingPop) this._syncNavHistory();
+    },
+
+    _closeNavLayer(layer) {
+      if (!layer) return;
+      if (layer.type === 'dialog') {
+        if (layer.id === 'mobileDrawer') {
+          if (typeof this._closeDrawerEl === 'function') {
+            this.closeMobileDrawer(true);
+            return;
+          }
+          const drawer = typeof document !== 'undefined' ? document.getElementById('mobileDrawer') : null;
+          if (drawer) this._closeDialogElement(drawer);
+          return;
+        }
+        this.closeDialog(layer.id);
+        return;
+      }
+      if (layer.type === 'subview') {
+        if (layer.id === 'supplierEditor') this.closeSupplierDialog();
+        else if (layer.id === 'customerEditor') this.mobileCustomerEditorOpen = false;
+        else if (layer.id === 'reportDrilldown') this.desktopReportInlineOpen = false;
+      }
+    },
+
+    _handleNavPopState(e) {
+      if (typeof window === 'undefined' || !window.history) return;
+      const pending = Number(this._navPendingBacks) || 0;
+      if (pending > 0) {
+        this._navPendingBacks = pending - 1;
+        if (this._navPendingBacks === 0) this._syncNavHistory();
+        return;
+      }
+      const state = e && Object.prototype.hasOwnProperty.call(e, 'state') ? e.state : window.history.state;
+      if (!state || state.__serambiNav !== 1) return;
+      const targetTab = NAV_TAB_IDS.has(state.tab) ? state.tab : 'beranda';
+      const targetDepth = Math.max(0, Number(state.depth) || 0);
+      const targetLayer = state.layer || null;
+
+      this._navApplyingPop = true;
+      try {
+        let layers = this._currentNavLayers();
+        let guard = 0;
+        while (layers.length > targetDepth && guard < 40) {
+          this._closeNavLayer(layers[layers.length - 1]);
+          layers = this._currentNavLayers();
+          guard += 1;
+        }
+        if (
+          layers.length === targetDepth
+          && targetDepth > 0
+          && !sameNavLayer(layers[layers.length - 1], targetLayer)
+        ) {
+          while (layers.length > 0 && guard < 40) {
+            this._closeNavLayer(layers[layers.length - 1]);
+            layers = this._currentNavLayers();
+            guard += 1;
+          }
+        }
+        if (this.activeTab !== targetTab) this.activeTab = targetTab;
+        this.validateRoleTab();
+      } finally {
+        this._navApplyingPop = false;
+      }
+
+      const layersAfter = this._currentNavLayers();
+      const layerAfter = layersAfter.length ? layersAfter[layersAfter.length - 1] : null;
+      const depthAfter = layersAfter.length;
+      const stateAfter = window.history.state;
+      if (
+        !stateAfter
+        || stateAfter.__serambiNav !== 1
+        || stateAfter.tab !== this.activeTab
+        || !sameNavLayer(stateAfter.layer || null, layerAfter)
+        || (Number(stateAfter.depth) || 0) !== depthAfter
+        || window.location.hash !== `#${this.activeTab}`
+      ) {
+        try {
+          window.history.replaceState(
+            this._navMakeState(this.activeTab, layerAfter, depthAfter),
+            '',
+            this._navUrlForTab(this.activeTab)
+          );
+        } catch { /* ignore */ }
+      }
+      this._syncNavHistory();
     },
 
     get permissions() {
@@ -3011,13 +3252,7 @@ export function createPosApp() {
     },
 
     openDialog(refName) {
-      this.$nextTick(() => {
-        const dlg = this.$refs[refName];
-        if (dlg && !dlg.open) {
-          if (dlg.classList.contains('wise-sheet')) resetSheetPresentation(dlg);
-          dlg.showModal();
-        }
-      });
+      this._showRefDialog(refName);
     },
 
     jumpToLaporanSection(elementId) {
@@ -3035,8 +3270,8 @@ export function createPosApp() {
     },
 
     closeDialog(refName) {
-      const dlg = this.$refs[refName];
-      if (dlg && dlg.open) dlg.close();
+      const dlg = this.$refs?.[refName];
+      if (dlg && dlg.open) this._closeDialogElement(dlg);
     },
 
     openMobileDrawer() {
@@ -4234,6 +4469,7 @@ export function createPosApp() {
       } else {
         this.selectedEditCustomerId = null;
       }
+      this._syncNavHistory();
     },
 
     openCustomersDialog(customerId = null) {
@@ -6976,6 +7212,7 @@ export function createPosApp() {
       this.reportVisibleLimit = 20;
       if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
         this.desktopReportInlineOpen = true;
+        this._syncNavHistory();
         return;
       }
       this.openDialog('reportDialog');
@@ -7304,9 +7541,7 @@ export function createPosApp() {
     _showRefDialog(refName) {
       const run = () => {
         const dlg = this.$refs?.[refName];
-        if (dlg && !dlg.open && typeof dlg.showModal === 'function') {
-          dlg.showModal();
-        }
+        if (dlg) this._openDialogElement(dlg, refName);
       };
       if (typeof this.$nextTick === 'function') this.$nextTick(run);
       else run();
@@ -7314,7 +7549,7 @@ export function createPosApp() {
 
     _hideRefDialog(refName) {
       const dlg = this.$refs?.[refName];
-      if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+      if (dlg && dlg.open) this._closeDialogElement(dlg);
     },
 
     async _parseApiJson(res, fallbackMsg) {
@@ -7852,11 +8087,13 @@ export function createPosApp() {
         this.supplierForm = createEmptySupplierForm();
       }
       this.supplierEditorOpen = true;
+      this._syncNavHistory();
     },
 
     closeSupplierDialog() {
       this.supplierEditorOpen = false;
       this.supplierForm = createEmptySupplierForm();
+      this._syncNavHistory();
     },
 
     async saveSupplier() {
