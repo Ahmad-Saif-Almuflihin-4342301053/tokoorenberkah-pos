@@ -153,9 +153,10 @@ type SaveProductInput struct {
 	TrackExpiry  bool          `json:"track_expiry"`
 	PhotoURL     string        `json:"photo_url"`
 	IsActive     *bool         `json:"is_active,omitempty"`
-	Units        []UnitPayload `json:"units"`
-	Batches      []BatchInput  `json:"batches"`
-	ChangeReason string        `json:"change_reason,omitempty"`
+	Units                    []UnitPayload `json:"units"`
+	Batches                  []BatchInput  `json:"batches"`
+	ChangeReason             string        `json:"change_reason,omitempty"`
+	BaseUnitConversionFactor float64       `json:"base_unit_conversion_factor,omitempty"`
 }
 
 // StockInInput handles multi-unit restock conversions.
@@ -505,6 +506,24 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 		return ProductOwnerView{}, fmt.Errorf("list existing units: %w", err)
 	}
 
+	convFactor, err := resolveBaseUnitConversionFactor(existing.BaseUnit, baseUnit, in.BaseUnitConversionFactor, existingUnits)
+	if err != nil {
+		return ProductOwnerView{}, err
+	}
+	isBaseConversion := math.Abs(convFactor-1.0) > 0.0001
+	costPrice := in.CostPrice
+	var convertedBatches []sqlc.ProductBatch
+	if isBaseConversion {
+		stock, costPrice = applyBaseUnitConversionToProduct(existing, convFactor)
+		convertedBatches, stock, err = convertExistingBatches(ctx, q, tenantID, productID, convFactor, stock)
+		if err != nil {
+			return ProductOwnerView{}, err
+		}
+		if len(in.Batches) > 0 {
+			stock = sumBatchRemaining(in.Batches)
+		}
+	}
+
 	if _, err := q.UpdateProduct(ctx, sqlc.UpdateProductParams{
 		ID:           productID,
 		TenantID:     tenantID,
@@ -512,7 +531,7 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 		Name:         name,
 		RackLocation: rack,
 		BaseUnit:     baseUnit,
-		CostPrice:    db.NumericFromFloat(in.CostPrice, 4),
+		CostPrice:    db.NumericFromFloat(costPrice, 4),
 		CurrentStock: db.NumericFromFloat(stock, 3),
 		MinStock:     db.NumericFromFloat(math.Max(0, roundQty3(in.MinStock)), 3),
 		TrackExpiry:  in.TrackExpiry,
@@ -522,7 +541,13 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 		return ProductOwnerView{}, fmt.Errorf("update product: %w", err)
 	}
 
-	if recordProductFieldChanges(ctx, q, tenantID, productID, actorID, existing, in, stock, isActive, existingUnits) {
+	inForLog := in
+	inForLog.CostPrice = costPrice
+	materialChanged := recordProductFieldChanges(ctx, q, tenantID, productID, actorID, existing, inForLog, stock, isActive, existingUnits)
+	if logProductFieldChange(ctx, q, tenantID, productID, actorID, "base_unit", existing.BaseUnit, baseUnit, "product_update") {
+		materialChanged = true
+	}
+	if materialChanged {
 		if _, err := q.MarkProductAudited(ctx, sqlc.MarkProductAuditedParams{
 			ID:        productID,
 			TenantID:  tenantID,
@@ -540,11 +565,19 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 		return ProductOwnerView{}, err
 	}
 
-	if err := s.syncProductBatchesOnUpdate(ctx, q, tenantID, productID, actorID, actorRole, in, mode); err != nil {
-		return ProductOwnerView{}, err
+	if isBaseConversion {
+		if len(in.Batches) > 0 {
+			if err := syncUpdateBatches(ctx, q, tenantID, productID, actorID, actorRole, in.ChangeReason, costPrice, in.Batches, mode, convertedBatches); err != nil {
+				return ProductOwnerView{}, err
+			}
+		}
+	} else {
+		if err := s.syncProductBatchesOnUpdate(ctx, q, tenantID, productID, actorID, actorRole, in, mode); err != nil {
+			return ProductOwnerView{}, err
+		}
 	}
 
-	if oldStock := db.FloatFromNumeric(existing.CurrentStock); math.Abs(stock-oldStock) > 0.0001 {
+	if oldStock := db.FloatFromNumeric(existing.CurrentStock); !isBaseConversion && math.Abs(stock-oldStock) > 0.0001 {
 		unitCost := in.CostPrice
 		if unitCost <= 0 {
 			unitCost = db.FloatFromNumeric(existing.CostPrice)
@@ -1442,7 +1475,10 @@ func validateUnits(units []UnitPayload) (string, []UnitPayload, error) {
 		seen[name] = struct{}{}
 		u.Unit = name
 		cleaned = append(cleaned, u)
-		if math.Abs(u.Conversion-1.0) < 0.0001 && baseUnit == "" {
+		if math.Abs(u.Conversion-1.0) < 0.0001 {
+			if baseUnit != "" {
+				return "", nil, errors.New("hanya boleh ada 1 satuan dengan konversi 1 (satuan dasar)")
+			}
 			baseUnit = name
 		}
 	}
@@ -1548,6 +1584,74 @@ func replaceBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pg
 
 // syncProductBatchesOnUpdate memuat batch lama lalu menjalankan guard update.
 // Produk yang sudah punya batch tetap dijaga walau payload mengirim batches kosong.
+func resolveBaseUnitConversionFactor(oldBase, newBase string, explicit float64, existingUnits []sqlc.ProductUnit) (float64, error) {
+	if explicit < 0 {
+		return 0, errors.New("faktor konversi satuan dasar harus lebih dari 0")
+	}
+	if strings.EqualFold(strings.TrimSpace(oldBase), strings.TrimSpace(newBase)) {
+		return 1, nil
+	}
+	if explicit > 0 {
+		return explicit, nil
+	}
+	target := normalizeUnitName(newBase)
+	for _, eu := range existingUnits {
+		if normalizeUnitName(eu.UnitName) == target {
+			k := db.FloatFromNumeric(eu.ConversionQty)
+			if k > 0 {
+				return k, nil
+			}
+		}
+	}
+	return 1, nil
+}
+
+func applyBaseUnitConversionToProduct(existing sqlc.Product, k float64) (float64, float64) {
+	stock := roundQty3(db.FloatFromNumeric(existing.CurrentStock) / k)
+	cost := roundCost4(db.FloatFromNumeric(existing.CostPrice) * k)
+	return stock, cost
+}
+
+func sumBatchRemaining(batches []BatchInput) float64 {
+	total := 0.0
+	for _, b := range batches {
+		total += math.Max(0, roundQty3(b.RemainingQty))
+	}
+	return roundQty3(total)
+}
+
+func convertExistingBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, k, fallbackStock float64) ([]sqlc.ProductBatch, float64, error) {
+	existing, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list existing batches for conversion: %w", err)
+	}
+	if len(existing) == 0 {
+		return nil, fallbackStock, nil
+	}
+	out := make([]sqlc.ProductBatch, 0, len(existing))
+	total := 0.0
+	for _, eb := range existing {
+		newQty := roundQty3(db.FloatFromNumeric(eb.RemainingQty) / k)
+		newCost := roundCost4(db.FloatFromNumeric(eb.UnitCost) * k)
+		updated, err := q.ConvertProductBatchBaseUnit(ctx, sqlc.ConvertProductBatchBaseUnitParams{
+			ID:           eb.ID,
+			TenantID:     tenantID,
+			ProductID:    productID,
+			RemainingQty: db.NumericFromFloat(newQty, 3),
+			UnitCost:     db.NumericFromFloat(newCost, 4),
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("convert batch %s: %w", eb.BatchCode, err)
+		}
+		out = append(out, updated)
+		total += math.Max(0, newQty)
+	}
+	return out, roundQty3(total), nil
+}
+
 func (s *Service) syncProductBatchesOnUpdate(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, actorRole string, in SaveProductInput, mode strangleMode) error {
 	existingBatches, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
 		TenantID:  tenantID,
