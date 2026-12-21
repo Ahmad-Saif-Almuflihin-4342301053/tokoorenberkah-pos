@@ -306,6 +306,14 @@ dialog:is(.wise-modal, .wise-sheet).wise-modal-fullscreen {
   background-color: var(--canvas-bg);
 }
 
+dialog.wise-modal-fullscreen > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* Split-screen Receipt WebP Viewer (Phase 1B — Kulakan & Triage) */
 .receipt-viewer-stage {
   overflow: auto;

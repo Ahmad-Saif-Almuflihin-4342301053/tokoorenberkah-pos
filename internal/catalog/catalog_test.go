@@ -338,7 +338,7 @@ func TestCatalogShadowDuplicateNameIsTenantScoped(t *testing.T) {
 	// Update produk A dengan nama yang sama tidak boleh dianggap duplikat dirinya.
 	prodAUUID, _ := db.ParseUUID(prodA.ID)
 	logs.Reset()
-	if _, err := catSvc.UpdateProduct(ctx, tokoA.Principal.TenantID, tokoA.Principal.UserID, prodAUUID, catalog.SaveProductInput{
+	if _, err := catSvc.UpdateProduct(ctx, tokoA.Principal.TenantID, tokoA.Principal.UserID, prodAUUID, tokoA.Principal.Role, catalog.SaveProductInput{
 		Name:  "Kopi Sachet Susu",
 		Units: units,
 	}); err != nil {
@@ -737,7 +737,7 @@ func TestQuickEditProductSyncsBatchLayerToPhysicalStock(t *testing.T) {
 	}
 }
 
-func TestUpdateProductPreservesBatchRowsAndZeroesRemoved(t *testing.T) {
+func TestUpdateProductBatchGuards(t *testing.T) {
 	pool, authSvc, catSvc := openCatalogTestEnv(t)
 	ctx := context.Background()
 
@@ -765,61 +765,292 @@ func TestUpdateProductPreservesBatchRowsAndZeroesRemoved(t *testing.T) {
 		t.Fatalf("CreateProduct: %v", err)
 	}
 	prodUUID, _ := db.ParseUUID(prod.ID)
+	tenantID := owner.Principal.TenantID
 
-	var beforeID pgtype.UUID
-	if err := pool.QueryRow(ctx,
-		`SELECT id FROM product_batches WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-01'`,
-		owner.Principal.TenantID, prodUUID).Scan(&beforeID); err != nil {
-		t.Fatalf("query batch id: %v", err)
+	kb01 := func(qty, cost float64) catalog.BatchInput {
+		return catalog.BatchInput{Code: "KB-01", ExpiryDate: "2027-01-01", RemainingQty: qty, UnitCost: cost}
+	}
+	kb02 := func(qty, cost float64) catalog.BatchInput {
+		return catalog.BatchInput{Code: "KB-02", ExpiryDate: "2027-06-01", RemainingQty: qty, UnitCost: cost}
+	}
+	kb03 := catalog.BatchInput{Code: "KB-03", ExpiryDate: "2027-07-01", RemainingQty: 0, UnitCost: 2000}
+	saveInput := func(reason string, batches ...catalog.BatchInput) catalog.SaveProductInput {
+		return catalog.SaveProductInput{
+			Name:         "Kopi Batch",
+			Rack:         "RAK A1",
+			CostPrice:    2000,
+			TrackExpiry:  true,
+			ChangeReason: reason,
+			Batches:      batches,
+			Units:        []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 3000}},
+		}
+	}
+	update := func(role string, in catalog.SaveProductInput) (catalog.ProductOwnerView, error) {
+		return catSvc.UpdateProduct(ctx, tenantID, owner.Principal.UserID, prodUUID, role, in)
 	}
 
-	updated, err := catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, catalog.SaveProductInput{
-		Name:        "Kopi Batch",
-		Rack:        "RAK A1",
+	// 1. Batch bersisa tidak boleh dihilangkan walau alasan diisi.
+	if _, err := update("OWNER", saveInput("koreksi batch", kb01(10, 2000))); !errors.Is(err, catalog.ErrBatchRemoveBlocked) {
+		t.Fatalf("expected ErrBatchRemoveBlocked, got %v", err)
+	}
+
+	// 2. Penurunan sisa wajib alasan.
+	if _, err := update("OWNER", saveInput("", kb01(8, 2000), kb02(5, 2000))); !errors.Is(err, catalog.ErrBatchChangeReason) {
+		t.Fatalf("expected ErrBatchChangeReason for qty decrease, got %v", err)
+	}
+
+	// 3. Edit metadata tanpa perubahan sisa/HPP tidak memicu alasan palsu.
+	if _, err := update("OWNER", saveInput("", kb01(10, 2000), kb02(5, 2000))); err != nil {
+		t.Fatalf("metadata-only update should succeed without reason: %v", err)
+	}
+
+	// 4. Penurunan sisa dengan alasan sukses dan tercatat bersama aktor.
+	updated, err := update("OWNER", saveInput("stok rusak", kb01(8, 2000), kb02(5, 2000)))
+	if err != nil {
+		t.Fatalf("decrease with reason: %v", err)
+	}
+	if updated.Stock != 13 {
+		t.Fatalf("expected stock 13, got %.3f", updated.Stock)
+	}
+	var oldVal, newVal, source string
+	var changeActor pgtype.UUID
+	if err := pool.QueryRow(ctx,
+		`SELECT old_value, new_value, source_context, actor_id FROM product_field_changes
+		 WHERE tenant_id = $1 AND product_id = $2 AND field_name = 'batch_remaining:KB-01'`,
+		tenantID, prodUUID).Scan(&oldVal, &newVal, &source, &changeActor); err != nil {
+		t.Fatalf("query batch field change: %v", err)
+	}
+	if oldVal != "10" || newVal != "8" || source != "edit_barang: stok rusak" || changeActor != owner.Principal.UserID {
+		t.Fatalf("unexpected batch field change: old=%s new=%s source=%s actor=%v", oldVal, newVal, source, changeActor)
+	}
+	var moveReason string
+	if err := pool.QueryRow(ctx,
+		`SELECT reason FROM stock_movements
+		 WHERE tenant_id = $1 AND product_id = $2 AND movement_type = 'ADJUSTMENT' AND qty_delta = -2`,
+		tenantID, prodUUID).Scan(&moveReason); err != nil {
+		t.Fatalf("query adjustment movement: %v", err)
+	}
+	if moveReason != "Edit Barang · stok rusak" {
+		t.Fatalf("expected adjustment reason to include change reason, got %q", moveReason)
+	}
+
+	// 5. HPP batch > 0 menjadi nol hanya boleh OWNER dan tetap wajib alasan.
+	zeroCost := saveInput("koreksi HPP", kb01(8, 0), kb02(5, 2000))
+	zeroCost.CostPrice = 0
+	if _, err := update("MANAGER", zeroCost); !errors.Is(err, catalog.ErrBatchCostZeroNeedsOwner) {
+		t.Fatalf("expected ErrBatchCostZeroNeedsOwner, got %v", err)
+	}
+	if _, err := update("OWNER", zeroCost); err != nil {
+		t.Fatalf("owner cost-zero with reason: %v", err)
+	}
+	if _, err := update("OWNER", saveInput("", kb01(8, 2000), kb02(5, 2000))); err != nil {
+		t.Fatalf("restore batch cost: %v", err)
+	}
+
+	// 6. Batch kosong tanpa faktur/penjualan hanya terhapus dengan alasan.
+	if _, err := update("OWNER", saveInput("", kb01(8, 2000), kb02(5, 2000), kb03)); err != nil {
+		t.Fatalf("add empty batch: %v", err)
+	}
+	if _, err := update("OWNER", saveInput("", kb01(8, 2000), kb02(5, 2000))); !errors.Is(err, catalog.ErrBatchChangeReason) {
+		t.Fatalf("expected ErrBatchChangeReason for deletion without reason, got %v", err)
+	}
+	if _, err := update("OWNER", saveInput("hapus batch salah input", kb01(8, 2000), kb02(5, 2000))); err != nil {
+		t.Fatalf("delete empty batch with reason: %v", err)
+	}
+	var deletedBatches int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM product_batches WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-03'`,
+		tenantID, prodUUID).Scan(&deletedBatches); err != nil {
+		t.Fatalf("count deleted batch: %v", err)
+	}
+	if deletedBatches != 0 {
+		t.Fatalf("expected empty batch deleted, got %d rows", deletedBatches)
+	}
+	var deleteLogs int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM product_field_changes
+		 WHERE tenant_id = $1 AND product_id = $2 AND field_name = 'batch_deleted:KB-03'
+		   AND source_context = 'edit_barang: hapus batch salah input'`,
+		tenantID, prodUUID).Scan(&deleteLogs); err != nil {
+		t.Fatalf("query batch delete log: %v", err)
+	}
+	if deleteLogs != 1 {
+		t.Fatalf("expected 1 batch delete log, got %d", deleteLogs)
+	}
+
+	// 7. Batch terhubung faktur tidak boleh dihilangkan walau sisanya nol.
+	if _, err := update("OWNER", saveInput("koreksi sisa", kb01(8, 2000), kb02(0, 2000))); err != nil {
+		t.Fatalf("zero KB-02: %v", err)
+	}
+	var purchaseID pgtype.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO purchases (tenant_id, supplier_id, purchase_date) VALUES ($1, NULL, '2026-12-01') RETURNING id`,
+		tenantID).Scan(&purchaseID); err != nil {
+		t.Fatalf("insert purchase: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`UPDATE product_batches SET purchase_id = $3 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-02'`,
+		tenantID, prodUUID, purchaseID); err != nil {
+		t.Fatalf("link purchase to batch: %v", err)
+	}
+	if _, err := update("OWNER", saveInput("hapus batch", kb01(8, 2000))); !errors.Is(err, catalog.ErrBatchRemoveBlocked) {
+		t.Fatalf("expected purchase-linked batch removal blocked, got %v", err)
+	}
+
+	// 8. Batch pernah terjual tidak boleh dihilangkan walau sisanya nol.
+	if _, err := update("OWNER", saveInput("koreksi sisa", kb01(0, 2000), kb02(0, 2000))); err != nil {
+		t.Fatalf("zero KB-01: %v", err)
+	}
+	var orderID, itemID, kb01ID pgtype.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO orders (tenant_id, order_number, idempotency_key, status)
+		 VALUES ($1, 'INV-GUARD', $2, 'PAID') RETURNING id`,
+		tenantID, fmt.Sprintf("guard-%d", time.Now().UnixNano())).Scan(&orderID); err != nil {
+		t.Fatalf("insert order: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO order_items (tenant_id, order_id, product_id, sku, name, unit_name, conversion_qty, qty, unit_price, line_total)
+		 VALUES ($1, $2, $3, 'KB', 'Kopi Batch', 'PCS', 1, 1, 3000, 3000) RETURNING id`,
+		tenantID, orderID, prodUUID).Scan(&itemID); err != nil {
+		t.Fatalf("insert order item: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		`SELECT id FROM product_batches WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-01'`,
+		tenantID, prodUUID).Scan(&kb01ID); err != nil {
+		t.Fatalf("query KB-01 id: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO order_item_batches (tenant_id, order_item_id, batch_id, batch_code, qty_base, unit_cost)
+		 VALUES ($1, $2, $3, 'KB-01', 1, 2000)`,
+		tenantID, itemID, kb01ID); err != nil {
+		t.Fatalf("insert order item batch: %v", err)
+	}
+	if _, err := update("OWNER", saveInput("hapus batch", kb02(0, 2000))); !errors.Is(err, catalog.ErrBatchRemoveBlocked) {
+		t.Fatalf("expected sold batch removal blocked, got %v", err)
+	}
+}
+
+func TestProductBatchOwnerTraceability(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Trace Batch",
+		FullName:  "Owner Trace Batch",
+		Email:     fmt.Sprintf("tracebatch-%d@serambi.test", time.Now().UnixNano()),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	tenantID := owner.Principal.TenantID
+
+	prod, err := catSvc.CreateProduct(ctx, tenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:        "Kopi Trace",
 		CostPrice:   2000,
 		TrackExpiry: true,
-		Batches:     []catalog.BatchInput{{Code: "KB-01", ExpiryDate: "2027-01-01", RemainingQty: 8, UnitCost: 2000}},
+		Batches:     []catalog.BatchInput{{Code: "TR-01", ExpiryDate: "2027-01-01", RemainingQty: 3, UnitCost: 2000}},
 		Units:       []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 3000}},
 	})
 	if err != nil {
-		t.Fatalf("UpdateProduct: %v", err)
+		t.Fatalf("CreateProduct: %v", err)
 	}
-	if updated.Stock != 8 {
-		t.Fatalf("expected stock 8, got %.3f", updated.Stock)
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	var supplierID, purchaseID, batchID pgtype.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO suppliers (tenant_id, name) VALUES ($1, 'CV Sumber Berkah') RETURNING id`,
+		tenantID).Scan(&supplierID); err != nil {
+		t.Fatalf("insert supplier: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO purchases (tenant_id, supplier_id, purchase_date, receipt_photo_url)
+		 VALUES ($1, $2, '2026-12-01', 'tenant-abc/struk.webp') RETURNING id`,
+		tenantID, supplierID).Scan(&purchaseID); err != nil {
+		t.Fatalf("insert purchase: %v", err)
+	}
+	if err := pool.QueryRow(ctx,
+		`UPDATE product_batches SET supplier_id = $3, purchase_id = $4
+		 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'TR-01' RETURNING id`,
+		tenantID, prodUUID, supplierID, purchaseID).Scan(&batchID); err != nil {
+		t.Fatalf("link batch to purchase: %v", err)
 	}
 
-	var afterID pgtype.UUID
-	var removedQty float64
+	var orderID, itemID pgtype.UUID
 	if err := pool.QueryRow(ctx,
-		`SELECT id, remaining_qty::double precision FROM product_batches
-		 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-01'`,
-		owner.Principal.TenantID, prodUUID).Scan(&afterID, &removedQty); err != nil {
-		t.Fatalf("query kept batch: %v", err)
+		`INSERT INTO orders (tenant_id, order_number, idempotency_key, status)
+		 VALUES ($1, 'INV-TRACE', $2, 'PAID') RETURNING id`,
+		tenantID, fmt.Sprintf("trace-%d", time.Now().UnixNano())).Scan(&orderID); err != nil {
+		t.Fatalf("insert order: %v", err)
 	}
-	if afterID != beforeID || removedQty != 8 {
-		t.Fatalf("expected batch KB-01 preserved (id same, qty 8), got id-same=%v qty=%.3f", afterID == beforeID, removedQty)
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO order_items (tenant_id, order_id, product_id, sku, name, unit_name, conversion_qty, qty, unit_price, line_total)
+		 VALUES ($1, $2, $3, 'TR', 'Kopi Trace', 'PCS', 1, 1, 3000, 3000) RETURNING id`,
+		tenantID, orderID, prodUUID).Scan(&itemID); err != nil {
+		t.Fatalf("insert order item: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO order_item_batches (tenant_id, order_item_id, batch_id, batch_code, qty_base, unit_cost)
+		 VALUES ($1, $2, $3, 'TR-01', 1, 2000)`,
+		tenantID, itemID, batchID); err != nil {
+		t.Fatalf("insert order item batch: %v", err)
 	}
 
-	var zeroed float64
-	if err := pool.QueryRow(ctx,
-		`SELECT remaining_qty::double precision FROM product_batches
-		 WHERE tenant_id = $1 AND product_id = $2 AND batch_code = 'KB-02'`,
-		owner.Principal.TenantID, prodUUID).Scan(&zeroed); err != nil {
-		t.Fatalf("removed batch must still exist (not deleted): %v", err)
+	ownerList, _, err := catSvc.ListProducts(ctx, tenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListProducts owner: %v", err)
 	}
-	if zeroed != 0 {
-		t.Fatalf("expected removed batch remaining 0, got %.3f", zeroed)
+	ownerView, ok := ownerList[0].(catalog.ProductOwnerView)
+	if !ok {
+		t.Fatalf("expected ProductOwnerView, got %T", ownerList[0])
+	}
+	if len(ownerView.Batches) != 1 {
+		t.Fatalf("expected 1 batch, got %d", len(ownerView.Batches))
+	}
+	b := ownerView.Batches[0]
+	if b.PurchaseID != purchaseID.String() || b.SupplierName != "CV Sumber Berkah" || b.PurchaseDate != "2026-12-01" {
+		t.Fatalf("unexpected batch traceability: %+v", b)
+	}
+	if b.ReceiptPhotoURL != "/media/tenant-abc/struk.webp" {
+		t.Fatalf("expected resolved receipt URL, got %q", b.ReceiptPhotoURL)
+	}
+	if !b.HasSales {
+		t.Fatalf("expected has_sales true for sold batch")
 	}
 
-	var adjustCount int
-	if err := pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM stock_movements
-		 WHERE tenant_id = $1 AND product_id = $2 AND movement_type = 'ADJUSTMENT' AND qty_delta = -7`,
-		owner.Principal.TenantID, prodUUID).Scan(&adjustCount); err != nil {
-		t.Fatalf("query adjustment: %v", err)
+	staffList, _, err := catSvc.ListProducts(ctx, tenantID, "STAFF")
+	if err != nil {
+		t.Fatalf("ListProducts staff: %v", err)
 	}
-	if adjustCount != 1 {
-		t.Fatalf("expected 1 ADJUSTMENT movement of -7, got %d", adjustCount)
+	if _, ok := staffList[0].(catalog.ProductPublicView); !ok {
+		t.Fatalf("expected ProductPublicView for staff, got %T", staffList[0])
+	}
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO product_field_changes (tenant_id, product_id, field_name, old_value, new_value, actor_id, source_context)
+		 VALUES ($1, $2, 'seed_system', '', 'ok', NULL, 'seed')`,
+		tenantID, prodUUID); err != nil {
+		t.Fatalf("insert system field change: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO product_field_changes (tenant_id, product_id, field_name, old_value, new_value, actor_id, source_context)
+		 VALUES ($1, $2, 'seed_user', '', 'ok', $3, 'seed')`,
+		tenantID, prodUUID, owner.Principal.UserID); err != nil {
+		t.Fatalf("insert user field change: %v", err)
+	}
+	changes, err := catSvc.ListProductFieldChanges(ctx, tenantID, prodUUID)
+	if err != nil {
+		t.Fatalf("ListProductFieldChanges: %v", err)
+	}
+	byField := make(map[string]catalog.ProductFieldChangeView, len(changes))
+	for _, c := range changes {
+		byField[c.FieldName] = c
+	}
+	if got := byField["seed_user"].ActorName; got != "Owner Trace Batch" {
+		t.Fatalf("expected actor name from users join, got %q", got)
+	}
+	if got := byField["seed_system"].ActorName; got != "" {
+		t.Fatalf("expected empty actor name for system row, got %q", got)
 	}
 }
 

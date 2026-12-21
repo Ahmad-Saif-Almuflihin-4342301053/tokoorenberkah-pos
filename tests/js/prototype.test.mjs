@@ -1672,7 +1672,6 @@ test('Hybrid Navigation Opsi C, Menu hub, new tab shells, and Bab 3 visual rules
 
   // Bab 3.1 header hierarchy on addProductDialog, editProductDialog, and quickCheckDialog
   assert.ok(html.includes('>TAMBAH BARANG</p>'));
-  assert.ok(html.includes('>EDIT BARANG</p>'));
   assert.ok(html.includes('>CEK CEPAT</p>'));
   assert.ok(html.includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack'));
   assert.ok(html.includes('formatProductMetaLine(quickCheck.sku, quickCheck.rack'));
@@ -2431,8 +2430,9 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   app.products = [
     { id: 'p-saos', sku: 'SAOS-35', name: '35ML CUP SAOS', rack: 'RAK L4', cost_price: 9000, min_stock: 2, stock: 10, base_unit: 'BUNGKUS', is_active: true, is_audited: false, units: [{ unit: 'BUNGKUS', conversion: 1, retail_price: 12500 }] },
   ];
-  app.editProductForm = { id: 'p-saos', sku: 'SAOS-35', alias: '', name: '35ML CUP SAOS', rack: 'RAK L4', cost_price: '9000', min_stock: '2', is_active: true, track_expiry: false, photo_url: '', units: [{ unit: 'BUNGKUS', conversion: '1', retail_price: '12500' }, { unit: 'DUS', conversion: '500', retail_price: '6250000' }], batches: [], error: '' };
+  app.editProductForm = { id: 'p-saos', sku: 'SAOS-35', alias: '', name: '35ML CUP SAOS', rack: 'RAK L4', cost_price: '9000', min_stock: '2', is_active: true, track_expiry: false, photo_url: '', units: [{ unit: 'BUNGKUS', conversion: '1', retail_price: '12500' }, { unit: 'DUS', conversion: '500', retail_price: '6250000' }], batches: [], change_reason: '', error: '' };
   app.role = 'OWNER';
+  app.withSubmitLock = (fn) => fn();
   await app.submitEditProduct();
   assert.equal(app.products[0].is_audited, true);
   app.openStockInDialog(app.products[0]);
@@ -2481,13 +2481,125 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   assert.ok(drawerBlock[0].includes('openSettingsPage()'), '#mobileDrawer should open unified Pengaturan page');
 
   const editHeader = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<form/);
-  assert.ok(editHeader && editHeader[0].includes('text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[22px]'));
+  assert.ok(editHeader, 'editProductDialog header must exist');
+  assert.ok(editHeader[0].includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())'));
+  assert.ok(!editHeader[0].includes('>EDIT BARANG</p>'), 'Edit Barang eyebrow must be removed for a single calm header');
   assert.ok(editHeader[0].includes('+ Stok<span class="hidden sm:inline"> Masuk</span>'));
+  assert.ok(!editHeader[0].includes('rounded-full bg-[var(--wise-mint)]'), 'Header action must use a neutral secondary style');
 
   const editForm = html.match(/<form @submit\.prevent="submitEditProduct\(\)"[\s\S]*?<\/form>/);
   assert.ok(editForm, 'editProductDialog form must exist');
-  assert.ok(editForm[0].includes('overflow-y-auto pb-28 lg:pb-24'), 'Scroll area Edit Barang must reserve space for floating save button');
-  assert.ok(editForm[0].includes('pointer-events-none absolute inset-x-5'), 'Save footer must be a pointer-events-none overlay');
-  assert.ok(editForm[0].includes('pointer-events-auto min-h-[48px]'), 'Save button must remain clickable inside overlay');
+  assert.ok(editForm[0].includes('flex min-h-0 flex-1 flex-col'), 'Edit Barang form must be a column layout');
+  assert.ok(editForm[0].includes('gap-3'), 'Footer must keep a safe gap between Arsipkan and Simpan');
+  assert.ok(editForm[0].includes("x-text=\"isSubmitting ? 'Menyimpan...' : 'Simpan'\""), 'Footer Simpan must expose a loading label');
+  assert.ok(!editForm[0].includes('pb-28 lg:pb-24'), 'Floating overlay spacing must be removed');
+  assert.ok(!editForm[0].includes('pointer-events-none absolute inset-x-5'), 'Save button must not float over content');
   assert.ok(editForm[0].includes('editProductForm.error'), 'Inline submit error must stay inside the form');
+  assert.ok(html.includes('x-ref="batchDeleteDialog"'), 'Batch delete confirmation dialog must exist');
+  assert.ok(html.includes('x-ref="batchAdjustReasonDialog"'), 'Batch change reason dialog must exist');
+  assert.ok(!html.includes('confirm('), 'Native confirm must never be used');
+
+  // 13. Edit Barang batch guard helpers, receipt link safety, and derived unit price
+  app.editProductForm = {
+    id: 'p-batch',
+    base_unit: 'PCS',
+    stock: 0,
+    units: [
+      { unit: 'PCS', conversion: '1', retail_price: '2500' },
+      { unit: 'DUS', conversion: '24', retail_price: '' },
+    ],
+    batches: [
+      { code: 'B-01', remaining_qty: '5', saved: true, purchase_id: '', has_sales: false },
+      { code: 'B-02', remaining_qty: '0', saved: true, purchase_id: '', has_sales: false },
+      { code: '', remaining_qty: '0', saved: false },
+    ],
+    error: '',
+  };
+  assert.equal(app.mergeChangeReason('', 'salah input'), 'salah input');
+  assert.equal(app.mergeChangeReason('salah input', 'koreksi HPP'), 'salah input; koreksi HPP');
+  assert.equal(app.mergeChangeReason('salah input', 'salah input'), 'salah input');
+  assert.equal(app.receiptLinkURL({ receipt_photo_url: '/media/a/b.webp' }), '/media/a/b.webp');
+  assert.equal(app.receiptLinkURL({ receipt_photo_url: 'https://x/y.webp' }), 'https://x/y.webp');
+  assert.equal(app.receiptLinkURL({ receipt_photo_url: 'javascript:alert(1)' }), '');
+  assert.deepEqual(app.editBatchOpenRows().map((r) => r.b.code), ['B-01', '']);
+  assert.deepEqual(app.editBatchDoneRows().map((r) => r.b.code), ['B-02']);
+  assert.equal(app.isBatchDeletable(app.editProductForm.batches[1]), true);
+  assert.equal(app.isBatchDeletable({ ...app.editProductForm.batches[1], has_sales: true }), false);
+  assert.equal(app.isBatchDeletable(app.editProductForm.batches[0]), false);
+  assert.equal(app.editProductStockText(), '5 PCS');
+  assert.equal(app.unitAutoPrice({ conversion: '24' }), 60000);
+  assert.equal(app.batchDisplayCode({ code: 'INIT-IPOS-1' }), 'Stok awal');
+});
+
+test('Edit Barang guards: reason dialog, batch deletion merge, and omission blocking', async () => {
+  const app = createPosApp();
+  app.$nextTick = () => {};
+  app.$refs = {};
+  app.pushToast = () => {};
+  app.role = 'OWNER';
+  app.dataSource = 'local';
+  app.withSubmitLock = (fn) => fn();
+  app.repriceCart = () => {};
+  app.dismissPriceAlert = () => {};
+  app.saveState = () => {};
+  const opened = [];
+  app.openDialog = (name) => opened.push(name);
+  app.closeDialog = (name) => opened.push('close:' + name);
+
+  app.products = [
+    {
+      id: 'p-guard',
+      sku: 'BRG-G',
+      name: 'Kopi Guard',
+      rack: 'RAK A1',
+      cost_price: 2000,
+      min_stock: 2,
+      stock: 8,
+      base_unit: 'PCS',
+      is_active: true,
+      track_expiry: true,
+      is_audited: true,
+      units: [{ unit: 'PCS', conversion: 1, retail_price: 3000 }],
+      batches: [
+        { code: 'B-01', remaining_qty: 8, unit_cost: 2000, purchase_id: '', has_sales: false },
+        { code: 'B-02', remaining_qty: 0, unit_cost: 2000, purchase_id: '', has_sales: false },
+      ],
+    },
+  ];
+
+  app.openEditProductDialog(app.products[0]);
+  assert.equal(app.editProductForm.change_reason, '');
+  assert.equal(app.editProductForm.batches.length, 2);
+  assert.equal(app.editProductForm.batches[0].saved, true);
+
+  app.editProductForm.batches[0].remaining_qty = '6';
+  await app.submitEditProduct();
+  assert.ok(opened.includes('batchAdjustReasonDialog'), 'Qty decrease without reason must open reason dialog');
+  assert.equal(app.products[0].stock, 8);
+
+  app.requestBatchDelete(1);
+  assert.equal(app.editBatchDeleteForm.code, 'B-02');
+  app.confirmBatchDelete();
+  assert.equal(app.editBatchDeleteForm.error, 'Alasan penghapusan wajib diisi.');
+  app.editBatchDeleteForm.reason = 'salah input batch';
+  app.confirmBatchDelete();
+  assert.equal(app.editProductForm.batches.length, 1);
+  assert.equal(app.editProductForm.change_reason, 'salah input batch');
+
+  app.batchAdjustReasonForm.reason = 'stok rusak';
+  app.confirmBatchAdjustReason();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(app.products[0].stock, 6);
+  assert.equal(app.products[0].batches.length, 1);
+  assert.equal(app.products[0].batches[0].remaining_qty, 6);
+
+  app.openEditProductDialog(app.products[0]);
+  assert.equal(app.editProductForm.change_reason, '', 'Reason must reset every time Edit Barang opens');
+  app.editProductForm.batches = [];
+  app.editProductForm.change_reason = 'hapus';
+  await app.submitEditProduct();
+  assert.ok(
+    app.editProductForm.error.includes('masih bersisa'),
+    'Omission of an active batch must be blocked client-side'
+  );
 });

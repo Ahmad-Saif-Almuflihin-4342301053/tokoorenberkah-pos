@@ -24,9 +24,12 @@ import (
 )
 
 var (
-	ErrProductNotFound = errors.New("barang tidak ditemukan")
-	ErrBatchNotFound   = errors.New("batch tidak ditemukan")
-	ErrDuplicateSKU    = errors.New("SKU atau barcode sudah digunakan")
+	ErrProductNotFound         = errors.New("barang tidak ditemukan")
+	ErrBatchNotFound           = errors.New("batch tidak ditemukan")
+	ErrDuplicateSKU            = errors.New("SKU atau barcode sudah digunakan")
+	ErrBatchChangeReason       = errors.New("alasan perubahan batch wajib diisi")
+	ErrBatchRemoveBlocked      = errors.New("batch yang masih bersisa, terhubung faktur, atau pernah terjual tidak boleh dihapus")
+	ErrBatchCostZeroNeedsOwner = errors.New("HPP batch tidak boleh diubah menjadi nol tanpa izin owner")
 )
 
 // UnitPayload matches the frontend product unit JSON structure.
@@ -60,10 +63,22 @@ type BatchPublicView struct {
 	ReceivedAt   string  `json:"received_at"`
 }
 
-// BatchOwnerView includes unit_cost for OWNER/MANAGER.
+// BatchOwnerView includes unit_cost and purchase traceability for OWNER/MANAGER.
 type BatchOwnerView struct {
 	BatchPublicView
-	UnitCost float64 `json:"unit_cost"`
+	UnitCost        float64 `json:"unit_cost"`
+	PurchaseID      string  `json:"purchase_id,omitempty"`
+	SupplierName    string  `json:"supplier_name,omitempty"`
+	PurchaseDate    string  `json:"purchase_date,omitempty"`
+	ReceiptPhotoURL string  `json:"receipt_photo_url,omitempty"`
+	HasSales        bool    `json:"has_sales"`
+}
+
+type batchOwnerMeta struct {
+	SupplierName    string
+	PurchaseDate    pgtype.Date
+	ReceiptPhotoURL string
+	HasSales        bool
 }
 
 // ProductPublicView omits cost_price and batch unit_cost for STAFF.
@@ -110,6 +125,7 @@ type ProductFieldChangeView struct {
 	OldValue      string `json:"old_value"`
 	NewValue      string `json:"new_value"`
 	ActorID       string `json:"actor_id"`
+	ActorName     string `json:"actor_name,omitempty"`
 	SourceContext string `json:"source_context"`
 	CreatedAt     string `json:"created_at"`
 }
@@ -127,18 +143,19 @@ type QuickEditInput struct {
 
 // SaveProductInput covers both CreateProduct and UpdateProduct payloads.
 type SaveProductInput struct {
-	SKU         string        `json:"sku"`
-	Alias       string        `json:"alias"`
-	Name        string        `json:"name"`
-	Rack        string        `json:"rack"`
-	CostPrice   float64       `json:"cost_price"`
-	Stock       float64       `json:"stock"`
-	MinStock    float64       `json:"min_stock"`
-	TrackExpiry bool          `json:"track_expiry"`
-	PhotoURL    string        `json:"photo_url"`
-	IsActive    *bool         `json:"is_active,omitempty"`
-	Units       []UnitPayload `json:"units"`
-	Batches     []BatchInput  `json:"batches"`
+	SKU          string        `json:"sku"`
+	Alias        string        `json:"alias"`
+	Name         string        `json:"name"`
+	Rack         string        `json:"rack"`
+	CostPrice    float64       `json:"cost_price"`
+	Stock        float64       `json:"stock"`
+	MinStock     float64       `json:"min_stock"`
+	TrackExpiry  bool          `json:"track_expiry"`
+	PhotoURL     string        `json:"photo_url"`
+	IsActive     *bool         `json:"is_active,omitempty"`
+	Units        []UnitPayload `json:"units"`
+	Batches      []BatchInput  `json:"batches"`
+	ChangeReason string        `json:"change_reason,omitempty"`
 }
 
 // StockInInput handles multi-unit restock conversions.
@@ -200,6 +217,15 @@ func (s *Service) ListProducts(ctx context.Context, tenantID pgtype.UUID, role s
 		return nil, "", fmt.Errorf("list batches: %w", err)
 	}
 
+	isMgmt := isManagementRole(role)
+	ownerMeta := map[string]batchOwnerMeta{}
+	if isMgmt {
+		ownerMeta, err = s.batchOwnerMetaByTenant(ctx, tenantID)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+
 	unitsByProd := make(map[string][]UnitPayload)
 	for _, u := range units {
 		pid := u.ProductID.String()
@@ -212,7 +238,6 @@ func (s *Service) ListProducts(ctx context.Context, tenantID pgtype.UUID, role s
 		batchesByProd[pid] = append(batchesByProd[pid], b)
 	}
 
-	isMgmt := isManagementRole(role)
 	out := make([]any, 0, len(prods))
 
 	for _, p := range prods {
@@ -243,10 +268,7 @@ func (s *Service) ListProducts(ctx context.Context, tenantID pgtype.UUID, role s
 		if isMgmt {
 			ownerBatches := make([]BatchOwnerView, 0, len(rawBatches))
 			for _, b := range rawBatches {
-				ownerBatches = append(ownerBatches, BatchOwnerView{
-					BatchPublicView: toPublicBatch(b),
-					UnitCost:        db.FloatFromNumeric(b.UnitCost),
-				})
+				ownerBatches = append(ownerBatches, s.toBatchOwnerView(b, ownerMeta[b.ID.String()]))
 			}
 			out = append(out, ProductOwnerView{
 				ID:          pid,
@@ -419,7 +441,7 @@ func (s *Service) CreateProduct(ctx context.Context, tenantID, actorID pgtype.UU
 // UpdateProduct updates product metadata, units (preserving unit IDs for FK integrity), and batches.
 // Setiap perubahan field material dicatat ke product_field_changes dengan actor_id dan source_context,
 // dan status audit barang direset agar diverifikasi ulang.
-func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productID pgtype.UUID, in SaveProductInput) (ProductOwnerView, error) {
+func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productID pgtype.UUID, actorRole string, in SaveProductInput) (ProductOwnerView, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return ProductOwnerView{}, errors.New("nama barang wajib diisi")
@@ -518,17 +540,8 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 		return ProductOwnerView{}, err
 	}
 
-	if in.TrackExpiry || len(in.Batches) > 0 {
-		existingBatches, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
-			TenantID:  tenantID,
-			ProductID: productID,
-		})
-		if err != nil {
-			return ProductOwnerView{}, fmt.Errorf("list existing batches: %w", err)
-		}
-		if err := syncUpdateBatches(ctx, q, tenantID, productID, in.CostPrice, in.Batches, mode, existingBatches); err != nil {
-			return ProductOwnerView{}, err
-		}
+	if err := s.syncProductBatchesOnUpdate(ctx, q, tenantID, productID, actorID, actorRole, in, mode); err != nil {
+		return ProductOwnerView{}, err
 	}
 
 	if oldStock := db.FloatFromNumeric(existing.CurrentStock); math.Abs(stock-oldStock) > 0.0001 {
@@ -542,7 +555,7 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 			MovementType: "ADJUSTMENT",
 			QtyDelta:     db.NumericFromFloat(roundQty3(stock-oldStock), 3),
 			UnitCost:     db.NumericFromFloat(unitCost, 4),
-			Reason:       "Edit Barang",
+			Reason:       adjustmentReason(in.ChangeReason),
 			CreatedBy:    actorID,
 		}); err != nil {
 			return ProductOwnerView{}, fmt.Errorf("insert adjustment movement: %w", err)
@@ -846,7 +859,7 @@ func applyQuickEditMeta(
 // ListProductFieldChanges returns the field-change history of one product
 // (newest first) for display on the product detail/edit page.
 func (s *Service) ListProductFieldChanges(ctx context.Context, tenantID, productID pgtype.UUID) ([]ProductFieldChangeView, error) {
-	rows, err := s.queries.ListProductFieldChangesByProduct(ctx, sqlc.ListProductFieldChangesByProductParams{
+	rows, err := s.queries.ListProductFieldChangesWithActorByProduct(ctx, sqlc.ListProductFieldChangesWithActorByProductParams{
 		TenantID:  tenantID,
 		ProductID: productID,
 	})
@@ -860,6 +873,7 @@ func (s *Service) ListProductFieldChanges(ctx context.Context, tenantID, product
 			FieldName:     r.FieldName,
 			OldValue:      r.OldValue,
 			NewValue:      r.NewValue,
+			ActorName:     r.ActorName,
 			SourceContext: r.SourceContext,
 		}
 		if r.ActorID.Valid {
@@ -1207,6 +1221,10 @@ func (s *Service) findOwnerProduct(ctx context.Context, tenantID, productID pgty
 	if err != nil {
 		return ProductOwnerView{}, fmt.Errorf("list product batches: %w", err)
 	}
+	ownerMeta, err := s.batchOwnerMetaByProduct(ctx, tenantID, productID)
+	if err != nil {
+		return ProductOwnerView{}, err
+	}
 
 	uList := make([]UnitPayload, 0, len(units))
 	for _, u := range units {
@@ -1227,10 +1245,7 @@ func (s *Service) findOwnerProduct(ctx context.Context, tenantID, productID pgty
 
 	ownerBatches := make([]BatchOwnerView, 0, len(batches))
 	for _, b := range batches {
-		ownerBatches = append(ownerBatches, BatchOwnerView{
-			BatchPublicView: toPublicBatch(b),
-			UnitCost:        db.FloatFromNumeric(b.UnitCost),
-		})
+		ownerBatches = append(ownerBatches, s.toBatchOwnerView(b, ownerMeta[b.ID.String()]))
 	}
 
 	photoURL := p.PhotoKey
@@ -1348,6 +1363,65 @@ func toPublicBatch(b sqlc.ProductBatch) BatchPublicView {
 		Notes:        b.Notes,
 		ReceivedAt:   b.ReceivedAt.Time.UTC().Format(time.RFC3339),
 	}
+}
+
+func (s *Service) batchOwnerMetaByTenant(ctx context.Context, tenantID pgtype.UUID) (map[string]batchOwnerMeta, error) {
+	rows, err := s.queries.ListProductBatchOwnerMetaByTenant(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list batch owner meta: %w", err)
+	}
+	out := make(map[string]batchOwnerMeta, len(rows))
+	for _, m := range rows {
+		out[m.BatchID.String()] = batchOwnerMeta{
+			SupplierName:    m.SupplierName,
+			PurchaseDate:    m.PurchaseDate,
+			ReceiptPhotoURL: m.ReceiptPhotoUrl,
+			HasSales:        m.HasSales,
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) batchOwnerMetaByProduct(ctx context.Context, tenantID, productID pgtype.UUID) (map[string]batchOwnerMeta, error) {
+	rows, err := s.queries.ListProductBatchOwnerMetaByProduct(ctx, sqlc.ListProductBatchOwnerMetaByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list batch owner meta: %w", err)
+	}
+	out := make(map[string]batchOwnerMeta, len(rows))
+	for _, m := range rows {
+		out[m.BatchID.String()] = batchOwnerMeta{
+			SupplierName:    m.SupplierName,
+			PurchaseDate:    m.PurchaseDate,
+			ReceiptPhotoURL: m.ReceiptPhotoUrl,
+			HasSales:        m.HasSales,
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) toBatchOwnerView(b sqlc.ProductBatch, meta batchOwnerMeta) BatchOwnerView {
+	view := BatchOwnerView{
+		BatchPublicView: toPublicBatch(b),
+		UnitCost:        db.FloatFromNumeric(b.UnitCost),
+		SupplierName:    meta.SupplierName,
+		HasSales:        meta.HasSales,
+	}
+	if b.PurchaseID.Valid {
+		view.PurchaseID = b.PurchaseID.String()
+	}
+	if meta.PurchaseDate.Valid {
+		view.PurchaseDate = meta.PurchaseDate.Time.Format("2006-01-02")
+	}
+	if meta.ReceiptPhotoURL != "" {
+		view.ReceiptPhotoURL = meta.ReceiptPhotoURL
+		if s.store != nil {
+			view.ReceiptPhotoURL = s.store.PublicURL(meta.ReceiptPhotoURL)
+		}
+	}
+	return view
 }
 
 func validateUnits(units []UnitPayload) (string, []UnitPayload, error) {
@@ -1472,32 +1546,233 @@ func replaceBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pg
 	return nil
 }
 
-// syncUpdateBatches memperbarui/menambah batch dari form Edit Barang tanpa
-// menghapus baris yang sudah direferensikan order_item_batches. Batch lama yang
-// tidak lagi ada di form hanya dinolkan sisa stoknya.
-func syncUpdateBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, defaultCost float64, batches []BatchInput, mode strangleMode, existing []sqlc.ProductBatch) error {
-	wanted := make(map[string]bool, len(batches))
+// syncProductBatchesOnUpdate memuat batch lama lalu menjalankan guard update.
+// Produk yang sudah punya batch tetap dijaga walau payload mengirim batches kosong.
+func (s *Service) syncProductBatchesOnUpdate(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, actorRole string, in SaveProductInput, mode strangleMode) error {
+	existingBatches, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return fmt.Errorf("list existing batches: %w", err)
+	}
+	if len(existingBatches) == 0 && !in.TrackExpiry && len(in.Batches) == 0 {
+		return nil
+	}
+	return syncUpdateBatches(ctx, q, tenantID, productID, actorID, actorRole, in.ChangeReason, in.CostPrice, in.Batches, mode, existingBatches)
+}
+
+func adjustmentReason(changeReason string) string {
+	if reason := strings.TrimSpace(changeReason); reason != "" {
+		return "Edit Barang · " + reason
+	}
+	return "Edit Barang"
+}
+
+// batchQtyTolerance adalah ambang aman pembanding desimal NUMERIC(12,3) agar
+// edit metadata biasa (nama/rak) tidak dianggap mengubah sisa stok atau HPP.
+const batchQtyTolerance = 0.0001
+
+// syncUpdateBatches memperbarui/menambah batch dari form Edit Barang. Batch lama
+// yang hilang dari form hanya boleh dihapus bila sisanya nol, tidak terhubung
+// faktur, dan belum pernah terjual. Perubahan sisa/HPP dicatat beserta aktor dan
+// alasan agar audit stok tetap utuh.
+func syncUpdateBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, actorRole, reason string, defaultCost float64, batches []BatchInput, mode strangleMode, existing []sqlc.ProductBatch) error {
+	reason = strings.TrimSpace(reason)
+	incoming := incomingBatchCodes(batches)
+	if err := checkBatchOmissions(ctx, q, tenantID, productID, existing, incoming, reason); err != nil {
+		return err
+	}
+	existingByCode := indexBatchesByCode(existing)
+	if err := validateBatchChanges(existingByCode, batches, actorRole, reason, defaultCost); err != nil {
+		return err
+	}
+	if err := deleteOmittedBatches(ctx, q, tenantID, productID, actorID, existing, incoming, reason); err != nil {
+		return err
+	}
+	return upsertAndLogBatches(ctx, q, tenantID, productID, actorID, defaultCost, batches, mode, existingByCode, reason)
+}
+
+func incomingBatchCodes(batches []BatchInput) map[string]bool {
+	out := make(map[string]bool, len(batches))
+	for _, b := range batches {
+		if code := strings.TrimSpace(b.Code); code != "" {
+			out[code] = true
+		}
+	}
+	return out
+}
+
+func indexBatchesByCode(existing []sqlc.ProductBatch) map[string]sqlc.ProductBatch {
+	out := make(map[string]sqlc.ProductBatch, len(existing))
+	for _, eb := range existing {
+		out[eb.BatchCode] = eb
+	}
+	return out
+}
+
+func checkBatchOmissions(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, existing []sqlc.ProductBatch, incoming map[string]bool, reason string) error {
+	omitted := make([]sqlc.ProductBatch, 0, len(existing))
+	for _, eb := range existing {
+		if !incoming[eb.BatchCode] {
+			omitted = append(omitted, eb)
+		}
+	}
+	if len(omitted) == 0 {
+		return nil
+	}
+	hasSales, err := batchSalesIndex(ctx, q, tenantID, productID)
+	if err != nil {
+		return err
+	}
+	for _, eb := range omitted {
+		if err := validateBatchRemoval(eb, hasSales[eb.ID.String()], reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func batchSalesIndex(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID) (map[string]bool, error) {
+	metaRows, err := q.ListProductBatchOwnerMetaByProduct(ctx, sqlc.ListProductBatchOwnerMetaByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list batch owner meta: %w", err)
+	}
+	out := make(map[string]bool, len(metaRows))
+	for _, m := range metaRows {
+		out[m.BatchID.String()] = m.HasSales
+	}
+	return out, nil
+}
+
+func validateBatchRemoval(eb sqlc.ProductBatch, sold bool, reason string) error {
+	if db.FloatFromNumeric(eb.RemainingQty) > batchQtyTolerance || eb.PurchaseID.Valid || sold {
+		return fmt.Errorf("%w: %s", ErrBatchRemoveBlocked, eb.BatchCode)
+	}
+	if reason == "" {
+		return fmt.Errorf("%w untuk menghapus batch %s", ErrBatchChangeReason, eb.BatchCode)
+	}
+	return nil
+}
+
+func deleteOmittedBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, existing []sqlc.ProductBatch, incoming map[string]bool, reason string) error {
+	for _, eb := range existing {
+		if incoming[eb.BatchCode] {
+			continue
+		}
+		removed, err := q.DeleteUnusedProductBatchByCode(ctx, sqlc.DeleteUnusedProductBatchByCodeParams{
+			TenantID:  tenantID,
+			ProductID: productID,
+			BatchCode: eb.BatchCode,
+		})
+		if err != nil {
+			return fmt.Errorf("delete unused batch %s: %w", eb.BatchCode, err)
+		}
+		if removed == 0 {
+			return fmt.Errorf("%w: %s", ErrBatchRemoveBlocked, eb.BatchCode)
+		}
+		logProductFieldChange(ctx, q, tenantID, productID, actorID,
+			"batch_deleted:"+eb.BatchCode, eb.BatchCode, "dihapus", batchChangeSource(reason))
+	}
+	return nil
+}
+
+func upsertAndLogBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, defaultCost float64, batches []BatchInput, mode strangleMode, existing map[string]sqlc.ProductBatch, reason string) error {
 	for idx, b := range batches {
 		code, err := upsertInputBatch(ctx, q, tenantID, productID, defaultCost, b, idx, mode)
 		if err != nil {
 			return err
 		}
-		wanted[code] = true
-	}
-	for _, eb := range existing {
-		if wanted[eb.BatchCode] || db.FloatFromNumeric(eb.RemainingQty) <= 0 {
-			continue
-		}
-		if _, err := q.UpdateProductBatchRemaining(ctx, sqlc.UpdateProductBatchRemainingParams{
-			ID:           eb.ID,
-			TenantID:     tenantID,
-			ProductID:    productID,
-			RemainingQty: db.NumericFromFloat(0, 3),
-		}); err != nil {
-			return fmt.Errorf("zero removed batch %s: %w", eb.BatchCode, err)
+		if eb, ok := existing[code]; ok {
+			logBatchChanges(ctx, q, tenantID, productID, actorID, eb, b, defaultCost, reason)
 		}
 	}
 	return nil
+}
+
+func validateBatchChanges(existing map[string]sqlc.ProductBatch, batches []BatchInput, actorRole, reason string, defaultCost float64) error {
+	needsReason := false
+	for _, b := range batches {
+		eb, ok := existing[strings.TrimSpace(b.Code)]
+		if !ok {
+			continue
+		}
+		changed, err := validateBatchDelta(eb, b, actorRole, defaultCost)
+		if err != nil {
+			return err
+		}
+		if changed {
+			needsReason = true
+		}
+	}
+	if needsReason && reason == "" {
+		return ErrBatchChangeReason
+	}
+	return nil
+}
+
+func validateBatchDelta(eb sqlc.ProductBatch, b BatchInput, actorRole string, defaultCost float64) (bool, error) {
+	oldQty := db.FloatFromNumeric(eb.RemainingQty)
+	newQty := roundQty3(math.Max(0, b.RemainingQty))
+	oldCost := db.FloatFromNumeric(eb.UnitCost)
+	newCost := effectiveBatchCost(b.UnitCost, defaultCost)
+	if !isOwnerRole(actorRole) && isCostZeroed(oldCost, newCost) {
+		return false, ErrBatchCostZeroNeedsOwner
+	}
+	return qtyDecreased(oldQty, newQty) || costChanged(oldCost, newCost), nil
+}
+
+func qtyDecreased(oldQty, newQty float64) bool {
+	return oldQty-newQty > batchQtyTolerance
+}
+
+func costChanged(oldCost, newCost float64) bool {
+	return oldCost > batchQtyTolerance && math.Abs(oldCost-newCost) > batchQtyTolerance
+}
+
+func isCostZeroed(oldCost, newCost float64) bool {
+	return oldCost > batchQtyTolerance && newCost <= batchQtyTolerance
+}
+
+func isOwnerRole(role string) bool {
+	return strings.ToUpper(strings.TrimSpace(role)) == "OWNER"
+}
+
+func logBatchChanges(ctx context.Context, q *sqlc.Queries, tenantID, productID, actorID pgtype.UUID, eb sqlc.ProductBatch, b BatchInput, defaultCost float64, reason string) {
+	source := batchChangeSource(reason)
+	oldQty := db.FloatFromNumeric(eb.RemainingQty)
+	newQty := roundQty3(math.Max(0, b.RemainingQty))
+	if math.Abs(oldQty-newQty) > batchQtyTolerance {
+		logProductFieldChange(ctx, q, tenantID, productID, actorID,
+			"batch_remaining:"+eb.BatchCode, formatPlainFloat(oldQty), formatPlainFloat(newQty), source)
+	}
+	oldCost := db.FloatFromNumeric(eb.UnitCost)
+	newCost := effectiveBatchCost(b.UnitCost, defaultCost)
+	if math.Abs(oldCost-newCost) > batchQtyTolerance {
+		logProductFieldChange(ctx, q, tenantID, productID, actorID,
+			"batch_unit_cost:"+eb.BatchCode, formatPlainFloat(oldCost), formatPlainFloat(newCost), source)
+	}
+}
+
+func effectiveBatchCost(input, fallback float64) float64 {
+	if input <= 0 {
+		return fallback
+	}
+	return roundCost4(input)
+}
+
+func formatPlainFloat(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func batchChangeSource(reason string) string {
+	if reason == "" {
+		return "edit_barang"
+	}
+	return "edit_barang: " + reason
 }
 
 // reconcileBatchesToStock menyesuaikan lapisan batch agar total remaining_qty
