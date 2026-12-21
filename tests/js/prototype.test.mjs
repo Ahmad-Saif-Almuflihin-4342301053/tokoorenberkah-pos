@@ -52,6 +52,9 @@ import {
   ROLE_PERMISSIONS,
   resolveRolePermissions,
   computePurchaseItemSubtotal,
+  countProductBatchLayers,
+  buildOpnameCountPayload,
+  buildOpnameCountDraft,
 } from '../../web/static/js/app.js';
 import {
   PRINTER_PREFS_KEY,
@@ -1781,6 +1784,202 @@ function setupMockNavApp({ hash = '', innerWidth = 390, role = 'OWNER' } = {}) {
   return { app, browser, cleanup };
 }
 
+test('Stok opname: payload blind count hanya qty fisik + alasan dan menerima qty 0', () => {
+  const items = [
+    { id: 'i-1', product_name: 'Minyak 1L' },
+    { id: 'i-2', product_name: 'Gula 1kg' },
+  ];
+
+  const zero = buildOpnameCountPayload(items, { 'i-1': { counted_qty: '0', reason: 'kosong' } });
+  assert.equal(zero.error, '');
+  assert.deepEqual(zero.items, [{ item_id: 'i-1', counted_qty: 0, reason: 'kosong' }]);
+  assert.ok(!('system_qty' in zero.items[0]));
+  assert.ok(!('delta' in zero.items[0]));
+  assert.ok(!('unit_cost' in zero.items[0]));
+
+  const partial = buildOpnameCountPayload(items, { 'i-1': { counted_qty: '2,5' } }, { requireAll: true });
+  assert.equal(partial.items.length, 0);
+  assert.match(partial.error, /belum diisi/);
+
+  const all = buildOpnameCountPayload(
+    items,
+    { 'i-1': { counted_qty: '2,5' }, 'i-2': { counted_qty: '7' } },
+    { requireAll: true }
+  );
+  assert.equal(all.error, '');
+  assert.deepEqual(all.items.map((row) => row.counted_qty), [2.5, 7]);
+
+  const invalid = buildOpnameCountPayload(items, { 'i-1': { counted_qty: 'dua' } });
+  assert.equal(invalid.items.length, 0);
+  assert.match(invalid.error, /tidak valid/);
+
+  const empty = buildOpnameCountPayload(items, {});
+  assert.equal(empty.items.length, 0);
+  assert.match(empty.error, /minimal satu/);
+
+  const draft = buildOpnameCountDraft([
+    { id: 'i-1', counted_qty: 0, reason: 'susut' },
+    { id: 'i-2', counted_qty: null, reason: '' },
+  ]);
+  assert.deepEqual(draft, {
+    'i-1': { counted_qty: '0', reason: 'susut' },
+    'i-2': { counted_qty: '', reason: '' },
+  });
+});
+
+test('Stok opname: agenda API dan aksi blind count memakai endpoint Phase 2A', async () => {
+  const calls = [];
+  const putBodies = [];
+  const makeJsonRes = (data) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => data,
+  });
+  const location = {
+    id: 'loc-1',
+    area_id: 'ar-1',
+    area_name: 'Gudang',
+    code: 'RAK-A1',
+    name: 'Rak A1',
+    sku_count: 2,
+    last_opname_at: null,
+    days_since_opname: null,
+    active_session_id: '',
+  };
+  const sessionDraft = {
+    id: 'ses-1',
+    location_id: 'loc-1',
+    location_name: 'Rak A1',
+    area_name: 'Gudang',
+    location_code: 'RAK-A1',
+    status: 'DRAFT',
+    items: [
+      { id: 'it-1', product_name: 'Minyak', base_unit: 'PCS', layer_label: 'Lapis A', counted_qty: null, reason: '' },
+      { id: 'it-2', product_name: 'Gula', base_unit: 'PCS', layer_label: 'Lapis B', counted_qty: null, reason: '' },
+    ],
+    progress: { counted: 0, total: 2 },
+  };
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    const method = String(opts.method || 'GET').toUpperCase();
+    calls.push(`${method} ${u}`);
+    if (u === '/api/v1/locations' && method === 'GET') {
+      return makeJsonRes({ areas: [{ id: 'ar-1', name: 'Gudang', locations: [location] }] });
+    }
+    if (u === '/api/v1/opname/sessions?limit=100' && method === 'GET') {
+      return makeJsonRes({ sessions: [] });
+    }
+    if (u === '/api/v1/opname/sessions' && method === 'POST') {
+      return makeJsonRes({ session: sessionDraft });
+    }
+    if (u === '/api/v1/opname/sessions/ses-1/counts' && method === 'PUT') {
+      const body = JSON.parse(opts.body);
+      putBodies.push(body);
+      const items = sessionDraft.items.map((it) => {
+        const row = body.items.find((entry) => entry.item_id === it.id);
+        return row ? { ...it, counted_qty: row.counted_qty, reason: row.reason } : it;
+      });
+      const counted = items.filter((it) => it.counted_qty !== null).length;
+      return makeJsonRes({ session: { ...sessionDraft, items, progress: { counted, total: 2 } } });
+    }
+    if (u === '/api/v1/opname/sessions/ses-1/submit' && method === 'POST') {
+      return makeJsonRes({ session: { ...sessionDraft, status: 'MENUNGGU_REVIEW' } });
+    }
+    throw new Error(`Unexpected API call: ${method} ${u}`);
+  };
+
+  try {
+    const app = createPosApp();
+    app.$nextTick = () => {};
+    app.$refs = {};
+    app.pushToast = () => {};
+    app.dataSource = 'api';
+    app.apiAuthenticated = true;
+    app.role = 'STAFF';
+
+    await app.loadOpnameAgenda();
+    assert.equal(app.opnameLoaded, true);
+    assert.equal(app.opnameAreas.length, 1);
+    assert.equal(app.opnameAreas[0].locations[0].sku_count, 2);
+    assert.equal(calls[0], 'GET /api/v1/locations');
+
+    await app.startOpname(location);
+    assert.equal(app.opnameSessionOpen, true);
+    assert.equal(app.opnameSession.id, 'ses-1');
+    assert.deepEqual(Object.keys(app.opnameCounts), ['it-1', 'it-2']);
+
+    app.opnameCounts['it-1'].counted_qty = '4';
+    app.opnameCounts['it-1'].reason = 'susut';
+    await app.saveOpnameDraft();
+    assert.deepEqual(putBodies[0], {
+      items: [{ item_id: 'it-1', counted_qty: 4, reason: 'susut' }],
+    });
+
+    app.opnameCounts['it-1'].counted_qty = '4';
+    app.opnameCounts['it-2'].counted_qty = '2';
+    await app.submitOpnameForReview();
+    assert.equal(app.opnameSessionStatus, 'MENUNGGU_REVIEW');
+    assert.deepEqual(putBodies[1], {
+      items: [
+        { item_id: 'it-1', counted_qty: 4, reason: 'susut' },
+        { item_id: 'it-2', counted_qty: 2, reason: '' },
+      ],
+    });
+    assert.ok(calls.includes('POST /api/v1/opname/sessions/ses-1/submit'));
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    delete globalThis.fetch;
+  }
+});
+
+test('Stok opname UI: dialog lewat helper terpusat, blind count tersembunyi, dan nominal ter-mask', () => {
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
+
+  assert.ok(html.includes('x-ref="opnameLocationDialog"'));
+  assert.ok(html.includes('x-ref="opnameApproveDialog"'));
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'web/static/js/app.js'), 'utf8');
+  assert.ok(appSrc.includes(`openDialog('opnameApproveDialog')`));
+  assert.ok(appSrc.includes(`closeDialog('opnameLocationDialog')`));
+  assert.ok(appSrc.includes(`closeDialog('opnameApproveDialog')`));
+  assert.ok(appSrc.includes(`return 'opnameSession'`));
+  assert.ok(appSrc.includes(`layer.id === 'opnameSession'`));
+
+  const opnameSection = html.match(/<section aria-labelledby="h-opname"[\s\S]*?<\/section>/);
+  assert.ok(opnameSection, 'Opname tab section must exist');
+  const section = opnameSection[0];
+  for (const marker of [
+    'Simpan Draft',
+    'Kirim untuk Review',
+    'Minta Hitung Ulang',
+    'Setujui &amp; Sesuaikan Stok',
+    'Mulai Opname',
+    'opnameAgeLabel(loc)',
+  ]) {
+    assert.ok(section.includes(marker), `Opname section missing marker: ${marker}`);
+  }
+  assert.ok(section.includes('opnameCanApprove'), 'Blind count must be gated by can_approve_opname');
+  assert.ok(section.includes('data-clarity-mask="true"'), 'Value delta must be Clarity-masked');
+  assert.ok(section.includes('layer_label'), 'Count rows must expose per-layer labels');
+
+  const layerBadge = /productLayerCount\(p\) > 1[\s\S]{0,220}?' Lapis'/;
+  assert.ok(layerBadge.test(html), 'Barang rows must show multi-layer badge when batches > 1');
+});
+
+test('Barang: hitung lapisan batch untuk indikator multi-lapisan', () => {
+  assert.equal(countProductBatchLayers({ batches: [{}, {}] }), 2);
+  assert.equal(countProductBatchLayers({ batches: [] }), 0);
+  assert.equal(countProductBatchLayers({}), 0);
+  assert.equal(countProductBatchLayers(null), 0);
+
+  const app = createPosApp();
+  assert.equal(app.productLayerCount({ batches: [{}, {}, {}] }), 3);
+  assert.equal(app.productLayerCount({ batches: [] }), 0);
+  assert.equal(app.productLayerCount(undefined), 0);
+});
+
+
 test('Centralized Back navigation: tab change returns to previous tab and keeps ?mode=api', async () => {
   const { app, browser, cleanup } = setupMockNavApp();
   try {
@@ -1948,6 +2147,33 @@ test('Centralized Back navigation: reads valid initial hash and pushes one repor
     assert.equal(app.desktopReportInlineOpen, false);
     assert.equal(app.activeTab, 'laporan');
     assert.equal(browser.history.state.depth, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Centralized Back navigation: sub-view opnameSession kembali ke agenda tab opname', async () => {
+  const { app, browser, cleanup } = setupMockNavApp({ hash: '#opname' });
+  try {
+    assert.equal(app.activeTab, 'opname');
+    assert.equal(browser.history.state.depth, 0);
+
+    app.opnameSession = { id: 'ses-1', status: 'DRAFT', location_name: 'Rak A1', items: [] };
+    app.opnameSessionOpen = true;
+    app._syncNavHistory();
+    assert.equal(browser.history.state.depth, 1);
+    assert.deepEqual(browser.history.state.layer, { type: 'subview', id: 'opnameSession' });
+
+    browser.history.back();
+    await browser.flush();
+
+    assert.equal(app.opnameSessionOpen, false);
+    assert.equal(app.opnameSession, null);
+    assert.equal(app.activeTab, 'opname');
+    assert.equal(browser.history.state.depth, 0);
+    assert.equal(browser.history.state.layer, null);
+    assert.equal(browser.location.hash, '#opname');
+    assert.equal(browser.location.search, '?mode=api');
   } finally {
     cleanup();
   }

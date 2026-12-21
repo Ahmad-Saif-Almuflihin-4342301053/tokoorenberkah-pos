@@ -222,6 +222,61 @@ export const apiClient = {
     return `/api/v1/reports/export?${qs.toString()}`;
   },
   getOrderQris: (id) => requestJson(`/api/v1/orders/${encodeURIComponent(id)}/qris`),
+  listLocations: () => requestJson('/api/v1/locations'),
+  createLocationArea: (payload) =>
+    requestJson('/api/v1/locations/areas', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createLocation: (payload) =>
+    requestJson('/api/v1/locations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLocation: (id, payload) =>
+    requestJson(`/api/v1/locations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  moveItemLocation: (payload) =>
+    requestJson('/api/v1/locations/move-item', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listOpnameSessions: ({ status = '', locationId = '', limit = 0 } = {}) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    if (locationId) qs.set('location_id', locationId);
+    if (limit) qs.set('limit', String(limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson(`/api/v1/opname/sessions${suffix}`);
+  },
+  createOpnameSession: (payload) =>
+    requestJson('/api/v1/opname/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getOpnameSession: (id) =>
+    requestJson(`/api/v1/opname/sessions/${encodeURIComponent(id)}`),
+  saveOpnameCounts: (id, payload) =>
+    requestJson(`/api/v1/opname/sessions/${encodeURIComponent(id)}/counts`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  submitOpnameSession: (id) =>
+    requestJson(`/api/v1/opname/sessions/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+    }),
+  recountOpnameSession: (id, payload) =>
+    requestJson(`/api/v1/opname/sessions/${encodeURIComponent(id)}/recount`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  approveOpnameSession: (id, payload = {}) =>
+    requestJson(`/api/v1/opname/sessions/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   async uploadDataUrlMedia(dataUrl, filename = 'photo.webp') {
     if (!dataUrl || !String(dataUrl).startsWith('data:')) return dataUrl || '';
     const blobRes = await fetch(dataUrl);

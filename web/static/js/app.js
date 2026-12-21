@@ -1069,6 +1069,63 @@ export function daysUntil(dateStr) {
   return Math.round((target.getTime() - today.getTime()) / 86400000);
 }
 
+/** Jumlah lapisan batch pada satu produk (indikator multi-lapisan stok). */
+export function countProductBatchLayers(product) {
+  return Array.isArray(product?.batches) ? product.batches.length : 0;
+}
+
+/**
+ * Menyusun payload PUT /opname/sessions/{id}/counts.
+ * Hanya mengirim qty fisik + alasan; data sistem/HPP tidak pernah ikut,
+ * termasuk saat aktor sedang dalam mode blind count.
+ */
+export function buildOpnameCountPayload(items, counts, { requireAll = false } = {}) {
+  const rows = [];
+  const sourceItems = Array.isArray(items) ? items : [];
+  const draft = counts && typeof counts === 'object' ? counts : {};
+  for (const item of sourceItems) {
+    if (!item?.id) continue;
+    const entry = draft[item.id] || {};
+    const raw = String(entry.counted_qty ?? '').trim();
+    if (raw === '') {
+      if (requireAll) {
+        return { items: [], error: `Qty fisik "${item.product_name || 'barang'}" belum diisi.` };
+      }
+      continue;
+    }
+    const qty = parseDecimalInput(raw);
+    if (!Number.isFinite(qty) || qty < 0) {
+      return { items: [], error: `Qty fisik "${item.product_name || 'barang'}" tidak valid.` };
+    }
+    rows.push({
+      item_id: String(item.id),
+      counted_qty: qty,
+      reason: String(entry.reason ?? item.reason ?? '').trim(),
+    });
+  }
+  if (requireAll && rows.length !== sourceItems.length) {
+    return { items: [], error: 'Semua item wajib dihitung sebelum dikirim.' };
+  }
+  if (rows.length === 0) {
+    return { items: [], error: 'Isi minimal satu qty fisik terlebih dahulu.' };
+  }
+  return { items: rows, error: '' };
+}
+
+/** Bangun draft input qty fisik per item dari detail sesi opname. */
+export function buildOpnameCountDraft(items) {
+  const draft = {};
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item?.id) continue;
+    const counted = item.counted_qty;
+    draft[item.id] = {
+      counted_qty: counted === null || counted === undefined ? '' : String(counted),
+      reason: String(item.reason ?? ''),
+    };
+  }
+  return draft;
+}
+
 async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
   let bitmap;
   try {
@@ -1583,6 +1640,17 @@ function createEmptySupplierForm() {
   };
 }
 
+function createEmptyOpnameLocationForm() {
+  return {
+    mode: 'LOCATION',
+    area_id: '',
+    area_name: '',
+    code: '',
+    name: '',
+    error: '',
+  };
+}
+
 function buildDemoPurchasesSeed() {
   const daysAgo = (n) => {
     const dt = new Date();
@@ -1751,6 +1819,21 @@ export function createPosApp() {
     priceAlerts: [],
     lastClosedSummary: null,
     customStaticQris: '',
+
+    // Stok opname per rak (Phase 2A): agenda lokasi 2 lapis + sesi blind count
+    opnameAreas: [],
+    opnameSessions: [],
+    opnameSession: null,
+    opnameSessionOpen: false,
+    opnameCounts: {},
+    opnameRecountSelection: [],
+    opnameRecountNote: '',
+    opnameApproveNote: '',
+    opnameLocationForm: createEmptyOpnameLocationForm(),
+    opnameLoading: false,
+    opnameSaving: false,
+    opnameLoaded: false,
+    opnameError: '',
 
     // Gacha "Cicil Rapikan Barang" (Beranda) — anti-dup per tenant/sesi
     tidyGacha: { current: null, drawnIds: [], doneIds: [] },
@@ -2167,11 +2250,17 @@ export function createPosApp() {
         if ((val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
           this.loadPurchasesModule();
         }
+        if (val === 'opname') {
+          this.loadOpnameAgenda();
+        } else if (this.opnameSessionOpen) {
+          this.closeOpnameSession();
+        }
         this._syncNavHistory();
       });
       this.$watch('desktopReportInlineOpen', () => this._syncNavHistory());
       this.$watch('mobileCustomerEditorOpen', () => this._syncNavHistory());
       this.$watch('supplierEditorOpen', () => this._syncNavHistory());
+      this.$watch('opnameSessionOpen', () => this._syncNavHistory());
 
       window.addEventListener('popstate', (e) => this._handleNavPopState(e));
 
@@ -2427,6 +2516,9 @@ export function createPosApp() {
       await this.syncApiCatalogAndCustomers();
       if ((this.activeTab === 'kulakan' || this.activeTab === 'supplier') && this.can('can_manage_purchases')) {
         await this.loadPurchasesModule();
+      }
+      if (this.activeTab === 'opname') {
+        await this.loadOpnameAgenda();
       }
     },
 
@@ -2923,6 +3015,7 @@ export function createPosApp() {
     },
 
     _currentNavSubviewId() {
+      if (this.activeTab === 'opname' && this.opnameSessionOpen) return 'opnameSession';
       const viewportWidth = typeof window !== 'undefined' ? Number(window.innerWidth || 1024) : 1024;
       if (viewportWidth < 1024) {
         if (this.activeTab === 'supplier' && this.supplierEditorOpen) return 'supplierEditor';
@@ -3037,6 +3130,7 @@ export function createPosApp() {
         if (layer.id === 'supplierEditor') this.closeSupplierDialog();
         else if (layer.id === 'customerEditor') this.mobileCustomerEditorOpen = false;
         else if (layer.id === 'reportDrilldown') this.desktopReportInlineOpen = false;
+        else if (layer.id === 'opnameSession') this.closeOpnameSession();
       }
     },
 
@@ -4044,6 +4138,10 @@ export function createPosApp() {
 
     productNearestExpiryDays(p) {
       return productNearestExpiryDays(p);
+    },
+
+    productLayerCount(p) {
+      return countProductBatchLayers(p);
     },
 
     formatStockBreakdown(p) {
@@ -8148,6 +8246,401 @@ export function createPosApp() {
         this.pushToast(err?.message || 'Gagal menyimpan supplier.');
       } finally {
         this.supplierSubmitting = false;
+      }
+    },
+
+    // --- Stok Opname per Rak (Phase 2A): agenda lokasi 2 lapis + blind count ---
+    get opnameCanApprove() {
+      return this.can('can_approve_opname');
+    },
+
+    get opnameCanManageLocations() {
+      if (this.dataSource !== 'api' || !this.apiAuthenticated) return false;
+      const role = String(this.apiUser?.role || this.role || '').toUpperCase();
+      return role === 'OWNER' || role === 'MANAGER';
+    },
+
+    get opnameSessionStatus() {
+      return String(this.opnameSession?.status || '');
+    },
+
+    get opnameIsCounting() {
+      const st = this.opnameSessionStatus;
+      return st === 'DRAFT' || st === 'NEEDS_RECOUNT';
+    },
+
+    get opnameIsReview() {
+      return this.opnameSessionStatus === 'MENUNGGU_REVIEW';
+    },
+
+    get opnameProgressCounted() {
+      return Number(this.opnameSession?.progress?.counted || 0);
+    },
+
+    get opnameProgressTotal() {
+      return Number(this.opnameSession?.progress?.total || 0);
+    },
+
+    get opnameProgressPercent() {
+      const total = this.opnameProgressTotal;
+      if (!total) return 0;
+      return Math.min(100, Math.round((this.opnameProgressCounted / total) * 100));
+    },
+
+    opnameStatusLabel(status) {
+      switch (String(status || '').toUpperCase()) {
+        case 'DRAFT':
+          return 'Draft Hitung';
+        case 'MENUNGGU_REVIEW':
+          return 'Menunggu Review';
+        case 'NEEDS_RECOUNT':
+          return 'Perlu Hitung Ulang';
+        case 'APPROVED':
+          return 'Disetujui';
+        default:
+          return status || '-';
+      }
+    },
+
+    opnameAgeLabel(location) {
+      const days = location?.days_since_opname;
+      if (days === null || days === undefined) return 'Belum pernah opname';
+      const n = Number(days);
+      if (!Number.isFinite(n)) return 'Belum pernah opname';
+      if (n <= 0) return 'Diopname hari ini';
+      return `${n} hari sejak opname`;
+    },
+
+    formatOpnameQty(value) {
+      if (value === null || value === undefined || value === '') return '-';
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '-';
+      return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+    },
+
+    formatOpnameDelta(value) {
+      if (value === null || value === undefined) return '-';
+      const n = Number(value);
+      if (!Number.isFinite(n)) return '-';
+      const abs = Math.abs(n).toLocaleString('id-ID', { maximumFractionDigits: 3 });
+      if (n > 0) return `+${abs}`;
+      if (n < 0) return `−${abs}`;
+      return '0';
+    },
+
+    opnameSessionsForLocation(locationId) {
+      return (this.opnameSessions || []).filter((s) => String(s.location_id) === String(locationId));
+    },
+
+    opnameActiveSessionFor(location) {
+      const activeId = String(location?.active_session_id || '');
+      if (activeId) {
+        // Backend hanya mengembalikan sesi milik viewer untuk STAFF; bila tidak ada
+        // di daftar berarti sesi aktif milik petugas lain (terkunci).
+        return (this.opnameSessions || []).find((s) => String(s.id) === activeId) || null;
+      }
+      return (
+        this.opnameSessionsForLocation(location?.id).find((s) => s.status !== 'APPROVED') || null
+      );
+    },
+
+    opnameLocationLocked(location) {
+      return Boolean(location?.active_session_id) && !this.opnameActiveSessionFor(location);
+    },
+
+    async loadOpnameAgenda() {
+      if (this.dataSource !== 'api' || !this.apiAuthenticated) {
+        this.opnameLoaded = true;
+        return;
+      }
+      if (this.opnameLoading) return;
+      this.opnameLoading = true;
+      this.opnameError = '';
+      try {
+        const [locRes, sessRes] = await Promise.all([
+          apiClient.listLocations(),
+          apiClient.listOpnameSessions({ limit: 100 }),
+        ]);
+        this.opnameAreas = Array.isArray(locRes?.areas) ? locRes.areas : [];
+        this.opnameSessions = Array.isArray(sessRes?.sessions) ? sessRes.sessions : [];
+        this.opnameLoaded = true;
+      } catch (err) {
+        this.opnameError = err?.message || 'Gagal memuat agenda opname.';
+      } finally {
+        this.opnameLoading = false;
+      }
+    },
+
+    async startOpname(location) {
+      if (!location || this.opnameSaving || this.opnameLoading) return;
+      if (this.dataSource !== 'api' || !this.apiAuthenticated) return;
+      const existing = this.opnameActiveSessionFor(location);
+      if (existing) {
+        await this.openOpnameSession(existing.id);
+        return;
+      }
+      if (this.opnameLocationLocked(location)) {
+        this.pushToast('Rak ini sedang dihitung petugas lain.');
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        const res = await apiClient.createOpnameSession({ location_id: location.id });
+        const session = res?.session || null;
+        if (session) {
+          await this.openOpnameSession(session.id, session);
+        }
+        this.pushToast(`Opname ${location.name} dimulai.`);
+        this.loadOpnameAgenda();
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal memulai opname.');
+      } finally {
+        this.opnameSaving = false;
+      }
+    },
+
+    async openOpnameSession(sessionId, preloaded = null) {
+      if (!sessionId || this.opnameLoading) return;
+      this.opnameLoading = true;
+      try {
+        const detail = preloaded?.items
+          ? preloaded
+          : (await apiClient.getOpnameSession(sessionId))?.session;
+        if (!detail) throw new Error('Sesi opname tidak ditemukan.');
+        this.opnameSession = detail;
+        this.opnameCounts = buildOpnameCountDraft(detail.items);
+        this.opnameRecountSelection = [];
+        this.opnameRecountNote = '';
+        this.opnameApproveNote = '';
+        this.opnameSessionOpen = true;
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal membuka sesi opname.');
+      } finally {
+        this.opnameLoading = false;
+      }
+    },
+
+    closeOpnameSession() {
+      this.opnameSessionOpen = false;
+      this.opnameSession = null;
+      this.opnameCounts = {};
+      this.opnameRecountSelection = [];
+      this.opnameRecountNote = '';
+      this.opnameApproveNote = '';
+    },
+
+    toggleOpnameRecountItem(itemId) {
+      const id = String(itemId || '');
+      if (!id) return;
+      const current = Array.isArray(this.opnameRecountSelection) ? this.opnameRecountSelection : [];
+      if (current.includes(id)) {
+        this.opnameRecountSelection = current.filter((x) => x !== id);
+      } else {
+        this.opnameRecountSelection = [...current, id];
+      }
+    },
+
+    async saveOpnameDraft() {
+      const session = this.opnameSession;
+      if (!session || this.opnameSaving) return;
+      if (!this.opnameIsCounting) {
+        this.pushToast('Sesi ini tidak dapat diubah lagi.');
+        return;
+      }
+      const payload = buildOpnameCountPayload(session.items, this.opnameCounts, {
+        requireAll: false,
+      });
+      if (payload.error) {
+        this.pushToast(payload.error);
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        const res = await apiClient.saveOpnameCounts(session.id, { items: payload.items });
+        const saved = res?.session || null;
+        if (saved) {
+          this.opnameSession = saved;
+          this.opnameCounts = buildOpnameCountDraft(saved.items);
+        }
+        this.pushToast('Draft hitung fisik disimpan.');
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menyimpan draft opname.');
+      } finally {
+        this.opnameSaving = false;
+      }
+    },
+
+    async submitOpnameForReview() {
+      const session = this.opnameSession;
+      if (!session || this.opnameSaving) return;
+      if (!this.opnameIsCounting) {
+        this.pushToast('Sesi ini tidak dapat dikirim ulang.');
+        return;
+      }
+      const payload = buildOpnameCountPayload(session.items, this.opnameCounts, {
+        requireAll: true,
+      });
+      if (payload.error) {
+        this.pushToast(payload.error);
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        await apiClient.saveOpnameCounts(session.id, { items: payload.items });
+        const res = await apiClient.submitOpnameSession(session.id);
+        const submitted = res?.session || null;
+        if (submitted) {
+          this.opnameSession = submitted;
+          this.opnameCounts = buildOpnameCountDraft(submitted.items);
+        }
+        this.pushToast('Opname dikirim untuk review.');
+        this.loadOpnameAgenda();
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal mengirim opname untuk review.');
+      } finally {
+        this.opnameSaving = false;
+      }
+    },
+
+    async requestOpnameRecount() {
+      const session = this.opnameSession;
+      if (!session || this.opnameSaving) return;
+      if (!this.opnameCanApprove) return;
+      if (!this.opnameIsReview) {
+        this.pushToast('Hitung ulang hanya untuk sesi yang menunggu review.');
+        return;
+      }
+      const ids = Array.isArray(this.opnameRecountSelection) ? this.opnameRecountSelection : [];
+      if (ids.length === 0) {
+        this.pushToast('Pilih minimal satu item yang perlu dihitung ulang.');
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        const res = await apiClient.recountOpnameSession(session.id, {
+          item_ids: ids,
+          note: String(this.opnameRecountNote || '').trim(),
+        });
+        const updated = res?.session || null;
+        if (updated) {
+          this.opnameSession = updated;
+          this.opnameCounts = buildOpnameCountDraft(updated.items);
+        }
+        this.opnameRecountSelection = [];
+        this.opnameRecountNote = '';
+        this.pushToast('Permintaan hitung ulang dikirim ke petugas.');
+        this.loadOpnameAgenda();
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal meminta hitung ulang.');
+      } finally {
+        this.opnameSaving = false;
+      }
+    },
+
+    openOpnameApproveDialog() {
+      if (!this.opnameCanApprove || !this.opnameSession) return;
+      this.opnameApproveNote = '';
+      this.openDialog('opnameApproveDialog');
+    },
+
+    closeOpnameApproveDialog() {
+      this.closeDialog('opnameApproveDialog');
+    },
+
+    async approveOpname() {
+      const session = this.opnameSession;
+      if (!session || !this.opnameCanApprove || this.opnameSaving) return;
+      if (!this.opnameIsReview) {
+        this.pushToast('Hanya sesi yang menunggu review yang bisa disetujui.');
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        const res = await apiClient.approveOpnameSession(session.id, {
+          note: String(this.opnameApproveNote || '').trim(),
+        });
+        this.closeDialog('opnameApproveDialog');
+        const adjusted = Number(res?.adjusted_items || 0);
+        this.pushToast(`Stok ${session.location_name || 'rak'} disesuaikan (${adjusted} item).`);
+        this.closeOpnameSession();
+        this.loadOpnameAgenda();
+        if (this.dataSource === 'api' && this.apiAuthenticated) {
+          this._productsEtag = '';
+          this.syncApiCatalogAndCustomers();
+        }
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal menyetujui opname.');
+      } finally {
+        this.opnameSaving = false;
+      }
+    },
+
+    openOpnameLocationForm(mode = 'LOCATION', area = null) {
+      if (!this.opnameCanManageLocations) {
+        this.pushToast('Hanya Owner/Manager yang dapat menambah area atau lokasi.');
+        return;
+      }
+      this.opnameLocationForm = {
+        ...createEmptyOpnameLocationForm(),
+        mode: mode === 'AREA' ? 'AREA' : 'LOCATION',
+        area_id: String(area?.id || ''),
+      };
+      this.openDialog('opnameLocationDialog');
+    },
+
+    closeOpnameLocationForm() {
+      this.closeDialog('opnameLocationDialog');
+    },
+
+    async saveOpnameLocationEntry() {
+      const form = this.opnameLocationForm;
+      if (!form || this.opnameSaving) return;
+      form.error = '';
+      if (form.mode === 'AREA') {
+        const name = String(form.area_name || '').trim();
+        if (!name) {
+          form.error = 'Nama area utama wajib diisi.';
+          return;
+        }
+        this.opnameSaving = true;
+        try {
+          await apiClient.createLocationArea({
+            name,
+            sort_order: (this.opnameAreas || []).length + 1,
+          });
+          this.closeDialog('opnameLocationDialog');
+          this.pushToast(`Area ${name} ditambahkan.`);
+          this.loadOpnameAgenda();
+        } catch (err) {
+          form.error = err?.message || 'Gagal menambah area utama.';
+        } finally {
+          this.opnameSaving = false;
+        }
+        return;
+      }
+
+      const areaId = String(form.area_id || '').trim();
+      const code = String(form.code || '').trim();
+      const name = String(form.name || '').trim();
+      if (!areaId || !code || !name) {
+        form.error = 'Area, kode, dan nama titik simpan wajib diisi.';
+        return;
+      }
+      this.opnameSaving = true;
+      try {
+        await apiClient.createLocation({
+          area_id: areaId,
+          code,
+          name,
+          sort_order: 0,
+        });
+        this.closeDialog('opnameLocationDialog');
+        this.pushToast(`Lokasi ${name} ditambahkan.`);
+        this.loadOpnameAgenda();
+      } catch (err) {
+        form.error = err?.message || 'Gagal menambah titik simpan.';
+      } finally {
+        this.opnameSaving = false;
       }
     },
   };

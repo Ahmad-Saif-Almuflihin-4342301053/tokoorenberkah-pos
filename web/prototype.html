@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261220l">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261221a">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261220l"></script>
+  <script type="module" src="./static/js/app.js?v=20261221a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -1688,6 +1688,9 @@
                                   <template x-if="p.is_active === false">
                                     <span class="rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
                                   </template>
+                                  <template x-if="productLayerCount(p) > 1">
+                                    <span class="rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-body)]" x-text="productLayerCount(p) + ' Lapis'"></span>
+                                  </template>
                                 </div>
                               </div>
                               <!-- Desktop alias subtitle -->
@@ -1719,6 +1722,9 @@
                         <div class="hidden flex-wrap items-center justify-end gap-x-2 gap-y-1 pl-3 lg:col-span-1 lg:flex">
                           <template x-if="p.is_active === false">
                             <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
+                          </template>
+                          <template x-if="productLayerCount(p) > 1">
+                            <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-body)]" x-text="productLayerCount(p) + ' Lapis'"></span>
                           </template>
                           <template x-if="p.is_active !== false">
                             <button type="button" @click.stop="openQuickCheckDialog(p, 'catalog_quick_check')" :class="isUnaudited(p) ? 'text-[var(--status-pending)]' : 'text-[var(--text-muted)]'" class="cursor-pointer whitespace-nowrap text-[10px] font-semibold hover:underline" x-text="isUnaudited(p) ? 'Belum Dicek' : 'Sudah Dicek'"></button>
@@ -1845,6 +1851,9 @@
                       </div>
                       <div class="flex items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]">
                         <strong :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="truncate tabular-nums" x-text="formatStockBreakdown(p)"></strong>
+                        <template x-if="productLayerCount(p) > 1">
+                          <span class="shrink-0 rounded-full bg-[var(--canvas-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]" x-text="productLayerCount(p) + ' Lapis'"></span>
+                        </template>
                         <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]" x-text="productHasPriceAlert(p.id) ? 'Cek' : p.rack" :class="productHasPriceAlert(p.id) ? 'font-bold text-[var(--status-pending)]' : ''"></span>
                       </div>
                     </button>
@@ -3079,21 +3088,284 @@
           </template>
 
           <!-- ======================================================= -->
-          <!-- TAB STOK OPNAME (Shell siap Phase 2)                    -->
+          <!-- TAB STOK OPNAME PER RAK (Phase 2A frontend)              -->
           <!-- ======================================================= -->
           <template x-if="(can('can_submit_blind_opname') || can('can_approve_opname')) && activeTab === 'opname'">
             <section aria-labelledby="h-opname" class="space-y-6">
               <div class="flex items-start justify-between gap-3 pt-0.5">
                 <div class="min-w-0">
                   <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Gudang &amp; Kulakan</p>
-                  <h1 id="h-opname" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Stok Opname</h1>
-                  <p class="mt-0.5 text-xs text-[var(--text-muted)]">Pengecekan fisik per rak, multi-lapisan stok, dan mode hitung buta.</p>
+                  <h1 id="h-opname" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="opnameSessionOpen ? (opnameSession?.location_name || 'Stok Opname') : 'Stok Opname'"></h1>
+                  <p class="mt-0.5 text-xs text-[var(--text-muted)]" x-text="opnameSessionOpen ? ((opnameSession?.area_name || 'Tanpa area') + ' · ' + (opnameSession?.location_code || '-') + ' · ' + opnameStatusLabel(opnameSessionStatus)) : 'Pengecekan fisik per rak, multi-lapisan stok, dan mode hitung buta.'"></p>
                 </div>
-                <button type="button" @click="openMobileDrawer()" class="min-h-[38px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    x-show="opnameSessionOpen"
+                    @click="closeOpnameSession()"
+                    class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">
+                    ‹ Agenda
+                  </button>
+                  <button type="button" @click="openMobileDrawer()" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
+                </div>
               </div>
-              <div class="border-y border-[var(--border-subtle)] py-12 text-center">
-                <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada sesi opname aktif</p>
-                <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Modul opname per rak dengan progress cek fisik dan persetujuan selisih hadir di Phase 2.</p>
+
+              <!-- AGENDA LOKASI 2 LAPIS -->
+              <div x-show="!opnameSessionOpen" class="space-y-5">
+                <template x-if="opnameLoading">
+                  <div class="border-y border-[var(--border-subtle)] py-10 text-center text-xs text-[var(--text-muted)]">Memuat agenda opname…</div>
+                </template>
+
+                <template x-if="!opnameLoading && opnameError">
+                  <div class="border-y border-[var(--border-subtle)] py-10 text-center">
+                    <p class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="opnameError"></p>
+                    <button type="button" @click="loadOpnameAgenda()" class="mt-3 min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)]">Coba lagi</button>
+                  </div>
+                </template>
+
+                <template x-if="!opnameLoading && !opnameError && opnameLoaded && opnameAreas.length === 0">
+                  <div class="border-y border-[var(--border-subtle)] py-12 text-center">
+                    <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada area atau lokasi penyimpanan</p>
+                    <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Tambahkan Area Utama lalu Titik Simpan (rak) untuk mulai menghitung stok fisik.</p>
+                    <template x-if="opnameCanManageLocations">
+                      <button type="button" @click="openOpnameLocationForm('AREA')" class="mt-4 min-h-[42px] rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] hover:bg-[#8FE05E]">+ Tambah Area Utama</button>
+                    </template>
+                  </div>
+                </template>
+
+                <template x-if="!opnameLoading && !opnameError && opnameAreas.length > 0">
+                  <div class="space-y-6">
+                    <template x-if="opnameCanManageLocations">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" @click="openOpnameLocationForm('AREA')" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">+ Area Utama</button>
+                        <button type="button" @click="openOpnameLocationForm('LOCATION', opnameAreas[0])" class="min-h-[38px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)]">+ Titik Simpan</button>
+                      </div>
+                    </template>
+
+                    <template x-for="area in opnameAreas" :key="area.id">
+                      <div class="space-y-2">
+                        <div class="flex items-baseline justify-between gap-2 border-b border-[var(--border-subtle)] pb-1.5">
+                          <h2 class="text-sm font-bold text-[var(--text-primary)]" x-text="area.name"></h2>
+                          <span class="text-[11px] text-[var(--text-muted)]" x-text="(area.locations?.length || 0) + ' titik simpan'"></span>
+                        </div>
+                        <template x-if="!area.locations || area.locations.length === 0">
+                          <p class="py-2 text-xs text-[var(--text-muted)]">Belum ada titik simpan di area ini.</p>
+                        </template>
+                        <ul class="divide-y divide-[var(--border-subtle)]">
+                          <template x-for="loc in (area.locations || [])" :key="loc.id">
+                            <li class="flex flex-wrap items-center justify-between gap-2 py-3">
+                              <div class="min-w-0">
+                                <p class="truncate text-sm font-semibold text-[var(--text-primary)]" x-text="loc.name"></p>
+                                <p class="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                                  <span class="font-mono" x-text="loc.code"></span>
+                                  <span> · </span>
+                                  <span x-text="Number(loc.sku_count || 0) + ' SKU'"></span>
+                                  <span> · </span>
+                                  <span x-text="opnameAgeLabel(loc)"></span>
+                                </p>
+                              </div>
+                              <div class="flex shrink-0 items-center gap-2">
+                                <span
+                                  x-show="opnameActiveSessionFor(loc)"
+                                  class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold text-[var(--status-pending)]"
+                                  x-text="opnameStatusLabel(opnameActiveSessionFor(loc)?.status)"></span>
+                                <span x-show="opnameLocationLocked(loc)" class="text-[10px] font-semibold text-[var(--text-muted)]">Sedang dihitung petugas lain</span>
+                                <button
+                                  type="button"
+                                  :disabled="opnameSaving || opnameLocationLocked(loc)"
+                                  @click="startOpname(loc)"
+                                  class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50"
+                                  x-text="opnameActiveSessionFor(loc) ? 'Lanjutkan Opname' : 'Mulai Opname'"></button>
+                              </div>
+                            </li>
+                          </template>
+                        </ul>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+
+              <!-- SESI OPNAME: HITUNG FISIK / REVIEW -->
+              <div x-show="opnameSessionOpen && opnameSession" class="space-y-5">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+                    <span x-text="opnameProgressCounted + ' / ' + opnameProgressTotal + ' dicek'"></span>
+                    <span x-text="opnameProgressPercent + '%'"></span>
+                  </div>
+                  <div class="h-1.5 overflow-hidden rounded-full bg-[var(--canvas-subtle)]">
+                    <div class="h-full rounded-full bg-[#9FE870] transition-all" :style="'width:' + opnameProgressPercent + '%'"></div>
+                  </div>
+                </div>
+
+                <template x-if="!opnameCanApprove">
+                  <p class="border-l-2 border-[var(--border-strong)] pl-3 text-[11px] text-[var(--text-muted)]">Mode hitung buta: stok sistem, HPP, dan nilai selisih tidak ditampilkan. Isi jumlah fisik sesuai hasil hitung di rak.</p>
+                </template>
+
+                <template x-if="opnameSessionStatus === 'NEEDS_RECOUNT'">
+                  <p class="border-l-2 border-[var(--status-pending)] pl-3 text-[11px] font-semibold text-[var(--status-pending)]">Owner/Manager meminta hitung ulang. Periksa item bertanda di bawah lalu kirim ulang untuk review.</p>
+                </template>
+
+                <!-- MODE HITUNG FISIK -->
+                <template x-if="opnameIsCounting">
+                  <div class="space-y-3">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h2 class="text-sm font-bold text-[var(--text-primary)]">Hitung Fisik per Lapisan</h2>
+                      <span class="text-[11px] text-[var(--text-muted)]" x-text="(opnameSession.items?.length || 0) + ' item'"></span>
+                    </div>
+
+                    <template x-if="!opnameSession.items || opnameSession.items.length === 0">
+                      <p class="border-y border-[var(--border-subtle)] py-8 text-center text-xs text-[var(--text-muted)]">Tidak ada lapisan stok aktif di rak ini.</p>
+                    </template>
+
+                    <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                      <template x-for="item in (opnameSession.items || [])" :key="item.id">
+                        <div class="py-3">
+                          <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <p class="truncate text-sm font-semibold text-[var(--text-primary)]" x-text="item.product_name"></p>
+                              <p class="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                                <span class="font-mono" x-text="item.layer_label || 'Lapisan utama'"></span>
+                                <template x-if="opnameCanApprove">
+                                  <span>
+                                    <span> · </span>
+                                    <span x-text="'Sistem ' + formatOpnameQty(item.system_qty) + ' ' + (item.base_unit || '')"></span>
+                                  </span>
+                                </template>
+                              </p>
+                              <template x-if="item.recount_requested">
+                                <p class="mt-1 text-[11px] font-semibold text-[var(--status-pending)]" x-text="item.owner_note ? 'Minta hitung ulang: ' + item.owner_note : 'Minta hitung ulang'"></p>
+                              </template>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-2">
+                              <label class="text-[10px] font-medium text-[var(--text-muted)]" :for="'opname-qty-' + item.id">Qty fisik</label>
+                              <input
+                                :id="'opname-qty-' + item.id"
+                                type="text"
+                                inputmode="decimal"
+                                x-model="opnameCounts[item.id].counted_qty"
+                                placeholder="0"
+                                class="min-h-[42px] w-24 rounded-2xl bg-[var(--canvas-subtle)] px-3 text-right text-sm tabular-nums">
+                              <span class="w-10 text-[10px] text-[var(--text-muted)]" x-text="item.base_unit"></span>
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            x-model="opnameCounts[item.id].reason"
+                            placeholder="Catatan alasan (mis. rusak, susut, salah taruh)"
+                            :aria-label="'Alasan hitung ' + item.product_name"
+                            class="mt-2 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-[11px]">
+                        </div>
+                      </template>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        :disabled="opnameSaving"
+                        @click="saveOpnameDraft()"
+                        class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] disabled:pointer-events-none disabled:opacity-50">
+                        <span x-text="opnameSaving ? 'Menyimpan…' : 'Simpan Draft'"></span>
+                      </button>
+                      <button
+                        type="button"
+                        :disabled="opnameSaving"
+                        @click="submitOpnameForReview()"
+                        class="min-h-[42px] rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+                        <span x-text="opnameSaving ? 'Memproses…' : 'Kirim untuk Review'"></span>
+                      </button>
+                    </div>
+                  </div>
+                </template>
+
+                <!-- MODE REVIEW MENUNGGU_REVIEW -->
+                <template x-if="opnameIsReview">
+                  <div class="space-y-3">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h2 class="text-sm font-bold text-[var(--text-primary)]">Review Selisih Opname</h2>
+                      <span class="text-[11px] text-[var(--text-muted)]" x-text="(opnameSession.items?.length || 0) + ' item'"></span>
+                    </div>
+
+                    <template x-if="!opnameCanApprove">
+                      <p class="border-y border-[var(--border-subtle)] py-8 text-center text-xs text-[var(--text-muted)]">Hitungan sudah dikirim. Menunggu persetujuan Owner/Manager.</p>
+                    </template>
+
+                    <ul class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                      <template x-for="item in (opnameSession.items || [])" :key="'rev-' + item.id">
+                        <li class="py-3">
+                          <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <p class="truncate text-sm font-semibold text-[var(--text-primary)]" x-text="item.product_name"></p>
+                              <p class="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                                <span class="font-mono" x-text="item.layer_label || 'Lapisan utama'"></span>
+                              </p>
+                              <p x-show="item.reason" class="mt-0.5 text-[11px] text-[var(--text-muted)]" x-text="'Alasan: ' + item.reason"></p>
+                              <template x-if="item.recount_requested">
+                                <p class="mt-0.5 text-[11px] font-semibold text-[var(--status-pending)]" x-text="item.owner_note ? 'Minta hitung ulang: ' + item.owner_note : 'Minta hitung ulang'"></p>
+                              </template>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[11px] tabular-nums">
+                              <span class="text-[var(--text-muted)]">Fisik <strong class="text-[var(--text-primary)]" x-text="formatOpnameQty(item.counted_qty) + ' ' + (item.base_unit || '')"></strong></span>
+                              <template x-if="opnameCanApprove">
+                                <span class="text-[var(--text-muted)]">Sistem <strong class="text-[var(--text-primary)]" x-text="formatOpnameQty(item.system_qty)"></strong></span>
+                              </template>
+                              <template x-if="opnameCanApprove">
+                                <span :class="Number(item.delta) === 0 ? 'text-[var(--text-muted)]' : 'text-[var(--status-unpaid)]'">Selisih <strong x-text="formatOpnameDelta(item.delta)"></strong></span>
+                              </template>
+                              <template x-if="opnameCanApprove && can('can_view_cost_and_profit')">
+                                <span class="text-[var(--text-muted)]" data-clarity-mask="true">Nilai <strong class="text-[var(--text-primary)]" x-text="formatRp(item.value_delta || 0)"></strong></span>
+                              </template>
+                            </div>
+                          </div>
+                          <template x-if="opnameCanApprove">
+                            <label class="mt-2 flex min-h-[34px] cursor-pointer items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                              <input
+                                type="checkbox"
+                                :checked="opnameRecountSelection.includes(String(item.id))"
+                                @change="toggleOpnameRecountItem(item.id)"
+                                class="h-4 w-4 rounded border-[var(--border-strong)]">
+                              Minta hitung ulang item ini
+                            </label>
+                          </template>
+                        </li>
+                      </template>
+                    </ul>
+
+                    <template x-if="opnameCanApprove">
+                      <div class="space-y-3 pt-1">
+                        <div>
+                          <label for="opname-recount-note" class="block text-xs font-medium text-[var(--text-muted)]">Catatan hitung ulang (opsional)</label>
+                          <input
+                            id="opname-recount-note"
+                            x-model="opnameRecountNote"
+                            type="text"
+                            placeholder="mis. hitung ulang baris atas rak"
+                            class="mt-1 min-h-[42px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            :disabled="opnameSaving || opnameRecountSelection.length === 0"
+                            @click="requestOpnameRecount()"
+                            class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--border-subtle)] disabled:pointer-events-none disabled:opacity-50">
+                            Minta Hitung Ulang
+                          </button>
+                          <button
+                            type="button"
+                            :disabled="opnameSaving"
+                            @click="openOpnameApproveDialog()"
+                            class="min-h-[42px] rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+                            Setujui &amp; Sesuaikan Stok
+                          </button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+
+                <template x-if="opnameSessionStatus === 'APPROVED'">
+                  <p class="border-y border-[var(--border-subtle)] py-8 text-center text-xs text-[var(--text-muted)]">Sesi opname ini sudah disetujui dan stok telah disesuaikan.</p>
+                </template>
               </div>
             </section>
           </template>
@@ -6577,6 +6849,97 @@
           </button>
         </div>
       </div>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- DIALOG TAMBAH AREA UTAMA / TITIK SIMPAN (Phase 2A)          -->
+    <!-- =========================================================== -->
+    <dialog x-ref="opnameLocationDialog" closedby="any" aria-labelledby="opname-loc-title" class="wise-sheet wise-modal-compact">
+      <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+        <h1 id="opname-loc-title" class="text-base font-bold" x-text="opnameLocationForm.mode === 'AREA' ? 'Tambah Area Utama' : 'Tambah Titik Simpan'"></h1>
+        <button type="button" @click="closeOpnameLocationForm()" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
+      </div>
+      <form @submit.prevent="saveOpnameLocationEntry()" class="space-y-3 p-5">
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            :class="opnameLocationForm.mode === 'AREA' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)]'"
+            @click="opnameLocationForm.mode = 'AREA'; opnameLocationForm.error = ''"
+            class="min-h-[42px] rounded-full text-xs font-bold">Area Utama</button>
+          <button
+            type="button"
+            :class="opnameLocationForm.mode === 'LOCATION' ? 'bg-[#163300] text-white' : 'bg-[var(--canvas-subtle)] text-[var(--text-primary)]'"
+            @click="opnameLocationForm.mode = 'LOCATION'; opnameLocationForm.error = ''"
+            class="min-h-[42px] rounded-full text-xs font-bold">Titik Simpan</button>
+        </div>
+        <template x-if="opnameLocationForm.mode === 'AREA'">
+          <div>
+            <label for="opname-area-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Area Utama *</label>
+            <input id="opname-area-name" x-model="opnameLocationForm.area_name" type="text" required placeholder="Contoh: Gudang Depan" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+          </div>
+        </template>
+        <template x-if="opnameLocationForm.mode === 'LOCATION'">
+          <div class="space-y-3">
+            <div>
+              <label for="opname-loc-area" class="block text-xs font-medium text-[var(--text-muted)]">Area Utama *</label>
+              <select id="opname-loc-area" x-model="opnameLocationForm.area_id" required class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+                <option value="">Pilih area…</option>
+                <template x-for="area in opnameAreas" :key="'loc-opt-' + area.id">
+                  <option :value="area.id" x-text="area.name"></option>
+                </template>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="opname-loc-code" class="block text-xs font-medium text-[var(--text-muted)]">Kode *</label>
+                <input id="opname-loc-code" x-model="opnameLocationForm.code" type="text" required placeholder="RAK-A1" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+              </div>
+              <div>
+                <label for="opname-loc-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama *</label>
+                <input id="opname-loc-name" x-model="opnameLocationForm.name" type="text" required placeholder="Rak A1" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+              </div>
+            </div>
+          </div>
+        </template>
+        <p x-show="opnameLocationForm.error" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="opnameLocationForm.error"></p>
+        <button
+          type="submit"
+          :disabled="opnameSaving"
+          class="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300] disabled:pointer-events-none disabled:opacity-50">
+          <svg x-show="opnameSaving" class="h-4 w-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+          <span x-text="opnameSaving ? 'Menyimpan…' : 'Simpan'"></span>
+        </button>
+      </form>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- DIALOG KONFIRMASI PERSETUJUAN OPNAME (Phase 2A)             -->
+    <!-- =========================================================== -->
+    <dialog x-ref="opnameApproveDialog" closedby="any" aria-labelledby="opname-approve-title" class="wise-sheet wise-modal-compact">
+      <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+        <h1 id="opname-approve-title" class="text-base font-bold">Setujui Opname</h1>
+        <button type="button" @click="closeOpnameApproveDialog()" class="min-h-[36px] px-2 text-sm text-[var(--text-muted)]">Tutup</button>
+      </div>
+      <form @submit.prevent="approveOpname()" class="space-y-3 p-5">
+        <p class="text-xs text-[var(--text-muted)]">
+          Stok sistem rak <strong class="text-[var(--text-primary)]" x-text="opnameSession?.location_name || '-'"></strong> akan disesuaikan ke jumlah fisik yang dihitung
+          (<span x-text="opnameProgressCounted + ' / ' + opnameProgressTotal + ' item'"></span>). Tindakan ini mencatat mutasi penyesuaian.
+        </p>
+        <div>
+          <label for="opname-approve-note" class="block text-xs font-medium text-[var(--text-muted)]">Catatan persetujuan (opsional)</label>
+          <input id="opname-approve-note" x-model="opnameApproveNote" type="text" placeholder="mis. sudah diverifikasi ulang" class="mt-1 min-h-[42px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 text-sm">
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" @click="closeOpnameApproveDialog()" class="min-h-[42px] rounded-full bg-[var(--canvas-subtle)] px-4 text-xs font-bold text-[var(--text-primary)]">Batal</button>
+          <button
+            type="submit"
+            :disabled="opnameSaving"
+            class="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+            <svg x-show="opnameSaving" class="h-4 w-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+            <span x-text="opnameSaving ? 'Memproses…' : 'Setujui & Sesuaikan Stok'"></span>
+          </button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Hidden Thermal Print (58mm / 80mm) -->
