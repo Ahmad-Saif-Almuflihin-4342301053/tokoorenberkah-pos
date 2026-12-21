@@ -141,14 +141,76 @@ export const STORE_UNITS = Object.freeze([
   'TUMPUK',
 ]);
 
+export function setBaseUnitRow(form, idx) {
+  if (!form || !Array.isArray(form.units) || idx < 0 || idx >= form.units.length) return;
+  const target = form.units[idx];
+  const rawTargetOrig = Number(String(target._orig_conversion ?? target.conversion ?? 1).replace(',', '.'));
+  const factor = Number.isFinite(rawTargetOrig) && rawTargetOrig > 0 ? rawTargetOrig : 1;
+  form.units.forEach((row, i) => {
+    const isBase = i === idx;
+    row.is_base = isBase;
+    if (row._orig_conversion === undefined) {
+      const c = Number(String(row.conversion ?? 1).replace(',', '.'));
+      row._orig_conversion = Number.isFinite(c) && c > 0 ? c : 1;
+    }
+    if (isBase) {
+      row.conversion = '1';
+    } else if (factor > 0) {
+      row.conversion = String(roundQty(Number(row._orig_conversion) / factor));
+    }
+  });
+}
+
+export function computeBaseUnitSwitchMeta(form) {
+  if (!form || !Array.isArray(form.units) || form.units.length === 0) {
+    return {
+      changed: false,
+      converted: false,
+      factor: 1,
+      oldBaseUnit: '',
+      newBaseUnit: '',
+      previewStock: 0,
+      previewCost: 0,
+    };
+  }
+  const oldBaseUnit = String(form.orig_base_unit || form.base_unit || '').trim().toUpperCase();
+  const baseRow = form.units.find((u) => u.is_base === true) || form.units[0];
+  const newBaseUnit = String(baseRow?.unit || '').trim().toUpperCase();
+  const rawOrigConv = Number(String(baseRow?._orig_conversion ?? baseRow?.conversion ?? 1).replace(',', '.'));
+  const factor = Number.isFinite(rawOrigConv) && rawOrigConv > 0 ? rawOrigConv : 1;
+  const changed = Boolean(oldBaseUnit && newBaseUnit && oldBaseUnit !== newBaseUnit);
+  const converted = changed && Math.abs(factor - 1) > 0.0001;
+  const origStock = Number(form.orig_stock ?? form.stock ?? 0);
+  const origCost = Number(form.orig_cost_price ?? parseRupiahInput(form.cost_price) ?? 0);
+  return {
+    changed,
+    converted,
+    factor: converted ? factor : 1,
+    oldBaseUnit,
+    newBaseUnit,
+    previewStock: converted ? roundQty(origStock / factor) : origStock,
+    previewCost: converted ? Math.round(origCost * factor) : origCost,
+  };
+}
+
 export function parseAndValidateUnits(unitRows) {
   if (!Array.isArray(unitRows) || unitRows.length === 0) {
     return { error: 'Minimal harus ada 1 satuan jual.', units: [], baseUnit: 'PCS' };
   }
 
+  const hasExplicitBase = unitRows.some((r) => typeof r.is_base === 'boolean');
+  if (hasExplicitBase) {
+    const baseCount = unitRows.filter((r) => r.is_base === true).length;
+    if (baseCount !== 1) {
+      return { error: 'Pilih tepat 1 satuan sebagai satuan dasar.', units: [], baseUnit: 'PCS' };
+    }
+  }
+
   const seen = new Set();
   const units = [];
-  const baseRow = unitRows.find((r) => roundQty(String(r.conversion ?? '1').replace(',', '.')) === 1);
+  const baseRow = hasExplicitBase
+    ? unitRows.find((r) => r.is_base === true)
+    : unitRows.find((r) => roundQty(String(r.conversion ?? '1').replace(',', '.')) === 1);
   const baseRetail = baseRow ? parseRupiahInput(baseRow.retail_price) : 0;
 
   for (let i = 0; i < unitRows.length; i += 1) {
@@ -5972,7 +6034,19 @@ export function createPosApp() {
 
     removeUnitRowFrom(form, idx) {
       if (!form || !Array.isArray(form.units) || form.units.length <= 1) return;
+      const wasBase = Boolean(form.units[idx]?.is_base);
       form.units.splice(idx, 1);
+      if (wasBase && form.units.length > 0) {
+        setBaseUnitRow(form, 0);
+      }
+    },
+
+    setBaseUnitRow(form, idx) {
+      setBaseUnitRow(form, idx);
+    },
+
+    computeBaseUnitSwitchMeta(form) {
+      return computeBaseUnitSwitchMeta(form);
     },
 
     // --- Product Photo (WebP Client-Side Compression) & Batch Row Helpers ---
@@ -6381,7 +6455,10 @@ export function createPosApp() {
         alias: product.alias || '',
         rack: product.rack || 'RAK A1',
         stock: product.stock,
+        orig_stock: Number(product.stock ?? 0),
+        orig_cost_price: Number(product.cost_price ?? 0),
         base_unit: product.base_unit,
+        orig_base_unit: String(product.base_unit || '').trim().toUpperCase(),
         cost_price: formatRupiahValue(product.cost_price ?? 0),
         min_stock: String(product.min_stock ?? 0),
         is_active: product.is_active !== false,
@@ -6390,15 +6467,21 @@ export function createPosApp() {
         photo_compressing: false,
         change_reason: '',
         batches: this.mapProductBatchesToForm(product.batches || [], product.cost_price),
-        units: product.units.map((u) => ({
-          unit: u.unit,
-          conversion: String(u.conversion ?? 1),
-          barcode: u.barcode || null,
-          retail_price: formatRupiahValue(u.retail_price ?? ''),
-          wholesale_min_qty: u.wholesale_min_qty ? String(u.wholesale_min_qty) : '',
-          wholesale_price: u.wholesale_price ? formatRupiahValue(u.wholesale_price) : '',
-          grosir_open: Boolean(u.wholesale_min_qty || u.wholesale_price),
-        })),
+        units: product.units.map((u, idx) => {
+          const origConv = Number(u.conversion ?? 1);
+          const isBase = String(u.unit || '').trim().toUpperCase() === String(product.base_unit || '').trim().toUpperCase() || (idx === 0 && origConv === 1);
+          return {
+            unit: u.unit,
+            conversion: String(u.conversion ?? 1),
+            _orig_conversion: Number.isFinite(origConv) && origConv > 0 ? origConv : 1,
+            is_base: isBase,
+            barcode: u.barcode || null,
+            retail_price: formatRupiahValue(u.retail_price ?? ''),
+            wholesale_min_qty: u.wholesale_min_qty ? String(u.wholesale_min_qty) : '',
+            wholesale_price: u.wholesale_price ? formatRupiahValue(u.wholesale_price) : '',
+            grosir_open: Boolean(u.wholesale_min_qty || u.wholesale_price),
+          };
+        }),
         error: '',
       };
       this.openDialog('editProductDialog');
@@ -6496,33 +6579,41 @@ export function createPosApp() {
 
       const draft = this.validateEditProductDraft(f, prod);
       if (!draft) return;
-      const guard = this.batchGuardState(draft.nextBatches, draft.cost, prod);
-      if (guard.blocked) {
-        f.error = guard.message;
-        return;
-      }
-      if (guard.needsReason && !String(f.change_reason || '').trim()) {
-        this.openBatchAdjustReasonDialog();
-        return;
+      const baseMeta = computeBaseUnitSwitchMeta(f);
+      if (!baseMeta.converted) {
+        const guard = this.batchGuardState(draft.nextBatches, draft.cost, prod);
+        if (guard.blocked) {
+          f.error = guard.message;
+          return;
+        }
+        if (guard.needsReason && !String(f.change_reason || '').trim()) {
+          this.openBatchAdjustReasonDialog();
+          return;
+        }
       }
 
       this.withSubmitLock(async () => {
         if (this.dataSource === 'api' && this.apiAuthenticated) {
           try {
             const photoUrl = await apiClient.uploadDataUrlMedia(f.photo_url, 'product.webp');
-            const updated = await apiClient.updateProduct(prod.id, {
+            const payload = {
               alias: f.alias.trim(),
               name: draft.name,
               rack: draft.rack,
+              base_unit: baseMeta.newBaseUnit || draft.parsedUnits.baseUnit,
               cost_price: draft.cost,
               min_stock: draft.minStock,
               track_expiry: draft.nextTrackExpiry,
               photo_url: photoUrl,
               is_active: f.is_active,
               units: draft.parsedUnits.units,
-              batches: draft.nextBatches,
+              batches: baseMeta.converted ? [] : draft.nextBatches,
               change_reason: String(f.change_reason || '').trim(),
-            });
+            };
+            if (baseMeta.converted) {
+              payload.base_unit_conversion_factor = baseMeta.factor;
+            }
+            const updated = await apiClient.updateProduct(prod.id, payload);
             this.products = this.products.map((x) => (String(x.id) === String(updated.id) ? updated : x));
             if (this.activeProductDetail && String(this.activeProductDetail.id) === String(updated.id)) {
               this.activeProductDetail = updated;
