@@ -2026,6 +2026,7 @@ export function createPosApp() {
     // Owner: Complete Edit Product modal (dynamic multi-unit + expiry batches + optional WebP photo)
     editProductTab: 'info',
     editSaveMenuOpen: false,
+    expandedEditBatchKey: null,
     editProductForm: {
       id: null,
       sku: '',
@@ -6086,6 +6087,27 @@ export function createPosApp() {
       return this.isStoredBatch(batch) ? 'Tanpa faktur' : '';
     },
 
+    batchReceivedDate(batch) {
+      const raw = String(batch?.received_at || batch?.purchase_date || '').trim();
+      return raw ? formatShortDate(raw) : '—';
+    },
+
+    editBatchKey(row) {
+      const code = String(row?.b?.code || '').trim();
+      return code ? code : `draft-${row?.idx ?? 0}`;
+    },
+
+    isEditBatchExpanded(row) {
+      if (!this.isStoredBatch(row?.b)) return true;
+      return this.expandedEditBatchKey === this.editBatchKey(row);
+    },
+
+    toggleEditBatchRow(row) {
+      if (!this.isStoredBatch(row?.b)) return;
+      const key = this.editBatchKey(row);
+      this.expandedEditBatchKey = this.expandedEditBatchKey === key ? null : key;
+    },
+
     editBatchRows() {
       return (this.editProductForm?.batches || []).map((b, idx) => ({ b, idx }));
     },
@@ -6336,6 +6358,7 @@ export function createPosApp() {
       this.loadProductFieldChanges(product);
       this.editProductTab = 'info';
       this.editSaveMenuOpen = false;
+      this.expandedEditBatchKey = null;
       this.editBatchDeleteForm = { index: -1, code: '', reason: '', error: '' };
       this.batchAdjustReasonForm = { reason: '', error: '' };
       this.editProductForm = {
