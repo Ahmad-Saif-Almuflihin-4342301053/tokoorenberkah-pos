@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261221b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261221c">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261221b"></script>
+  <script type="module" src="./static/js/app.js?v=20261221c"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -1710,12 +1710,12 @@
                         </div>
 
                         <!-- Desktop Columns: Rak | Harga Jual | Stok | Status -->
-                        <button type="button" @click="selectProduct(p)" class="hidden cursor-pointer text-left font-mono text-xs font-bold text-[var(--text-body)] lg:col-span-2 lg:block" x-text="p.rack"></button>
-                        <button type="button" @click="selectProduct(p)" class="hidden cursor-pointer text-right text-xs tabular-nums lg:col-span-2 lg:block">
+                        <div class="hidden text-left font-mono text-xs font-bold text-[var(--text-body)] lg:col-span-2 lg:block" x-text="p.rack"></div>
+                        <div class="hidden text-right text-xs tabular-nums lg:col-span-2 lg:block">
                           <span class="font-bold text-[var(--text-primary)]" x-text="primaryUnitPrice(p).priceText"></span>
                           <span class="text-[var(--text-muted)]" x-text="primaryUnitPrice(p).unitText"></span>
-                        </button>
-                        <button type="button" @click="selectProduct(p)" :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="hidden cursor-pointer text-right text-xs font-extrabold tabular-nums lg:col-span-2 lg:block" x-text="formatStockBreakdown(p)"></button>
+                        </div>
+                        <div :class="p.stock <= p.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="hidden text-right text-xs font-extrabold tabular-nums lg:col-span-2 lg:block" x-text="formatStockBreakdown(p)"></div>
                         <div class="hidden flex-wrap items-center justify-end gap-x-2 gap-y-1 pl-3 lg:col-span-1 lg:flex">
                           <template x-if="p.is_active === false">
                             <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">Arsip</span>
@@ -1731,9 +1731,6 @@
                           </template>
                           <template x-if="p.is_active !== false && !isUnaudited(p) && p.stock <= p.min_stock">
                             <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold text-[var(--status-unpaid)]">Stok Tipis</span>
-                          </template>
-                          <template x-if="p.is_active !== false && !isUnaudited(p) && p.stock > p.min_stock && (productNearestExpiryDays(p) === null || productNearestExpiryDays(p) > 30) && !productHasPriceAlert(p.id)">
-                            <span class="text-[11px] text-[var(--text-muted)]" aria-label="Stok aman">—</span>
                           </template>
                         </div>
                       </div>
@@ -5414,8 +5411,8 @@
           </div>
         </div>
       </div>
-      <form @submit.prevent="submitEditProduct()" class="flex min-h-0 flex-1 flex-col">
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <form @submit.prevent="submitEditProduct()" class="relative flex min-h-0 flex-1 flex-col">
+      <div class="min-h-0 flex-1 overflow-y-auto pb-28 lg:pb-24">
       <div class="mx-auto w-full max-w-[1140px] p-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
       <div class="space-y-4 lg:col-span-6">
         <div class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-4 py-2.5 text-xs">
@@ -5640,10 +5637,8 @@
       </div>
       </div>
       </div>
-      <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
-        <div class="mx-auto flex w-full max-w-[1140px] justify-end">
-          <button type="submit" class="min-h-[48px] w-full lg:w-auto lg:min-w-[220px] rounded-xl bg-[#9FE870] text-sm font-bold text-[#163300]">Simpan Perubahan Barang</button>
-        </div>
+      <div class="pointer-events-none absolute inset-x-5 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-20 flex justify-end lg:left-auto lg:right-8 lg:bottom-8">
+        <button type="submit" class="pointer-events-auto min-h-[48px] w-full sm:w-auto rounded-xl bg-[#9FE870] px-5 text-sm font-bold text-[#163300] shadow-lg shadow-black/10 lg:min-w-[220px]">Simpan Perubahan Barang</button>
       </div>
       </form>
     </dialog>

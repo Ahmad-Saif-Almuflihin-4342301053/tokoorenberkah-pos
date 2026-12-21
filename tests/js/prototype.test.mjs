@@ -2466,6 +2466,9 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   const barangRowMatch = html.match(/<div @click="selectProduct\(p\)" class="flex cursor-pointer items-center gap-3 lg:grid lg:grid-cols-12/);
   assert.ok(barangRowMatch, 'Barang desktop 12-col row wrapper must have @click="selectProduct(p)"');
   assert.ok(html.includes('@click.stop="openPhotoLightbox(p)"'), 'Photo thumbnail must stop propagation');
+  assert.ok(!/<button[^>]*@click="selectProduct\(p\)"[^>]*class="hidden/.test(html), 'Kolom Rak/Harga/Stok tidak boleh berupa button dengan handler selectProduct ganda');
+  assert.ok(html.includes('<div class="hidden text-left font-mono text-xs font-bold text-[var(--text-body)] lg:col-span-2 lg:block" x-text="p.rack"></div>'), 'Kolom Rak desktop harus berupa div tanpa aksi ganda');
+  assert.ok(!html.includes('aria-label="Stok aman"'), 'Placeholder strip status kosong tidak boleh dirender');
 
   assert.equal(app.settingsTab, 'umum');
   const settingsTabMatch = html.match(/<template x-if="activeTab === 'pengaturan'">[\s\S]*?<\/section>\s*<\/template>/);
@@ -2480,4 +2483,11 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   const editHeader = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<form/);
   assert.ok(editHeader && editHeader[0].includes('text-lg leading-tight font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[22px]'));
   assert.ok(editHeader[0].includes('+ Stok<span class="hidden sm:inline"> Masuk</span>'));
+
+  const editForm = html.match(/<form @submit\.prevent="submitEditProduct\(\)"[\s\S]*?<\/form>/);
+  assert.ok(editForm, 'editProductDialog form must exist');
+  assert.ok(editForm[0].includes('overflow-y-auto pb-28 lg:pb-24'), 'Scroll area Edit Barang must reserve space for floating save button');
+  assert.ok(editForm[0].includes('pointer-events-none absolute inset-x-5'), 'Save footer must be a pointer-events-none overlay');
+  assert.ok(editForm[0].includes('pointer-events-auto min-h-[48px]'), 'Save button must remain clickable inside overlay');
+  assert.ok(editForm[0].includes('editProductForm.error'), 'Inline submit error must stay inside the form');
 });
