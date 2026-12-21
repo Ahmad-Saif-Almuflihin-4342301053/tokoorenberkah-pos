@@ -141,6 +141,17 @@ export const STORE_UNITS = Object.freeze([
   'TUMPUK',
 ]);
 
+export function wholesaleTotalPreview(unit) {
+  if (!unit) return '';
+  const minRaw = String(unit.wholesale_min_qty ?? '').trim().replace(',', '.');
+  const min = Number(minRaw);
+  const price = parseRupiahInput(unit.wholesale_price);
+  if (!Number.isFinite(min) || min <= 0 || price <= 0) return '';
+  const unitName = String(unit.unit || 'SATUAN').trim().toUpperCase() || 'SATUAN';
+  const total = Math.round(min * price);
+  return `Total ${minRaw} ${unitName} = ${formatRp(total)}`;
+}
+
 export function setBaseUnitRow(form, idx) {
   if (!form || !Array.isArray(form.units) || idx < 0 || idx >= form.units.length) return;
   const target = form.units[idx];
@@ -6021,9 +6032,12 @@ export function createPosApp() {
 
     addUnitRowTo(form) {
       if (!form || !Array.isArray(form.units)) return;
+      const isFirst = form.units.length === 0;
       form.units.push({
         unit: '',
-        conversion: '',
+        conversion: isFirst ? '1' : '',
+        is_base: isFirst,
+        _retail_auto: !isFirst,
         barcode: null,
         retail_price: '',
         wholesale_min_qty: '',
@@ -6284,19 +6298,66 @@ export function createPosApp() {
       return this.unitConversionValue(unit) === 1 ? 'Satuan Utama' : 'Satuan Tambahan';
     },
 
-    unitAutoPrice(unit) {
-      const units = this.editProductForm?.units || [];
+    unitAutoPrice(unit, form = this.editProductForm) {
+      const units = form?.units || [];
       const base =
-        units.find((u) => this.unitConversionValue(u) === 1) || units[0];
+        units.find((u) => u.is_base === true) ||
+        units.find((u) => this.unitConversionValue(u) === 1) ||
+        units[0];
       const baseRetail = base ? parseRupiahInput(base.retail_price) : 0;
       const conv = this.unitConversionValue(unit);
       if (!Number.isFinite(conv) || conv <= 0) return 0;
       return Math.round(baseRetail * conv);
     },
 
-    toggleUnitGrosir(unit) {
+    syncDerivedUnitPrices(form = this.editProductForm) {
+      if (!form || !Array.isArray(form.units)) return;
+      for (const u of form.units) {
+        if (!u.is_base && u._retail_auto) {
+          const auto = this.unitAutoPrice(u, form);
+          u.retail_price = auto > 0 ? formatRupiahValue(auto) : '';
+        }
+      }
+    },
+
+    onUnitRetailInput(form, unit, event) {
+      this.formatMoneyInput(unit, 'retail_price', event);
+      if (!unit.is_base) {
+        unit._retail_auto = false;
+      } else {
+        this.syncDerivedUnitPrices(form);
+      }
+    },
+
+    onUnitRetailBlur(form, unit) {
+      if (!unit.is_base && parseRupiahInput(unit.retail_price) <= 0) {
+        unit._retail_auto = true;
+        const auto = this.unitAutoPrice(unit, form);
+        unit.retail_price = auto > 0 ? formatRupiahValue(auto) : '';
+      }
+    },
+
+    wholesaleTotalPreview(unit) {
+      return wholesaleTotalPreview(unit);
+    },
+
+    toggleUnitGrosir(unit, form = this.editProductForm) {
       if (!unit) return;
-      unit.grosir_open = !unit.grosir_open;
+      const willOpen = !unit.grosir_open;
+      unit.grosir_open = willOpen;
+      if (willOpen) {
+        if (parseRupiahInput(unit.wholesale_price) <= 0) {
+          const effectiveRetail = parseRupiahInput(unit.retail_price) || this.unitAutoPrice(unit, form);
+          if (effectiveRetail > 0) {
+            unit.wholesale_price = formatRupiahValue(effectiveRetail);
+          }
+        }
+      } else {
+        const min = Number(String(unit.wholesale_min_qty ?? '').trim().replace(',', '.'));
+        if (!Number.isFinite(min) || min <= 0) {
+          unit.wholesale_price = '';
+        }
+      }
     },
 
     unitGrosirSummary(unit) {
@@ -6470,11 +6531,16 @@ export function createPosApp() {
         units: product.units.map((u, idx) => {
           const origConv = Number(u.conversion ?? 1);
           const isBase = String(u.unit || '').trim().toUpperCase() === String(product.base_unit || '').trim().toUpperCase() || (idx === 0 && origConv === 1);
+          const baseSrc = product.units.find((x) => String(x.unit || '').trim().toUpperCase() === String(product.base_unit || '').trim().toUpperCase()) || product.units[0];
+          const baseRetailNum = Number(baseSrc?.retail_price ?? 0);
+          const uRetailNum = Number(u.retail_price ?? 0);
+          const isAuto = !isBase && (uRetailNum <= 0 || uRetailNum === Math.round(baseRetailNum * origConv));
           return {
             unit: u.unit,
             conversion: String(u.conversion ?? 1),
             _orig_conversion: Number.isFinite(origConv) && origConv > 0 ? origConv : 1,
             is_base: isBase,
+            _retail_auto: isAuto,
             barcode: u.barcode || null,
             retail_price: formatRupiahValue(u.retail_price ?? ''),
             wholesale_min_qty: u.wholesale_min_qty ? String(u.wholesale_min_qty) : '',

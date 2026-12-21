@@ -56,6 +56,7 @@ import {
   buildOpnameCountDraft,
   setBaseUnitRow,
   computeBaseUnitSwitchMeta,
+  wholesaleTotalPreview,
 } from '../../web/static/js/app.js';
 import {
   PRINTER_PREFS_KEY,
@@ -2648,4 +2649,20 @@ test('setBaseUnitRow & computeBaseUnitSwitchMeta: tanpa rounding drift & deteksi
   assert.equal(metaRename.converted, false);
   assert.equal(metaRename.factor, 1);
   assert.equal(metaRename.newBaseUnit, 'BKS');
+});
+
+test('wholesaleTotalPreview & _retail_auto: hitung total grosir & pertahankan harga manual', () => {
+  assert.equal(
+    wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '3', wholesale_price: '1.710.000' }),
+    'Total 3 DUS = Rp 5.130.000'
+  );
+  assert.equal(wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '', wholesale_price: '1.710.000' }), '');
+  assert.equal(wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '3', wholesale_price: '' }), '');
+
+  const parsed = parseAndValidateUnits([
+    { unit: 'PCS', conversion: '1', is_base: true, retail_price: '1.500' },
+    { unit: 'DUS', conversion: '12', is_base: false, _retail_auto: false, retail_price: '16.500' },
+  ]);
+  assert.equal(parsed.error, '');
+  assert.equal(parsed.units[1].retail_price, 16500);
 });
