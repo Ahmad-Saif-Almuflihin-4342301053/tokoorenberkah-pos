@@ -5391,248 +5391,331 @@
 
     <!-- Owner Complete Edit Product Dialog (Editable Multi-Unit + Batch Guard) -->
     <dialog x-ref="editProductDialog" closedby="any" aria-labelledby="edit-prod-title" class="wise-sheet wise-modal-fullscreen">
-      <div class="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 sm:px-5">
-        <div class="mx-auto flex w-full max-w-[1140px] items-center gap-3">
-          <button type="button" @click="closeDialog('editProductDialog')" aria-label="Kembali" class="min-h-[36px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3 text-sm font-semibold text-[var(--text-primary)]">←<span class="hidden sm:inline"> Kembali</span></button>
-          <div class="min-w-0 flex-1">
-            <h1 id="edit-prod-title" class="truncate text-base leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-lg" x-text="editProductForm.name.trim() || 'Barang'"></h1>
-            <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())"></p>
-          </div>
-          <button
-            type="button"
-            @click="closeDialog('editProductDialog'); openStockInDialog(products.find(x => x.id === editProductForm.id))"
-            class="min-h-[34px] shrink-0 whitespace-nowrap rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-bold text-[var(--text-primary)]">
-            + Stok<span class="hidden sm:inline"> Masuk</span>
-          </button>
-        </div>
-      </div>
       <form @submit.prevent="submitEditProduct()" class="flex min-h-0 flex-1 flex-col">
-        <div class="min-h-0 flex-1 overflow-y-auto">
-          <div class="mx-auto grid w-full max-w-[1140px] grid-cols-1 gap-7 p-4 sm:p-5 lg:grid-cols-12 lg:gap-9">
+        <div class="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-2.5 sm:px-5">
+          <div class="mx-auto flex w-full max-w-4xl items-center gap-2.5">
+            <button
+              type="button"
+              @click="closeDialog('editProductDialog')"
+              aria-label="Kembali"
+              class="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-lg font-bold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+              ←
+            </button>
+            <div class="min-w-0 flex-1">
+              <h1 id="edit-prod-title" class="truncate text-base leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-lg" x-text="editProductForm.name.trim() || 'Barang'"></h1>
+              <p class="truncate text-xs tabular-nums text-[var(--text-muted)]" x-text="formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())"></p>
+            </div>
+            <div class="relative inline-flex shrink-0 items-stretch rounded-xl bg-[#9FE870] text-[#163300]" @click.outside="editSaveMenuOpen = false">
+              <button
+                type="submit"
+                :disabled="isSubmitting"
+                class="min-h-[40px] rounded-l-xl px-4 text-sm font-bold disabled:opacity-50"
+                x-text="isSubmitting ? 'Menyimpan...' : 'Simpan'">
+              </button>
+              <span class="my-2 w-px bg-[#163300]/20" aria-hidden="true"></span>
+              <button
+                type="button"
+                @click="editSaveMenuOpen = !editSaveMenuOpen"
+                :aria-expanded="editSaveMenuOpen"
+                aria-haspopup="menu"
+                aria-label="Menu aksi lainnya"
+                class="inline-flex min-h-[40px] min-w-[36px] items-center justify-center rounded-r-xl px-2 text-xs font-bold">
+                ▾
+              </button>
+              <div
+                x-show="editSaveMenuOpen"
+                x-cloak
+                role="menu"
+                class="absolute top-full right-0 z-50 mt-1.5 w-48 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] py-1 shadow-lg">
+                <button
+                  type="button"
+                  role="menuitem"
+                  @click="editSaveMenuOpen = false; closeDialog('editProductDialog'); openStockInDialog(products.find(x => x.id === editProductForm.id))"
+                  class="flex w-full items-center px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+                  + Stok Masuk
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  @click="editSaveMenuOpen = false; editProductForm.is_active = !editProductForm.is_active"
+                  :class="editProductForm.is_active ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'"
+                  class="flex w-full items-center px-3.5 py-2.5 text-left text-xs font-bold hover:bg-[var(--canvas-subtle)]"
+                  x-text="editProductForm.is_active ? 'Arsipkan' : 'Aktifkan Lagi'">
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
 
-            <!-- Kiri: identitas barang + batch stok -->
-            <div class="space-y-5 lg:col-span-6">
-              <div class="flex items-center gap-3">
-                <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--canvas-subtle)] text-[11px] font-semibold text-[var(--text-muted)]">
-                  <template x-if="editProductForm.photo_url">
-                    <img :src="editProductForm.photo_url" alt="Foto barang" class="h-full w-full object-cover">
-                  </template>
-                  <template x-if="!editProductForm.photo_url">
-                    <span>Foto</span>
-                  </template>
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <label class="inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)]">
-                      <span x-text="editProductForm.photo_compressing ? 'Memproses...' : (editProductForm.photo_url ? 'Ganti foto' : 'Pilih foto')"></span>
-                      <input type="file" accept="image/*" capture="environment" @change="handleProductPhotoChange($event, editProductForm)" class="visually-hidden">
-                    </label>
+        <div class="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 sm:px-5">
+          <div class="mx-auto flex w-full max-w-4xl items-center gap-6" role="tablist" aria-label="Bagian edit barang">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="editProductTab === 'info'"
+              @click="editProductTab = 'info'"
+              :class="editProductTab === 'info' ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+              class="min-h-[42px] border-b-2 text-xs font-bold whitespace-nowrap transition-colors">
+              Info &amp; Harga
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="editProductTab === 'stock'"
+              @click="editProductTab = 'stock'"
+              :class="editProductTab === 'stock' ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+              class="min-h-[42px] border-b-2 text-xs font-bold whitespace-nowrap transition-colors">
+              Stok &amp; Batch
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="editProductTab === 'history'"
+              @click="editProductTab = 'history'"
+              :class="editProductTab === 'history' ? 'border-[var(--text-primary)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+              class="min-h-[42px] border-b-2 text-xs font-bold whitespace-nowrap transition-colors">
+              Riwayat
+            </button>
+          </div>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:px-5">
+          <div class="mx-auto w-full max-w-4xl divide-y divide-[var(--border-subtle)]">
+            <template x-if="editProductForm.error">
+              <p role="alert" class="pb-3 text-xs font-semibold text-[var(--status-unpaid)]" x-text="editProductForm.error"></p>
+            </template>
+
+            <!-- Tab 1: Info & Harga -->
+            <div x-show="editProductTab === 'info'" class="divide-y divide-[var(--border-subtle)]">
+              <div class="space-y-4 pb-6">
+                <div class="flex items-center gap-3">
+                  <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--canvas-subtle)] text-[11px] font-semibold text-[var(--text-muted)]">
                     <template x-if="editProductForm.photo_url">
-                      <button type="button" @click="removeProductPhoto(editProductForm)" class="min-h-[34px] rounded-full px-2 text-xs font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                      <img :src="editProductForm.photo_url" alt="Foto barang" class="h-full w-full object-cover">
+                    </template>
+                    <template x-if="!editProductForm.photo_url">
+                      <span>Foto</span>
+                    </template>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <label class="inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-[var(--canvas-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+                        <span x-text="editProductForm.photo_compressing ? 'Memproses...' : (editProductForm.photo_url ? 'Ganti foto' : 'Pilih foto')"></span>
+                        <input type="file" accept="image/*" capture="environment" @change="handleProductPhotoChange($event, editProductForm)" class="visually-hidden">
+                      </label>
+                      <template x-if="editProductForm.photo_url">
+                        <button type="button" @click="removeProductPhoto(editProductForm)" class="min-h-[34px] rounded-full px-2 text-xs font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="ep-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Barang *</label>
+                  <input id="ep-name" x-model="editProductForm.name" type="text" required class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-medium">
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label for="ep-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode</label>
+                    <input id="ep-alias" x-model="editProductForm.alias" type="text" placeholder="Contoh: segitiga" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-medium">
+                  </div>
+                  <div class="relative" @click="openComboMenu('ep-rack')" @click.outside="closeComboMenu('ep-rack')">
+                    <label for="ep-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
+                    <div class="relative mt-1">
+                      <input id="ep-rack" x-model="editProductForm.rack" @focus="openComboMenu('ep-rack')" @input="onComboInput('ep-rack', $event.target.value)" @keydown.escape="closeComboMenu('ep-rack')" type="text" class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono text-sm font-medium uppercase">
+                      <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[var(--text-muted)]" aria-hidden="true">▾</span>
+                    </div>
+                    <template x-if="comboIsOpen('ep-rack')">
+                      <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                        <template x-for="rk in rackComboOptions('ep-rack')" :key="'ep-rk-' + rk">
+                          <button type="button" @click.stop="editProductForm.rack = rk; closeComboMenu('ep-rack')" class="block w-full px-3 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="rk"></button>
+                        </template>
+                        <template x-if="rackComboOptions('ep-rack').length === 0">
+                          <div class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik untuk membuat rak baru.</div>
+                        </template>
+                      </div>
                     </template>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <label for="ep-name" class="block text-xs font-medium text-[var(--text-muted)]">Nama Barang *</label>
-                <input id="ep-name" x-model="editProductForm.name" type="text" required class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-medium">
-              </div>
-
-              <div class="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label for="ep-alias" class="block text-xs font-medium text-[var(--text-muted)]">Kode</label>
-                  <input id="ep-alias" x-model="editProductForm.alias" type="text" placeholder="Contoh: segitiga" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-medium">
-                </div>
-                <div class="relative" @click="openComboMenu('ep-rack')" @click.outside="closeComboMenu('ep-rack')">
-                  <label for="ep-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
-                  <div class="relative mt-1">
-                    <input id="ep-rack" x-model="editProductForm.rack" @focus="openComboMenu('ep-rack')" @input="onComboInput('ep-rack', $event.target.value)" @keydown.escape="closeComboMenu('ep-rack')" type="text" class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono text-sm font-medium uppercase">
-                    <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[var(--text-muted)]" aria-hidden="true">▾</span>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]">Harga Modal (Rp)</label>
+                    <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
                   </div>
-                  <template x-if="comboIsOpen('ep-rack')">
-                    <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
-                      <template x-for="rk in rackComboOptions('ep-rack')" :key="'ep-rk-' + rk">
-                        <button type="button" @click.stop="editProductForm.rack = rk; closeComboMenu('ep-rack')" class="block w-full px-3 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="rk"></button>
-                      </template>
-                      <template x-if="rackComboOptions('ep-rack').length === 0">
-                        <div class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik untuk membuat rak baru.</div>
-                      </template>
-                    </div>
-                  </template>
+                  <div>
+                    <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Tipis</label>
+                    <input id="ep-min" x-model="editProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
+                  </div>
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]">Harga Modal (Rp)</label>
-                  <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
-                </div>
-                <div>
-                  <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Tipis</label>
-                  <input id="ep-min" x-model="editProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
-                </div>
-              </div>
-
-              <div class="space-y-3">
+              <div class="space-y-3 py-6">
                 <div class="flex items-center justify-between gap-2">
-                  <h2 class="text-sm font-bold text-[var(--text-primary)]">Batch Stok</h2>
-                  <button type="button" @click="addBatchRowTo(editProductForm)" class="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">+ Tambah batch</button>
-                </div>
-
-                <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                  <template x-for="row in editBatchOpenRows()" :key="'ep-batch-' + row.idx">
-                    <div class="space-y-2.5 py-3">
-                      <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="text-xs font-bold text-[var(--text-primary)]" x-text="batchDisplayCode(row.b)"></span>
-                            <template x-if="row.b.expiry_date">
-                              <span
-                                class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold"
-                                :class="batchStatusMeta(row.b, editProductForm.batches).tone === 'unpaid' ? 'text-[var(--status-unpaid)]' : batchStatusMeta(row.b, editProductForm.batches).tone === 'pending' ? 'text-[var(--status-pending)]' : batchStatusMeta(row.b, editProductForm.batches).tone === 'paid' ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'"
-                                x-text="batchStatusMeta(row.b, editProductForm.batches).tag">
-                              </span>
-                            </template>
-                          </div>
-                          <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
-                            <span x-show="batchSourceLine(row.b)" x-text="batchSourceLine(row.b)"></span>
-                            <a x-show="receiptLinkURL(row.b)" :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
-                          </div>
-                        </div>
-                        <div class="flex shrink-0 items-center gap-2">
-                          <template x-if="row.b.code && batchQtyValue(row.b) > 0">
-                            <button
-                              type="button"
-                              @click="openWriteOffDialog(products.find(x => x.id === editProductForm.id), row.b)"
-                              class="min-h-[28px] rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[11px] font-bold text-[var(--text-body)]">
-                              Rusak / Retur
-                            </button>
-                          </template>
-                          <template x-if="!isStoredBatch(row.b)">
-                            <button type="button" @click="requestBatchDelete(row.idx)" class="text-[11px] font-semibold text-[var(--text-muted)]">Hapus</button>
-                          </template>
-                          <template x-if="isBatchDeletable(row.b)">
-                            <button type="button" @click="requestBatchDelete(row.idx)" class="text-[11px] font-semibold text-[var(--status-unpaid)]">Hapus</button>
-                          </template>
-                        </div>
-                      </div>
-                      <div class="grid grid-cols-3 gap-2">
-                        <div>
-                          <label :for="'ep-b-exp-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">Kedaluwarsa</label>
-                          <input :id="'ep-b-exp-' + row.idx" x-model="row.b.expiry_date" type="date" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-sm font-medium">
-                        </div>
-                        <div>
-                          <label :for="'ep-b-qty-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
-                          <input :id="'ep-b-qty-' + row.idx" x-model="row.b.remaining_qty" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                        </div>
-                        <div>
-                          <label :for="'ep-b-cost-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">HPP</label>
-                          <input :id="'ep-b-cost-' + row.idx" x-model="row.b.unit_cost" @input="formatMoneyInput(row.b, 'unit_cost', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                        </div>
-                      </div>
-                      <input x-model="row.b.notes" type="text" placeholder="Catatan batch" class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-medium">
-                    </div>
-                  </template>
-                </div>
-
-                <template x-if="editBatchDoneRows().length > 0">
-                  <details class="rounded-xl bg-[var(--canvas-subtle)] px-3 py-2">
-                    <summary class="cursor-pointer text-xs font-semibold text-[var(--text-muted)]" x-text="'Batch habis (' + editBatchDoneRows().length + ')'"></summary>
-                    <div class="mt-1 divide-y divide-[var(--border-subtle)]">
-                      <template x-for="row in editBatchDoneRows()" :key="'ep-batch-done-' + row.idx">
-                        <div class="flex items-center justify-between gap-2 py-2 text-[11px]">
-                          <div class="min-w-0">
-                            <span class="font-semibold text-[var(--text-body)]" x-text="batchDisplayCode(row.b)"></span>
-                            <span class="text-[var(--text-muted)]" x-text="' · habis' + (row.b.expiry_date ? ' · EXP ' + row.b.expiry_date : '')"></span>
-                          </div>
-                          <div class="flex shrink-0 items-center gap-2">
-                            <a x-show="receiptLinkURL(row.b)" :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
-                            <button x-show="isBatchDeletable(row.b)" type="button" @click="requestBatchDelete(row.idx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
-                          </div>
-                        </div>
-                      </template>
-                    </div>
-                  </details>
-                </template>
-
-                <p x-show="editProductForm.batches.length === 0" class="text-xs text-[var(--text-muted)]">Belum ada batch. Catat stok awal lewat + Tambah batch.</p>
-              </div>
-            </div>
-
-            <!-- Kanan: satuan, harga, riwayat -->
-            <div class="space-y-5 lg:col-span-6">
-              <div class="space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <h2 class="text-sm font-bold text-[var(--text-primary)]">Satuan &amp; Harga Jual</h2>
+                  <h2 class="text-sm font-bold text-[var(--text-primary)]">Satuan &amp; Harga</h2>
                   <button type="button" @click="addUnitRowTo(editProductForm)" class="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">+ Tambah satuan</button>
                 </div>
 
-                <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                  <template x-for="(u, idx) in editProductForm.units" :key="'ep-unit-row-' + idx">
-                    <div class="space-y-2.5 py-3">
-                      <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold text-[var(--text-primary)]" x-text="unitRoleLabel(u)"></span>
-                        <template x-if="editProductForm.units.length > 1">
-                          <button type="button" @click="removeUnitRowFrom(editProductForm, idx)" class="text-[11px] font-semibold text-[var(--status-unpaid)]">Hapus</button>
-                        </template>
-                      </div>
-                      <div class="grid grid-cols-3 gap-2">
-                        <div class="relative" @click="openComboMenu('ep-unit-' + idx)" @click.outside="closeComboMenu('ep-unit-' + idx)">
-                          <label :for="'ep-u-name-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Nama Satuan *</label>
-                          <div class="relative mt-1">
-                            <input :id="'ep-u-name-' + idx" x-model="u.unit" @focus="openComboMenu('ep-unit-' + idx)" @input="onComboInput('ep-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ep-unit-' + idx)" type="text" class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 text-sm font-medium uppercase">
-                            <span class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[var(--text-muted)]" aria-hidden="true">▾</span>
-                          </div>
-                          <template x-if="comboIsOpen('ep-unit-' + idx)">
-                            <div class="absolute left-0 z-40 mt-1 max-h-48 w-40 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
-                              <template x-for="opt in unitComboOptions('ep-unit-' + idx, editProductForm)" :key="'ep-unit-opt-' + opt">
-                                <button type="button" @click.stop="u.unit = opt; closeComboMenu('ep-unit-' + idx)" class="block w-full px-3 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="opt"></button>
-                              </template>
-                              <template x-if="unitComboOptions('ep-unit-' + idx, editProductForm).length === 0">
-                                <div class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik untuk membuat satuan baru.</div>
+                <div class="overflow-x-auto">
+                  <table class="w-full min-w-[520px] border-collapse text-left">
+                    <thead>
+                      <tr class="border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-muted)]">
+                        <th class="pb-2 pr-2 font-semibold">Satuan</th>
+                        <th class="w-24 pb-2 pr-2 font-semibold">Isi</th>
+                        <th class="w-36 pb-2 pr-2 font-semibold">Harga Jual</th>
+                        <th class="w-36 pb-2 pr-2 font-semibold">Grosir</th>
+                        <th class="w-14 pb-2 text-right font-semibold"><span class="visually-hidden">Aksi</span></th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--border-subtle)]">
+                      <template x-for="(u, idx) in editProductForm.units" :key="'ep-unit-row-' + idx">
+                        <tr class="align-top">
+                          <td class="py-2.5 pr-2">
+                            <div class="relative" @click="openComboMenu('ep-unit-' + idx)" @click.outside="closeComboMenu('ep-unit-' + idx)">
+                              <div class="relative">
+                                <input :id="'ep-u-name-' + idx" aria-label="Nama Satuan" x-model="u.unit" @focus="openComboMenu('ep-unit-' + idx)" @input="onComboInput('ep-unit-' + idx, $event.target.value)" @keydown.escape="closeComboMenu('ep-unit-' + idx)" type="text" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-7 text-sm font-medium uppercase">
+                                <span class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[var(--text-muted)]" aria-hidden="true">▾</span>
+                              </div>
+                              <template x-if="comboIsOpen('ep-unit-' + idx)">
+                                <div class="absolute left-0 z-40 mt-1 max-h-48 w-40 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+                                  <template x-for="opt in unitComboOptions('ep-unit-' + idx, editProductForm)" :key="'ep-unit-opt-' + opt">
+                                    <button type="button" @click.stop="u.unit = opt; closeComboMenu('ep-unit-' + idx)" class="block w-full px-3 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="opt"></button>
+                                  </template>
+                                  <template x-if="unitComboOptions('ep-unit-' + idx, editProductForm).length === 0">
+                                    <div class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik untuk membuat satuan baru.</div>
+                                  </template>
+                                </div>
                               </template>
                             </div>
-                          </template>
-                        </div>
-                        <div>
-                          <label :for="'ep-u-conv-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Isi *</label>
-                          <input :id="'ep-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                        </div>
-                        <div>
-                          <label class="block text-xs font-medium text-[var(--text-muted)]" x-text="unitConversionValue(u) > 1 ? 'Harga Normal' : 'Harga Normal *'"></label>
-                          <template x-if="unitConversionValue(u) > 1">
-                            <div class="mt-1 flex min-h-[42px] items-center justify-between gap-2 rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums">
-                              <span class="text-sm font-semibold" x-text="formatRp(unitAutoPrice(u))"></span>
-                              <span class="text-[10px] font-semibold text-[var(--text-muted)]">otomatis</span>
+                          </td>
+                          <td class="py-2.5 pr-2">
+                            <input :id="'ep-u-conv-' + idx" aria-label="Isi" x-model="u.conversion" type="text" inputmode="decimal" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                          </td>
+                          <td class="py-2.5 pr-2">
+                            <template x-if="unitConversionValue(u) > 1">
+                              <div class="flex min-h-[40px] items-center justify-between gap-2 px-1 tabular-nums">
+                                <span class="text-sm font-semibold text-[var(--text-primary)]" x-text="formatRp(unitAutoPrice(u))"></span>
+                                <span class="text-[10px] font-semibold text-[var(--text-muted)]">otomatis</span>
+                              </div>
+                            </template>
+                            <template x-if="!(unitConversionValue(u) > 1)">
+                              <input aria-label="Harga Jual" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                            </template>
+                          </td>
+                          <td class="py-2.5 pr-2">
+                            <div class="flex min-h-[40px] items-center justify-between gap-2 text-[11px]">
+                              <span class="truncate text-[var(--text-muted)]" x-text="unitGrosirSummary(u)"></span>
+                              <button type="button" @click="toggleUnitGrosir(u)" class="shrink-0 font-semibold text-[var(--text-body)]" x-text="u.grosir_open ? 'Tutup' : '+ Grosir'"></button>
                             </div>
-                          </template>
-                          <template x-if="!(unitConversionValue(u) > 1)">
-                            <input x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                          </template>
-                        </div>
-                      </div>
-                      <div class="flex items-center justify-between gap-2 text-[11px]">
-                        <span class="text-[var(--text-muted)]" x-text="unitGrosirSummary(u)"></span>
-                        <button type="button" @click="toggleUnitGrosir(u)" class="shrink-0 font-semibold text-[var(--text-body)]" x-text="u.grosir_open ? 'Tutup grosir' : '+ Grosir'"></button>
-                      </div>
-                      <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2">
-                        <div>
-                          <label :for="'ep-min-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Min. beli grosir</label>
-                          <input :id="'ep-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Min. qty" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                        </div>
-                        <div>
-                          <label :for="'ep-ws-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Harga grosir</label>
-                          <input :id="'ep-ws-' + idx" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Harga" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
-                        </div>
-                      </div>
-                    </div>
-                  </template>
+                            <div x-show="u.grosir_open" class="mt-2 grid grid-cols-2 gap-1.5">
+                              <input :id="'ep-min-' + idx" aria-label="Min. beli grosir" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Min" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-semibold tabular-nums">
+                              <input :id="'ep-ws-' + idx" aria-label="Harga grosir" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Harga" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-semibold tabular-nums">
+                            </div>
+                          </td>
+                          <td class="py-2.5 text-right">
+                            <template x-if="editProductForm.units.length > 1">
+                              <button type="button" @click="removeUnitRowFrom(editProductForm, idx)" class="min-h-[40px] text-[11px] font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                            </template>
+                          </td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
                 </div>
               </div>
+            </div>
 
+            <!-- Tab 2: Stok & Batch -->
+            <div x-show="editProductTab === 'stock'" class="space-y-3 py-5">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-bold text-[var(--text-primary)]">Batch Stok</h2>
+                <button type="button" @click="addBatchRowTo(editProductForm)" class="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">+ Tambah batch</button>
+              </div>
+
+              <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                <template x-for="row in editBatchOpenRows()" :key="'ep-batch-' + row.idx">
+                  <div class="space-y-2.5 py-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="text-xs font-bold text-[var(--text-primary)]" x-text="batchDisplayCode(row.b)"></span>
+                          <template x-if="row.b.expiry_date">
+                            <span
+                              class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[10px] font-bold"
+                              :class="batchStatusMeta(row.b, editProductForm.batches).tone === 'unpaid' ? 'text-[var(--status-unpaid)]' : batchStatusMeta(row.b, editProductForm.batches).tone === 'pending' ? 'text-[var(--status-pending)]' : batchStatusMeta(row.b, editProductForm.batches).tone === 'paid' ? 'text-[var(--status-paid)]' : 'text-[var(--text-muted)]'"
+                              x-text="batchStatusMeta(row.b, editProductForm.batches).tag">
+                            </span>
+                          </template>
+                        </div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                          <span x-show="batchSourceLine(row.b)" x-text="batchSourceLine(row.b)"></span>
+                          <a x-show="receiptLinkURL(row.b)" :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
+                        </div>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-2">
+                        <template x-if="row.b.code && batchQtyValue(row.b) > 0">
+                          <button
+                            type="button"
+                            @click="openWriteOffDialog(products.find(x => x.id === editProductForm.id), row.b)"
+                            class="min-h-[28px] rounded-full bg-[var(--canvas-subtle)] px-2.5 text-[11px] font-bold text-[var(--text-body)]">
+                            Rusak / Retur
+                          </button>
+                        </template>
+                        <template x-if="!isStoredBatch(row.b)">
+                          <button type="button" @click="requestBatchDelete(row.idx)" class="text-[11px] font-semibold text-[var(--text-muted)]">Hapus</button>
+                        </template>
+                        <template x-if="isBatchDeletable(row.b)">
+                          <button type="button" @click="requestBatchDelete(row.idx)" class="text-[11px] font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                        </template>
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                      <div>
+                        <label :for="'ep-b-exp-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">Kedaluwarsa</label>
+                        <input :id="'ep-b-exp-' + row.idx" x-model="row.b.expiry_date" type="date" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-sm font-medium">
+                      </div>
+                      <div>
+                        <label :for="'ep-b-qty-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
+                        <input :id="'ep-b-qty-' + row.idx" x-model="row.b.remaining_qty" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                      </div>
+                      <div>
+                        <label :for="'ep-b-cost-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">HPP</label>
+                        <input :id="'ep-b-cost-' + row.idx" x-model="row.b.unit_cost" @input="formatMoneyInput(row.b, 'unit_cost', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                      </div>
+                    </div>
+                    <input x-model="row.b.notes" type="text" placeholder="Catatan batch" class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-medium">
+                  </div>
+                </template>
+              </div>
+
+              <template x-if="editBatchDoneRows().length > 0">
+                <details class="rounded-xl bg-[var(--canvas-subtle)] px-3 py-2">
+                  <summary class="cursor-pointer text-xs font-semibold text-[var(--text-muted)]" x-text="'Batch habis (' + editBatchDoneRows().length + ')'"></summary>
+                  <div class="mt-1 divide-y divide-[var(--border-subtle)]">
+                    <template x-for="row in editBatchDoneRows()" :key="'ep-batch-done-' + row.idx">
+                      <div class="flex items-center justify-between gap-2 py-2 text-[11px]">
+                        <div class="min-w-0">
+                          <span class="font-semibold text-[var(--text-body)]" x-text="batchDisplayCode(row.b)"></span>
+                          <span class="text-[var(--text-muted)]" x-text="' · habis' + (row.b.expiry_date ? ' · EXP ' + row.b.expiry_date : '')"></span>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-2">
+                          <a x-show="receiptLinkURL(row.b)" :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
+                          <button x-show="isBatchDeletable(row.b)" type="button" @click="requestBatchDelete(row.idx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </details>
+              </template>
+
+              <p x-show="editProductForm.batches.length === 0" class="text-xs text-[var(--text-muted)]">Belum ada batch. Catat stok awal lewat + Tambah batch.</p>
+            </div>
+
+            <!-- Tab 3: Riwayat -->
+            <div x-show="editProductTab === 'history'" class="py-5">
               <template x-if="productChangesFor(editProductForm.id).length > 0">
-                <details class="border-t border-[var(--border-subtle)] pt-3">
+                <details open class="pt-1">
                   <summary class="cursor-pointer text-sm font-bold text-[var(--text-primary)]">Riwayat perubahan</summary>
                   <ul class="mt-2 divide-y divide-[var(--border-subtle)]">
                     <template x-for="ch in productChangesFor(editProductForm.id).slice(0, 6)" :key="ch.id">
@@ -5647,29 +5730,8 @@
                   </ul>
                 </details>
               </template>
-
-              <template x-if="editProductForm.error">
-                <p role="alert" class="text-xs font-semibold text-[var(--status-unpaid)]" x-text="editProductForm.error"></p>
-              </template>
+              <p x-show="productChangesFor(editProductForm.id).length === 0" class="text-xs text-[var(--text-muted)]">Belum ada riwayat perubahan.</p>
             </div>
-          </div>
-        </div>
-
-        <div class="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-5">
-          <div class="mx-auto flex w-full max-w-[1140px] items-center justify-between gap-3">
-            <button
-              type="button"
-              @click="editProductForm.is_active = !editProductForm.is_active"
-              :class="editProductForm.is_active ? 'bg-[var(--canvas-subtle)] text-[var(--text-body)]' : 'bg-[var(--canvas-subtle)] text-[var(--status-paid)]'"
-              class="min-h-[44px] shrink-0 rounded-xl px-3 text-xs font-bold sm:px-4"
-              x-text="editProductForm.is_active ? 'Arsipkan' : 'Aktifkan Lagi'">
-            </button>
-            <button
-              type="submit"
-              :disabled="isSubmitting"
-              class="min-h-[48px] flex-1 rounded-xl bg-[#9FE870] px-5 text-sm font-bold text-[#163300] disabled:opacity-50 sm:flex-none sm:min-w-[200px]"
-              x-text="isSubmitting ? 'Menyimpan...' : 'Simpan'">
-            </button>
           </div>
         </div>
       </form>

@@ -2024,6 +2024,8 @@ export function createPosApp() {
     },
 
     // Owner: Complete Edit Product modal (dynamic multi-unit + expiry batches + optional WebP photo)
+    editProductTab: 'info',
+    editSaveMenuOpen: false,
     editProductForm: {
       id: null,
       sku: '',
@@ -6332,6 +6334,8 @@ export function createPosApp() {
         return;
       }
       this.loadProductFieldChanges(product);
+      this.editProductTab = 'info';
+      this.editSaveMenuOpen = false;
       this.editBatchDeleteForm = { index: -1, code: '', reason: '', error: '' };
       this.batchAdjustReasonForm = { reason: '', error: '' };
       this.editProductForm = {

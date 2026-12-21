@@ -2480,18 +2480,18 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   assert.ok(!settingsTabMatch[0].includes("activeTab = 'laci'"), 'Stray Laci Kas link should be removed from Pengaturan');
   assert.ok(drawerBlock[0].includes('openSettingsPage()'), '#mobileDrawer should open unified Pengaturan page');
 
-  const editHeader = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<form/);
-  assert.ok(editHeader, 'editProductDialog header must exist');
-  assert.ok(editHeader[0].includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())'));
-  assert.ok(!editHeader[0].includes('>EDIT BARANG</p>'), 'Edit Barang eyebrow must be removed for a single calm header');
-  assert.ok(editHeader[0].includes('+ Stok<span class="hidden sm:inline"> Masuk</span>'));
-  assert.ok(!editHeader[0].includes('rounded-full bg-[var(--wise-mint)]'), 'Header action must use a neutral secondary style');
-
-  const editForm = html.match(/<form @submit\.prevent="submitEditProduct\(\)"[\s\S]*?<\/form>/);
-  assert.ok(editForm, 'editProductDialog form must exist');
+  const editForm = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(editForm, 'editProductDialog must exist');
+  assert.ok(editForm[0].includes('formatProductMetaLine(editProductForm.sku, editProductForm.rack, editProductStockText())'));
+  assert.ok(!editForm[0].includes('>EDIT BARANG</p>'), 'Edit Barang eyebrow must be removed for a single calm header');
+  assert.ok(editForm[0].includes('aria-label="Kembali"'), 'Header must keep plain back arrow button');
+  assert.ok(editForm[0].includes("x-text=\"isSubmitting ? 'Menyimpan...' : 'Simpan'\""), 'Split button Simpan must expose a loading label');
+  assert.ok(editForm[0].includes('editSaveMenuOpen = !editSaveMenuOpen'), 'Split button dropdown toggle must exist');
+  assert.ok(editForm[0].includes('+ Stok Masuk'), 'Popover must include + Stok Masuk action');
+  assert.ok(editForm[0].includes("editProductTab === 'info'"));
+  assert.ok(editForm[0].includes("editProductTab === 'stock'"));
+  assert.ok(editForm[0].includes("editProductTab === 'history'"));
   assert.ok(editForm[0].includes('flex min-h-0 flex-1 flex-col'), 'Edit Barang form must be a column layout');
-  assert.ok(editForm[0].includes('gap-3'), 'Footer must keep a safe gap between Arsipkan and Simpan');
-  assert.ok(editForm[0].includes("x-text=\"isSubmitting ? 'Menyimpan...' : 'Simpan'\""), 'Footer Simpan must expose a loading label');
   assert.ok(!editForm[0].includes('pb-28 lg:pb-24'), 'Floating overlay spacing must be removed');
   assert.ok(!editForm[0].includes('pointer-events-none absolute inset-x-5'), 'Save button must not float over content');
   assert.ok(editForm[0].includes('editProductForm.error'), 'Inline submit error must stay inside the form');
