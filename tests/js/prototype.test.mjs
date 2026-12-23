@@ -28,6 +28,10 @@ import {
   togglePickerSelectionOrder,
   mapCameraErrorMessage,
   supportsTorchTrack,
+  compressReceiptImageToWebp,
+  acquireReceiptCameraStream,
+  applyContinuousFocusIfSupported,
+  captureReceiptBlobFromTrackOrVideo,
   orderDisplayTitle,
   orderDisplaySubtitle,
   toLocalDateKey,
@@ -2922,4 +2926,129 @@ test('supplierTriageDialog uses single combobox without duplicate select', () =>
   const dlg = html.slice(start, end);
   assert.ok(dlg.includes('id="triage-supplier-search"'), 'search input must exist');
   assert.ok(!/<select\b/i.test(dlg), 'supplierTriageDialog must not contain duplicate <select>');
+});
+
+test('Layar 4 acquireReceiptCameraStream falls back 4K -> 1080p -> basic', async () => {
+  const calls = [];
+  const fakeStream = { id: 'stream-ok' };
+  const mediaDevices = {
+    async getUserMedia(constraints) {
+      calls.push(constraints);
+      if (calls.length < 3) {
+        const err = new Error('Overconstrained');
+        err.name = 'OverconstrainedError';
+        throw err;
+      }
+      return fakeStream;
+    },
+  };
+
+  const res = await acquireReceiptCameraStream(mediaDevices, 'environment');
+  assert.equal(res, fakeStream);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[0], {
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+    audio: false,
+  });
+  assert.deepEqual(calls[1], {
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false,
+  });
+  assert.deepEqual(calls[2], {
+    video: { facingMode: { ideal: 'environment' } },
+    audio: false,
+  });
+});
+
+test('Layar 4 applyContinuousFocusIfSupported applies continuous focus safely', async () => {
+  const applied = [];
+  await applyContinuousFocusIfSupported({
+    getCapabilities: () => ({ focusMode: ['manual', 'continuous'] }),
+    async applyConstraints(c) { applied.push(c); },
+  });
+  assert.deepEqual(applied, [{ advanced: [{ focusMode: 'continuous' }] }]);
+
+  // Unsupported or throwing track must not throw
+  await applyContinuousFocusIfSupported({
+    getCapabilities: () => ({ focusMode: ['manual'] }),
+    async applyConstraints() { throw new Error('should not be called'); },
+  });
+  await applyContinuousFocusIfSupported({
+    getCapabilities: () => ({ focusMode: ['continuous'] }),
+    async applyConstraints() { throw new Error('device rejected'); },
+  });
+  await applyContinuousFocusIfSupported(null);
+});
+
+test('Layar 4 captureReceiptBlobFromTrackOrVideo uses ImageCapture with max photo caps and falls back cleanly', async () => {
+  const origWindow = globalThis.window;
+  const origDocument = globalThis.document;
+  try {
+    const takenSettings = [];
+    const expectedBlob = { size: 512, type: 'image/jpeg' };
+    globalThis.window = {
+      ImageCapture: class {
+        async getPhotoCapabilities() {
+          return { imageWidth: { max: 4000 }, imageHeight: { max: 3000 } };
+        }
+        async takePhoto(settings) {
+          takenSettings.push(settings);
+          return expectedBlob;
+        }
+      },
+    };
+    const blob1 = await captureReceiptBlobFromTrackOrVideo({ readyState: 'live' }, null);
+    assert.equal(blob1, expectedBlob);
+    assert.deepEqual(takenSettings, [{ imageWidth: 4000, imageHeight: 3000 }]);
+
+    // If takePhoto(settings) fails, retries takePhoto() without args
+    const callsNoArg = [];
+    globalThis.window = {
+      ImageCapture: class {
+        async getPhotoCapabilities() {
+          return { imageWidth: { max: 4000 }, imageHeight: { max: 3000 } };
+        }
+        async takePhoto(settings) {
+          callsNoArg.push(settings ?? null);
+          if (settings) throw new Error('settings rejected');
+          return expectedBlob;
+        }
+      },
+    };
+    const blob2 = await captureReceiptBlobFromTrackOrVideo({ readyState: 'live' }, null);
+    assert.equal(blob2, expectedBlob);
+    assert.deepEqual(callsNoArg, [{ imageWidth: 4000, imageHeight: 3000 }, null]);
+
+    // If ImageCapture unavailable, falls back to video canvas
+    globalThis.window = {};
+    const canvasBlob = { size: 128, type: 'image/jpeg' };
+    globalThis.document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage() {} }),
+        toBlob(cb) { cb(canvasBlob); },
+      }),
+    };
+    const blob3 = await captureReceiptBlobFromTrackOrVideo(null, { videoWidth: 1280, videoHeight: 720 });
+    assert.equal(blob3, canvasBlob);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.document = origDocument;
+  }
+});
+
+test('Layar 4 compressReceiptImageToWebp starts at 2400px/0.86 and steps down when > 1_850_000 bytes', async () => {
+  const attempts = [];
+  const res = await compressReceiptImageToWebp({}, async (_file, maxDim, quality) => {
+    attempts.push([maxDim, quality]);
+    const size = attempts.length < 3 ? 2_000_000 : 1_500_000;
+    return { dataUrl: 'data:image/webp;base64,AA==', blob: { size }, sizeKb: Math.round(size / 1024) };
+  });
+  assert.deepEqual(attempts, [
+    [2400, 0.86],
+    [2400, 0.78],
+    [2000, 0.72],
+  ]);
+  assert.equal(res.blob.size, 1_500_000);
 });

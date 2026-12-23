@@ -1238,9 +1238,105 @@ async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
 
   return {
     dataUrl,
+    blob,
     sizeKb: Math.max(1, Math.round(blob.size / 1024)),
     label: `nota-${Date.now().toString().slice(-4)}.webp`,
   };
+}
+
+const RECEIPT_WEBP_STEPS = [
+  [2400, 0.86],
+  [2400, 0.78],
+  [2000, 0.72],
+  [1600, 0.65],
+];
+const RECEIPT_MAX_BYTES = 1_850_000;
+
+export async function compressReceiptImageToWebp(file, compressor = compressImageToWebp) {
+  let result = null;
+  for (const [maxDim, quality] of RECEIPT_WEBP_STEPS) {
+    result = await compressor(file, maxDim, quality);
+    if (!result?.blob || result.blob.size <= RECEIPT_MAX_BYTES) {
+      return result;
+    }
+  }
+  return result;
+}
+
+export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'environment') {
+  const mode = facingMode || 'environment';
+  const attempts = [
+    { video: { facingMode: { ideal: mode }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false },
+    { video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+    { video: { facingMode: { ideal: mode } }, audio: false },
+  ];
+  let lastErr;
+  for (const constraints of attempts) {
+    try {
+      return await mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+export async function applyContinuousFocusIfSupported(videoTrack) {
+  try {
+    const caps = videoTrack?.getCapabilities?.();
+    if (Array.isArray(caps?.focusMode) && caps.focusMode.includes('continuous')) {
+      await videoTrack.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] });
+    }
+  } catch {
+    // Non-blocking: ignore devices/browsers that reject focusMode constraint
+  }
+}
+
+export async function captureReceiptBlobFromTrackOrVideo(videoTrack, video) {
+  let rawBlob = null;
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.ImageCapture === 'function' &&
+    videoTrack?.readyState === 'live'
+  ) {
+    try {
+      const ic = new window.ImageCapture(videoTrack);
+      let settings;
+      if (typeof ic.getPhotoCapabilities === 'function') {
+        try {
+          const photoCaps = await ic.getPhotoCapabilities();
+          const maxW = photoCaps?.imageWidth?.max;
+          const maxH = photoCaps?.imageHeight?.max;
+          if (maxW || maxH) {
+            settings = {};
+            if (maxW) settings.imageWidth = maxW;
+            if (maxH) settings.imageHeight = maxH;
+          }
+        } catch {
+          // Ignore getPhotoCapabilities failure and fall back to takePhoto()
+        }
+      }
+      try {
+        rawBlob = settings ? await ic.takePhoto(settings) : await ic.takePhoto();
+      } catch {
+        if (settings) {
+          rawBlob = await ic.takePhoto();
+        }
+      }
+    } catch {
+      rawBlob = null;
+    }
+  }
+
+  if (rawBlob) return rawBlob;
+  if (!video || !video.videoWidth || !video.videoHeight) return null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92));
 }
 
 export function normalizeRotationDeg(deg) {
@@ -9083,10 +9179,10 @@ export function createPosApp() {
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: this.receiptCameraDlg.facingMode } },
-          audio: false,
-        });
+        const stream = await acquireReceiptCameraStream(
+          navigator.mediaDevices,
+          this.receiptCameraDlg.facingMode
+        );
         if (!this.receiptCameraDlg.open) {
           this._stopStream(stream);
           return;
@@ -9095,6 +9191,7 @@ export function createPosApp() {
         const videoTrack = stream.getVideoTracks?.()[0] || null;
         this.receiptCameraDlg.torchSupported = supportsTorchTrack(videoTrack);
         this.receiptCameraDlg.torchOn = false;
+        void applyContinuousFocusIfSupported(videoTrack);
         this.$nextTick(() => {
           const video = this.$refs?.receiptCameraVideo;
           if (video && this.receiptCameraDlg._stream === stream) {
@@ -9159,27 +9256,26 @@ export function createPosApp() {
     async captureReceiptCameraPhoto() {
       if (this.receiptCameraDlg.capturing) return;
       const video = this.$refs?.receiptCameraVideo;
-      if (!video || !video.videoWidth || !video.videoHeight) return;
+      const videoTrack = this.receiptCameraDlg._stream?.getVideoTracks?.()[0] || null;
+      const canCaptureVideo = Boolean(video && video.videoWidth && video.videoHeight);
+      const canCaptureTrack = Boolean(
+        typeof window !== 'undefined' &&
+        typeof window.ImageCapture === 'function' &&
+        videoTrack?.readyState === 'live'
+      );
+      if (!canCaptureVideo && !canCaptureTrack) return;
 
       this.receiptCameraDlg.capturing = true;
       this.receiptCameraDlg.flashPulse = true;
       setTimeout(() => { this.receiptCameraDlg.flashPulse = false; }, 140);
 
       try {
-        const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        const rawBlob = await new Promise((resolve) =>
-          canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
-        );
+        const rawBlob = await captureReceiptBlobFromTrackOrVideo(videoTrack, video);
         if (!rawBlob) return;
 
         let finalFile;
         try {
-          const compressed = await compressImageToWebp(rawBlob, 1800, 0.85);
+          const compressed = await compressReceiptImageToWebp(rawBlob);
           if (compressed && compressed.blob) {
             finalFile = new File([compressed.blob], `nota-${Date.now()}.webp`, {
               type: compressed.blob.type || 'image/webp',
@@ -9564,7 +9660,10 @@ export function createPosApp() {
 
     async _prepareReceiptUploadBlob(file) {
       try {
-        const compressed = await compressImageToWebp(file, 1800, 0.85);
+        const compressed = await compressReceiptImageToWebp(file);
+        if (compressed?.blob) {
+          return { blob: compressed.blob, filename: compressed.label || 'nota.webp' };
+        }
         const res = await fetch(compressed.dataUrl);
         return { blob: await res.blob(), filename: compressed.label || 'nota.webp' };
       } catch {
