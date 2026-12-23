@@ -37,7 +37,7 @@ var (
 	ErrProductNotFound      = errors.New("barang tidak ditemukan")
 	ErrInvalidInput         = errors.New("input tidak valid")
 	ErrInvalidStatus        = errors.New("status pembelian harus DRAFT, NEEDS_SUPPLIER, atau COMPLETED")
-	ErrInvalidPaymentStatus = errors.New("status pembayaran harus UNPAID, PARTIAL, atau PAID")
+	ErrInvalidPaymentStatus = errors.New("status pembayaran harus UNPAID, PARTIAL, PAID, atau UNKNOWN")
 	ErrStorageUnavailable   = errors.New("penyimpanan file bukti tidak tersedia")
 )
 
@@ -95,19 +95,28 @@ type PurchaseDTO struct {
 	TotalAmount     int64             `json:"total_amount"`
 	PaymentStatus   string            `json:"payment_status"`
 	Status          string            `json:"status"`
-	ReceiptPhotoURL string            `json:"receipt_photo_url"`
-	Notes           string            `json:"notes"`
-	CreatedBy       string            `json:"created_by,omitempty"`
-	CreatedAt       string            `json:"created_at"`
-	UpdatedAt       string            `json:"updated_at"`
-	Items           []PurchaseItemDTO `json:"items"`
+	ReceiptPhotoURL string             `json:"receipt_photo_url"`
+	ExpenseCategory string             `json:"expense_category"`
+	AffectStock     bool               `json:"affect_stock"`
+	Notes           string             `json:"notes"`
+	CreatedBy       string             `json:"created_by,omitempty"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
+	Items           []PurchaseItemDTO  `json:"items"`
+	Photos          []PurchasePhotoDTO `json:"photos"`
 }
 
 // ListPurchasesFilter filters GET /api/v1/purchases strictly within a tenant.
 type ListPurchasesFilter struct {
-	Status     string
-	SupplierID pgtype.UUID
-	Limit      int32
+	Status          string
+	SupplierID      pgtype.UUID
+	Q               string
+	ExpenseCategory string
+	DocType         string
+	PaymentStatus   string
+	DateFrom        string
+	DateTo          string
+	Limit           int32
 }
 
 // CreatePurchaseItemInput represents one line item in a create purchase request.
@@ -131,6 +140,8 @@ type CreatePurchaseInput struct {
 	PaymentStatus   string                    `json:"payment_status,omitempty"`
 	Status          string                    `json:"status,omitempty"`
 	ReceiptPhotoURL string                    `json:"receipt_photo_url,omitempty"`
+	ExpenseCategory string                    `json:"expense_category,omitempty"`
+	AffectStock     *bool                     `json:"affect_stock,omitempty"`
 	Notes           string                    `json:"notes,omitempty"`
 	ApplyStock      bool                      `json:"apply_stock,omitempty"`
 	Items           []CreatePurchaseItemInput `json:"items"`
@@ -145,6 +156,8 @@ type UpdatePurchaseInput struct {
 	PaymentStatus   *string `json:"payment_status,omitempty"`
 	Status          *string `json:"status,omitempty"`
 	ReceiptPhotoURL *string `json:"receipt_photo_url,omitempty"`
+	ExpenseCategory *string `json:"expense_category,omitempty"`
+	AffectStock     *bool   `json:"affect_stock,omitempty"`
 	Notes           *string `json:"notes,omitempty"`
 }
 
@@ -292,14 +305,73 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 	return dto, nil
 }
 
-// ListPurchases returns purchase invoices for tenantID filtered by optional status and supplier_id.
+type preparedListFilter struct {
+	status          string
+	expenseCategory string
+	docType         string
+	paymentStatus   string
+	dateFrom        pgtype.Date
+	dateTo          pgtype.Date
+	qPattern        string
+	limit           int32
+}
+
+func normalizeOptionalFilter(raw string, fn func(string) (string, error)) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	return fn(raw)
+}
+
+func prepareListPurchasesFilter(f ListPurchasesFilter) (preparedListFilter, error) {
+	statusFilter, err := normalizeOptionalStatus(f.Status)
+	if err != nil {
+		return preparedListFilter{}, err
+	}
+	expCat, err := normalizeOptionalFilter(f.ExpenseCategory, NormalizeExpenseCategory)
+	if err != nil {
+		return preparedListFilter{}, err
+	}
+	docType, err := normalizeOptionalFilter(f.DocType, NormalizeDocType)
+	if err != nil {
+		return preparedListFilter{}, err
+	}
+	payStatus, err := normalizeOptionalFilter(f.PaymentStatus, NormalizePaymentStatus)
+	if err != nil {
+		return preparedListFilter{}, err
+	}
+	dateFrom, err := ParseOptionalDate(f.DateFrom)
+	if err != nil {
+		return preparedListFilter{}, fmt.Errorf("%w: date_from tidak valid", ErrInvalidInput)
+	}
+	dateTo, err := ParseOptionalDate(f.DateTo)
+	if err != nil {
+		return preparedListFilter{}, fmt.Errorf("%w: date_to tidak valid", ErrInvalidInput)
+	}
+	qTrim := strings.TrimSpace(f.Q)
+	var qPattern string
+	if qTrim != "" {
+		qPattern = "%" + qTrim + "%"
+	}
+	return preparedListFilter{
+		status:          statusFilter,
+		expenseCategory: expCat,
+		docType:         docType,
+		paymentStatus:   payStatus,
+		dateFrom:        dateFrom,
+		dateTo:          dateTo,
+		qPattern:        qPattern,
+		limit:           NormalizeListLimit(f.Limit),
+	}, nil
+}
+
+// ListPurchases returns purchase invoices for tenantID filtered by optional criteria.
 func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filter ListPurchasesFilter) ([]PurchaseDTO, error) {
-	statusFilter, err := normalizeOptionalStatus(filter.Status)
+	pf, err := prepareListPurchasesFilter(filter)
 	if err != nil {
 		return nil, err
 	}
 
-	limit := NormalizeListLimit(filter.Limit)
 	rows, err := s.pool.Query(ctx, `
 		SELECT
 		    p.id,
@@ -311,6 +383,8 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		    p.payment_status,
 		    p.status,
 		    p.receipt_photo_url,
+		    p.expense_category,
+		    p.affect_stock,
 		    p.notes,
 		    p.created_by,
 		    p.created_at,
@@ -320,9 +394,26 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		WHERE p.tenant_id = $1
 		  AND ($2::text = '' OR p.status = $2::text)
 		  AND ($3::uuid IS NULL OR p.supplier_id = $3::uuid)
+		  AND ($4::text = '' OR p.expense_category = $4::text)
+		  AND ($5::text = '' OR p.payment_status = $5::text)
+		  AND ($6::date IS NULL OR p.purchase_date >= $6::date)
+		  AND ($7::date IS NULL OR p.purchase_date <= $7::date)
+		  AND ($8::text = '' OR EXISTS (
+		      SELECT 1 FROM purchase_photos pp
+		      WHERE pp.tenant_id = p.tenant_id AND pp.purchase_id = p.id AND pp.doc_type = $8::text
+		  ))
+		  AND ($9::text = '' OR (
+		      COALESCE(s.name, '') ILIKE $9::text
+		      OR p.invoice_no ILIKE $9::text
+		      OR p.notes ILIKE $9::text
+		      OR EXISTS (
+		          SELECT 1 FROM purchase_photos pp
+		          WHERE pp.tenant_id = p.tenant_id AND pp.purchase_id = p.id AND pp.note ILIKE $9::text
+		      )
+		  ))
 		ORDER BY p.purchase_date DESC, p.created_at DESC
-		LIMIT $4
-	`, tenantID, statusFilter, filter.SupplierID, limit)
+		LIMIT $10
+	`, tenantID, pf.status, filter.SupplierID, pf.expenseCategory, pf.paymentStatus, pf.dateFrom, pf.dateTo, pf.docType, pf.qPattern, pf.limit)
 	if err != nil {
 		return nil, fmt.Errorf("list purchases: %w", err)
 	}
@@ -347,6 +438,15 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 
 	if err := attachPurchaseItems(ctx, s.pool, tenantID, ids, indexByID, out); err != nil {
 		return nil, err
+	}
+	photosByPurchase, err := loadPhotosForPurchases(ctx, s.pool, tenantID, ids, s.store)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if list := photosByPurchase[out[i].ID]; len(list) > 0 {
+			out[i].Photos = list
+		}
 	}
 	return out, nil
 }
@@ -418,6 +518,8 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		    p.payment_status,
 		    p.status,
 		    p.receipt_photo_url,
+		    p.expense_category,
+		    p.affect_stock,
 		    p.notes,
 		    p.created_by,
 		    p.created_at,
@@ -457,6 +559,13 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 	if err := itemRows.Err(); err != nil {
 		return PurchaseDTO{}, fmt.Errorf("iterate purchase items: %w", err)
 	}
+	photosByPurchase, err := loadPhotosForPurchases(ctx, rq, tenantID, []pgtype.UUID{purchaseID}, s.store)
+	if err != nil {
+		return PurchaseDTO{}, err
+	}
+	if list := photosByPurchase[dto.ID]; len(list) > 0 {
+		dto.Photos = list
+	}
 	return dto, nil
 }
 
@@ -472,12 +581,14 @@ type preparedPurchaseItem struct {
 }
 
 type preparedPurchaseInput struct {
-	supplierID    pgtype.UUID
-	purchaseDate  pgtype.Date
-	paymentStatus string
-	status        string
-	items         []preparedPurchaseItem
-	totalAmount   int64
+	supplierID      pgtype.UUID
+	purchaseDate    pgtype.Date
+	paymentStatus   string
+	status          string
+	expenseCategory string
+	affectStock     bool
+	items           []preparedPurchaseItem
+	totalAmount     int64
 }
 
 func parseOptionalUUID(raw string) (pgtype.UUID, error) {
@@ -587,6 +698,14 @@ func prepareCreatePurchase(in CreatePurchaseInput, now time.Time) (preparedPurch
 	if err != nil {
 		return preparedPurchaseInput{}, err
 	}
+	expenseCategory, err := NormalizeExpenseCategory(in.ExpenseCategory)
+	if err != nil {
+		return preparedPurchaseInput{}, err
+	}
+	affectStock := true
+	if in.AffectStock != nil {
+		affectStock = *in.AffectStock
+	}
 
 	prepared := make([]preparedPurchaseItem, 0, len(in.Items))
 	subtotals := make([]int64, 0, len(in.Items))
@@ -605,12 +724,14 @@ func prepareCreatePurchase(in CreatePurchaseInput, now time.Time) (preparedPurch
 	}
 
 	return preparedPurchaseInput{
-		supplierID:    supplierID,
-		purchaseDate:  purchaseDate,
-		paymentStatus: paymentStatus,
-		status:        status,
-		items:         prepared,
-		totalAmount:   totalAmount,
+		supplierID:      supplierID,
+		purchaseDate:    purchaseDate,
+		paymentStatus:   paymentStatus,
+		status:          status,
+		expenseCategory: expenseCategory,
+		affectStock:     affectStock,
+		items:           prepared,
+		totalAmount:     totalAmount,
 	}, nil
 }
 
@@ -804,9 +925,9 @@ func insertPurchaseHeader(
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO purchases (
 		    tenant_id, supplier_id, invoice_no, purchase_date, total_amount,
-		    payment_status, status, receipt_photo_url, notes, created_by
+		    payment_status, status, receipt_photo_url, expense_category, affect_stock, notes, created_by
 		) VALUES (
-		    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 		)
 		RETURNING id
 	`,
@@ -818,6 +939,8 @@ func insertPurchaseHeader(
 		prep.paymentStatus,
 		prep.status,
 		strings.TrimSpace(in.ReceiptPhotoURL),
+		prep.expenseCategory,
+		prep.affectStock,
 		strings.TrimSpace(in.Notes),
 		actorID,
 	).Scan(&purchaseID); err != nil {
@@ -867,20 +990,22 @@ func (s *Service) CreatePurchase(ctx context.Context, tenantID, actorID pgtype.U
 }
 
 type purchaseRecord struct {
-	supplierID    pgtype.UUID
-	invoiceNo     string
-	purchaseDate  pgtype.Date
-	totalAmount   int64
-	paymentStatus string
-	status        string
-	receiptURL    string
-	notes         string
+	supplierID      pgtype.UUID
+	invoiceNo       string
+	purchaseDate    pgtype.Date
+	totalAmount     int64
+	paymentStatus   string
+	status          string
+	receiptURL      string
+	expenseCategory string
+	affectStock     bool
+	notes           string
 }
 
 func lockPurchaseForUpdate(ctx context.Context, tx pgx.Tx, tenantID, purchaseID pgtype.UUID) (purchaseRecord, error) {
 	var cur purchaseRecord
 	err := tx.QueryRow(ctx, `
-		SELECT supplier_id, invoice_no, purchase_date, total_amount, payment_status, status, receipt_photo_url, notes
+		SELECT supplier_id, invoice_no, purchase_date, total_amount, payment_status, status, receipt_photo_url, expense_category, affect_stock, notes
 		FROM purchases
 		WHERE id = $1 AND tenant_id = $2
 		FOR UPDATE
@@ -892,6 +1017,8 @@ func lockPurchaseForUpdate(ctx context.Context, tx pgx.Tx, tenantID, purchaseID 
 		&cur.paymentStatus,
 		&cur.status,
 		&cur.receiptURL,
+		&cur.expenseCategory,
+		&cur.affectStock,
 		&cur.notes,
 	)
 	if err != nil {
@@ -940,6 +1067,20 @@ func applyPurchaseMetaUpdates(cur *purchaseRecord, in UpdatePurchaseInput) error
 	}
 	if in.Notes != nil {
 		cur.notes = strings.TrimSpace(*in.Notes)
+	}
+	return applyPurchaseExpenseUpdates(cur, in)
+}
+
+func applyPurchaseExpenseUpdates(cur *purchaseRecord, in UpdatePurchaseInput) error {
+	if in.ExpenseCategory != nil {
+		normCat, err := NormalizeExpenseCategory(*in.ExpenseCategory)
+		if err != nil {
+			return err
+		}
+		cur.expenseCategory = normCat
+	}
+	if in.AffectStock != nil {
+		cur.affectStock = *in.AffectStock
 	}
 	return nil
 }
@@ -1015,7 +1156,9 @@ func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtyp
 		    payment_status = $7,
 		    status = $8,
 		    receipt_photo_url = $9,
-		    notes = $10,
+		    expense_category = $10,
+		    affect_stock = $11,
+		    notes = $12,
 		    updated_at = NOW()
 		WHERE id = $1 AND tenant_id = $2
 	`,
@@ -1028,6 +1171,8 @@ func (s *Service) UpdatePurchase(ctx context.Context, tenantID, purchaseID pgtyp
 		cur.paymentStatus,
 		cur.status,
 		cur.receiptURL,
+		cur.expenseCategory,
+		cur.affectStock,
 		cur.notes,
 	); err != nil {
 		return PurchaseDTO{}, fmt.Errorf("update purchase: %w", err)
@@ -1151,6 +1296,8 @@ func NormalizePaymentStatus(s string) (string, error) {
 		return PaymentPartial, nil
 	case PaymentPaid:
 		return PaymentPaid, nil
+	case PaymentUnknown:
+		return PaymentUnknown, nil
 	default:
 		return "", ErrInvalidPaymentStatus
 	}
@@ -1299,19 +1446,21 @@ func scanSupplierRow(row scanner) (SupplierDTO, error) {
 
 func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID, error) {
 	var (
-		id            pgtype.UUID
-		supplierID    pgtype.UUID
-		supplierName  string
-		invoiceNo     string
-		purchaseDate  pgtype.Date
-		totalAmount   int64
-		paymentStatus string
-		status        string
-		receiptURL    string
-		notes         string
-		createdBy     pgtype.UUID
-		createdAt     pgtype.Timestamptz
-		updatedAt     pgtype.Timestamptz
+		id              pgtype.UUID
+		supplierID      pgtype.UUID
+		supplierName    string
+		invoiceNo       string
+		purchaseDate    pgtype.Date
+		totalAmount     int64
+		paymentStatus   string
+		status          string
+		receiptURL      string
+		expenseCategory string
+		affectStock     bool
+		notes           string
+		createdBy       pgtype.UUID
+		createdAt       pgtype.Timestamptz
+		updatedAt       pgtype.Timestamptz
 	)
 	if err := row.Scan(
 		&id,
@@ -1323,6 +1472,8 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		&paymentStatus,
 		&status,
 		&receiptURL,
+		&expenseCategory,
+		&affectStock,
 		&notes,
 		&createdBy,
 		&createdAt,
@@ -1339,11 +1490,14 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		TotalAmount:     totalAmount,
 		PaymentStatus:   paymentStatus,
 		Status:          status,
-		ReceiptPhotoURL: ResolveReceiptPhotoURL(store, receiptURL),
+		ReceiptPhotoURL: resolvePhotoPublicURL(store, receiptURL),
+		ExpenseCategory: expenseCategory,
+		AffectStock:     affectStock,
 		Notes:           notes,
 		CreatedAt:       formatTimestamptz(createdAt),
 		UpdatedAt:       formatTimestamptz(updatedAt),
-		Items:           make([]PurchaseItemDTO, 0),
+		Items:           []PurchaseItemDTO{},
+		Photos:          []PurchasePhotoDTO{},
 	}
 	if supplierID.Valid {
 		dto.SupplierID = supplierID.String()
