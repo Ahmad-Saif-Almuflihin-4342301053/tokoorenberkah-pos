@@ -5721,8 +5721,26 @@
 
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]">Harga Modal (Rp)</label>
-                    <input id="ep-cost" x-model="editProductForm.cost_price" @input="formatMoneyInput(editProductForm, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
+                    <div class="flex items-center justify-between gap-2">
+                      <label for="ep-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="getCostInputUnits(editProductForm).length > 1 ? 'Harga Modal (Rp)' : ('Harga Modal per ' + (editProductForm.base_unit || 'PCS') + ' (Rp)')"></label>
+                      <template x-if="getCostInputUnits(editProductForm).length > 1">
+                        <select :value="editProductForm.cost_input_unit || editProductForm.base_unit || 'PCS'" @change="onChangeCostInputUnit(editProductForm, $event.target.value)" aria-label="Satuan input harga modal" class="rounded-lg bg-[var(--canvas-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)]">
+                          <template x-for="u in getCostInputUnits(editProductForm)" :key="'ep-cost-u-' + u.unit">
+                            <option :value="u.unit" x-text="'per ' + u.unit + (u.conversion > 1 ? ' (' + u.conversion + ')' : '')"></option>
+                          </template>
+                        </select>
+                      </template>
+                    </div>
+                    <input id="ep-cost" x-model="editProductForm.cost_input_raw" @input="onCostRawInput(editProductForm, $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
+                    <template x-if="getCostInputConversion(editProductForm) > 1">
+                      <p class="mt-1 px-0.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="'= ' + formatRp(parseRupiahInput(editProductForm.cost_price)) + ' / ' + (editProductForm.base_unit || 'PCS') + ' (÷ ' + getCostInputConversion(editProductForm) + ')'"></p>
+                    </template>
+                    <template x-if="getSuspiciousCostSuggestion(editProductForm)">
+                      <div class="mt-1.5 border-l-2 border-[var(--status-unpaid)] pl-2 text-[11px] text-[var(--text-body)]">
+                        <span>Harga modal &gt; harga jual. Ini harga per <strong x-text="getSuspiciousCostSuggestion(editProductForm).unitName"></strong>?</span>
+                        <button type="button" @click="applySuspiciousCostFix(editProductForm)" class="ml-1 font-bold text-[var(--status-unpaid)] underline hover:opacity-80" x-text="'Bagi ' + getSuspiciousCostSuggestion(editProductForm).conversion + ' → ' + formatRp(getSuspiciousCostSuggestion(editProductForm).suggestedBaseCost) + ' / ' + (editProductForm.base_unit || 'PCS')"></button>
+                      </div>
+                    </template>
                   </div>
                   <div>
                     <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Tipis</label>
@@ -6216,8 +6234,26 @@
           </div>
         </div>
         <div>
-          <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.base_unit || 'PCS') + ' *'"></label>
-          <input id="qc-cost" x-model="quickCheck.cost_price" @input="formatMoneyInput(quickCheck, 'cost_price', $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
+          <div class="flex items-center justify-between gap-2">
+            <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.cost_input_unit || quickCheck.base_unit || 'PCS') + ' *'"></label>
+            <template x-if="getCostInputUnits(quickCheck).length > 1">
+              <select :value="quickCheck.cost_input_unit || quickCheck.base_unit || 'PCS'" @change="onChangeCostInputUnit(quickCheck, $event.target.value)" aria-label="Satuan input HPP" class="rounded-lg bg-[var(--canvas-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)]">
+                <template x-for="u in getCostInputUnits(quickCheck)" :key="'qc-cost-u-' + u.unit">
+                  <option :value="u.unit" x-text="'per ' + u.unit + (u.conversion > 1 ? ' (' + u.conversion + ')' : '')"></option>
+                </template>
+              </select>
+            </template>
+          </div>
+          <input id="qc-cost" x-model="quickCheck.cost_input_raw" @input="onCostRawInput(quickCheck, $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
+          <template x-if="getCostInputConversion(quickCheck) > 1">
+            <p class="mt-1 px-0.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="'= ' + formatRp(parseRupiahInput(quickCheck.cost_price)) + ' / ' + (quickCheck.base_unit || 'PCS') + ' (÷ ' + getCostInputConversion(quickCheck) + ')'"></p>
+          </template>
+          <template x-if="getSuspiciousCostSuggestion(quickCheck)">
+            <div class="mt-1.5 border-l-2 border-[var(--status-unpaid)] pl-2 text-[11px] text-[var(--text-body)]">
+              <span>HPP &gt; harga jual. Ini harga per <strong x-text="getSuspiciousCostSuggestion(quickCheck).unitName"></strong>?</span>
+              <button type="button" @click="applySuspiciousCostFix(quickCheck)" class="ml-1 font-bold text-[var(--status-unpaid)] underline hover:opacity-80" x-text="'Bagi ' + getSuspiciousCostSuggestion(quickCheck).conversion + ' → ' + formatRp(getSuspiciousCostSuggestion(quickCheck).suggestedBaseCost) + ' / ' + (quickCheck.base_unit || 'PCS')"></button>
+            </div>
+          </template>
         </div>
         <div>
           <label for="qc-retail" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual / ' + (quickCheck.unit_label || 'satuan') + ' *'"></label>

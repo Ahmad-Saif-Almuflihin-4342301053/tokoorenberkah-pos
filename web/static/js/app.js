@@ -2493,6 +2493,8 @@ export function createPosApp() {
       stock: 0,
       base_unit: 'PAK',
       cost_price: '',
+      cost_input_unit: 'PAK',
+      cost_input_raw: '',
       min_stock: '',
       is_active: true,
       track_expiry: false,
@@ -2535,6 +2537,8 @@ export function createPosApp() {
       rack: '',
       is_active: true,
       cost_price: '',
+      cost_input_unit: '',
+      cost_input_raw: '',
       retail_price: '',
       stock: '',
       system_stock: '',
@@ -6059,6 +6063,81 @@ export function createPosApp() {
       );
     },
 
+    getCostInputUnits(form) {
+      if (!form) return [];
+      const base = String(form.base_unit || 'PCS').trim().toUpperCase();
+      const rawUnits = Array.isArray(form.units) ? form.units : [];
+      const seen = new Set();
+      const out = [];
+      for (const u of rawUnits) {
+        const name = String(u?.unit || u?.unit_name || '').trim().toUpperCase();
+        const conv = Number(u?.conversion ?? u?.conversion_qty ?? 1);
+        if (!name || !Number.isFinite(conv) || conv <= 0 || seen.has(name)) continue;
+        seen.add(name);
+        out.push({ unit: name, conversion: conv, retail_price: Number(u?.retail_price ?? 0) });
+      }
+      if (!seen.has(base)) {
+        out.unshift({ unit: base, conversion: 1, retail_price: 0 });
+      }
+      return out;
+    },
+
+    getCostInputConversion(form) {
+      if (!form) return 1;
+      const selected = String(form.cost_input_unit || form.base_unit || 'PCS').trim().toUpperCase();
+      const match = this.getCostInputUnits(form).find((u) => u.unit === selected);
+      return match && match.conversion > 0 ? match.conversion : 1;
+    },
+
+    onCostRawInput(form, event) {
+      if (!form) return;
+      this.formatMoneyInput(form, 'cost_input_raw', event);
+      const raw = parseRupiahInput(form.cost_input_raw);
+      const conv = this.getCostInputConversion(form);
+      const baseCost = conv > 1 ? Math.round(raw / conv) : raw;
+      form.cost_price = formatRupiahValue(baseCost);
+    },
+
+    onChangeCostInputUnit(form, nextUnit) {
+      if (!form) return;
+      const target = String(nextUnit || form.base_unit || 'PCS').trim().toUpperCase();
+      form.cost_input_unit = target;
+      const baseCost = parseRupiahInput(form.cost_price);
+      const conv = this.getCostInputConversion(form);
+      form.cost_input_raw = baseCost > 0 ? formatRupiahValue(Math.round(baseCost * conv)) : '';
+    },
+
+    getSuspiciousCostSuggestion(form) {
+      if (!form) return null;
+      const base = String(form.base_unit || 'PCS').trim().toUpperCase();
+      const selected = String(form.cost_input_unit || base).trim().toUpperCase();
+      if (selected !== base) return null;
+      const baseCost = parseRupiahInput(form.cost_price);
+      if (!(baseCost > 0)) return null;
+
+      const units = this.getCostInputUnits(form);
+      const baseUnitObj = units.find((u) => u.unit === base);
+      const baseRetail = Number(baseUnitObj?.retail_price || 0) || parseRupiahInput(form.retail_price);
+      if (!(baseRetail > 0) || baseCost <= baseRetail) return null;
+
+      const candidate = units.find((u) => u.conversion > 1 && Math.round(baseCost / u.conversion) < baseRetail);
+      if (!candidate) return null;
+      return {
+        unitName: candidate.unit,
+        conversion: candidate.conversion,
+        suggestedBaseCost: Math.round(baseCost / candidate.conversion),
+      };
+    },
+
+    applySuspiciousCostFix(form) {
+      const sug = this.getSuspiciousCostSuggestion(form);
+      if (!sug || !form) return;
+      const rawVal = parseRupiahInput(form.cost_price);
+      form.cost_input_unit = sug.unitName;
+      form.cost_input_raw = formatRupiahValue(rawVal);
+      form.cost_price = formatRupiahValue(sug.suggestedBaseCost);
+    },
+
     async checkThermalPrinterStatus() {
       if (typeof window === 'undefined' || window.location.protocol === 'file:') {
         this.thermalPrinterStatus = {
@@ -6913,6 +6992,8 @@ export function createPosApp() {
         base_unit: product.base_unit,
         orig_base_unit: String(product.base_unit || '').trim().toUpperCase(),
         cost_price: formatRupiahValue(product.cost_price ?? 0),
+        cost_input_unit: String(product.base_unit || 'PCS').trim().toUpperCase(),
+        cost_input_raw: formatRupiahValue(product.cost_price ?? 0),
         min_stock: String(product.min_stock ?? 0),
         is_active: product.is_active !== false,
         track_expiry: Boolean(product.track_expiry),
@@ -7533,6 +7614,8 @@ export function createPosApp() {
         rack: product.rack || '',
         is_active: product.is_active !== false,
         cost_price: formatRupiahValue(product.cost_price ?? 0),
+        cost_input_unit: String(product.base_unit || 'PCS').trim().toUpperCase(),
+        cost_input_raw: formatRupiahValue(product.cost_price ?? 0),
         retail_price: formatRupiahValue(unit.retail_price ?? 0),
         stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
         system_stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
