@@ -2913,3 +2913,13 @@ test('app.js uses pushToast instead of undefined showToast', () => {
   const bad = src.match(/\bshowToast\s*\(/g);
   assert.equal(bad, null, `Found undefined showToast() references: ${(bad || []).join(', ')}`);
 });
+
+test('supplierTriageDialog uses single combobox without duplicate select', () => {
+  const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const start = html.indexOf('x-ref="supplierTriageDialog"');
+  assert.ok(start >= 0, 'supplierTriageDialog must exist');
+  const end = html.indexOf('</dialog>', start);
+  const dlg = html.slice(start, end);
+  assert.ok(dlg.includes('id="triage-supplier-search"'), 'search input must exist');
+  assert.ok(!/<select\b/i.test(dlg), 'supplierTriageDialog must not contain duplicate <select>');
+});

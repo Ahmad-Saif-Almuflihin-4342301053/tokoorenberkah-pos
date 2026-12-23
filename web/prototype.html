@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261223f">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261223g">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261223f"></script>
+  <script type="module" src="./static/js/app.js?v=20261223g"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7621,18 +7621,8 @@
                 placeholder="Ketik nama toko atau nomor WA supplier..."
                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3.5 text-sm text-[var(--text-primary)]">
 
-              <select
-                aria-label="Pilih supplier"
-                x-model="triageSupplierId"
-                class="min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm text-[var(--text-primary)]">
-                <option value="">— Pilih dari daftar supplier —</option>
-                <template x-for="s in suppliers.filter(x => x.is_active !== false && (!triageSupplierQuery.trim() || (x.name || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()) || (x.phone || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase())))" :key="s.id">
-                  <option :value="s.id" x-text="s.name + (s.phone ? ' · ' + s.phone : '')"></option>
-                </template>
-              </select>
-
-              <!-- Quick match buttons -->
-              <div class="space-y-1.5">
+              <!-- Daftar hasil cocok + tombol eksplisit tambah baru -->
+              <div class="space-y-2">
                 <p class="text-[10px] font-bold tracking-wide text-[var(--text-muted)] uppercase">Sugesti Cepat</p>
                 <div class="flex flex-wrap gap-1.5">
                   <template x-for="s in suppliers.filter(x => x.is_active !== false && (!triageSupplierQuery.trim() || (x.name || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()) || (x.phone || '').toLowerCase().includes(triageSupplierQuery.trim().toLowerCase()))).slice(0, 6)" :key="s.id">
@@ -7644,6 +7634,13 @@
                       x-text="s.name"></button>
                   </template>
                 </div>
+                <template x-if="triageSupplierQuery.trim() && !suppliers.some(x => x.is_active !== false && (x.name || '').trim().toLowerCase() === triageSupplierQuery.trim().toLowerCase())">
+                  <button
+                    type="button"
+                    @click="triageInlineForm.name = triageSupplierQuery.trim(); triageInlineOpen = true"
+                    class="inline-flex min-h-[38px] items-center rounded-full bg-[var(--wise-mint)] px-4 text-xs font-bold text-[#163300] dark:text-[#9FE870]"
+                    x-text="'+ Tambah &quot;' + triageSupplierQuery.trim() + '&quot;'"></button>
+                </template>
               </div>
             </div>
 
