@@ -1286,6 +1286,49 @@ export function buildPhotoPatchPayload(fields = {}) {
   return payload;
 }
 
+export function togglePickerSelectionOrder(items, uid) {
+  if (!Array.isArray(items)) return [];
+  const next = items.map((it) => ({ ...it }));
+  const target = next.find((it) => it.uid === uid);
+  if (!target) return next;
+  if (target.selected) {
+    target.selected = false;
+    target.order = 0;
+  } else {
+    target.selected = true;
+    target.order = next.filter((it) => it.selected && it.uid !== uid).length + 1;
+  }
+  const selectedSorted = next
+    .filter((it) => it.selected)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  selectedSorted.forEach((it, idx) => {
+    it.order = idx + 1;
+  });
+  return next;
+}
+
+export function mapCameraErrorMessage(err) {
+  const name = err?.name || '';
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    return 'Izin kamera ditolak. Gunakan Pilih File atau izinkan kamera di pengaturan browser.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Kamera sedang dipakai aplikasi lain.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    return 'Kamera tidak tersedia di perangkat ini.';
+  }
+  return 'Kamera belum bisa dibuka. Gunakan Pilih File atau Kamera HP.';
+}
+
+export function supportsTorchTrack(track) {
+  try {
+    return Boolean(track?.getCapabilities?.()?.torch);
+  } catch {
+    return false;
+  }
+}
+
 export function formatCompactItemCount(items) {
   if (!Array.isArray(items) || items.length === 0) return '0 item';
   const totalQty = roundQty(items.reduce((s, it) => s + Number(it.qty || 0), 0));
@@ -2151,6 +2194,27 @@ export function createPosApp() {
     receiptViewer: { zoom: 1, rotate: 0, mobileExpanded: false },
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
+    receiptPickerDlg: {
+      open: false,
+      mode: 'draft',
+      items: [],
+      loadingFiles: false,
+      cameraPreviewActive: false,
+      cameraError: '',
+      _stream: null,
+      _handingOff: false,
+    },
+    receiptCameraDlg: {
+      open: false,
+      facingMode: 'environment',
+      gridOn: true,
+      torchOn: false,
+      torchSupported: false,
+      capturing: false,
+      error: '',
+      flashPulse: false,
+      _stream: null,
+    },
     receiptViewerDlg: {
       open: false,
       mode: 'draft',
@@ -8687,6 +8751,376 @@ export function createPosApp() {
       this._rvResizeHandler = null;
     },
 
+    get receiptPickerSelectedCount() {
+      return (this.receiptPickerDlg.items || []).filter((it) => it.selected).length;
+    },
+
+    get receiptPickerLastPreviewUrl() {
+      const items = this.receiptPickerDlg.items || [];
+      if (items.length === 0) return '';
+      return items[items.length - 1].previewUrl || '';
+    },
+
+    _stopStream(stream) {
+      if (!stream || typeof stream.getTracks !== 'function') return;
+      stream.getTracks().forEach((t) => {
+        try { t.stop(); } catch { /* noop */ }
+      });
+    },
+
+    _stopReceiptPickerStream() {
+      if (this.receiptPickerDlg._stream) {
+        this._stopStream(this.receiptPickerDlg._stream);
+        this.receiptPickerDlg._stream = null;
+      }
+      const video = this.$refs?.receiptPickerVideo;
+      if (video && video.srcObject) video.srcObject = null;
+      this.receiptPickerDlg.cameraPreviewActive = false;
+    },
+
+    _stopReceiptCameraStream() {
+      if (this.receiptCameraDlg._stream) {
+        this._stopStream(this.receiptCameraDlg._stream);
+        this.receiptCameraDlg._stream = null;
+      }
+      const video = this.$refs?.receiptCameraVideo;
+      if (video && video.srcObject) video.srcObject = null;
+      this.receiptCameraDlg.torchOn = false;
+      this.receiptCameraDlg.torchSupported = false;
+    },
+
+    _bindReceiptCameraVisibility() {
+      if (this._rcVisHandler) return;
+      this._rcVisHandler = () => {
+        if (document.visibilityState === 'hidden') {
+          this._stopReceiptCameraStream();
+          this._stopReceiptPickerStream();
+        }
+      };
+      document.addEventListener('visibilitychange', this._rcVisHandler);
+    },
+
+    _unbindReceiptCameraVisibility() {
+      if (!this._rcVisHandler) return;
+      if (!this.receiptPickerDlg.open && !this.receiptCameraDlg.open) {
+        document.removeEventListener('visibilitychange', this._rcVisHandler);
+        this._rcVisHandler = null;
+      }
+    },
+
+    _appendFilesToReceiptPicker(files) {
+      const list = Array.from(files || []).filter(Boolean);
+      if (list.length === 0) return;
+      let nextOrder = this.receiptPickerDlg.items.filter((it) => it.selected).length;
+      const newItems = list.map((file, idx) => {
+        nextOrder += 1;
+        return {
+          uid: `pk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+          previewUrl: URL.createObjectURL(file),
+          file,
+          selected: true,
+          order: nextOrder,
+          doc_type: 'AUTO',
+          doc_type_custom: '',
+          note: '',
+          rotation_deg: 0,
+        };
+      });
+      this.receiptPickerDlg.items = [...this.receiptPickerDlg.items, ...newItems];
+    },
+
+    async _startReceiptPickerPreview() {
+      this._stopReceiptPickerStream();
+      this.receiptPickerDlg.cameraError = '';
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        this.receiptPickerDlg.cameraError = mapCameraErrorMessage(new Error('NoMediaDevices'));
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        });
+        if (!this.receiptPickerDlg.open || this.receiptCameraDlg.open) {
+          this._stopStream(stream);
+          return;
+        }
+        this.receiptPickerDlg._stream = stream;
+        this.receiptPickerDlg.cameraPreviewActive = true;
+        this.$nextTick(() => {
+          const video = this.$refs?.receiptPickerVideo;
+          if (video && this.receiptPickerDlg._stream === stream) {
+            video.srcObject = stream;
+            video.play?.().catch(() => {});
+          }
+        });
+      } catch (err) {
+        this.receiptPickerDlg.cameraPreviewActive = false;
+        this.receiptPickerDlg.cameraError = mapCameraErrorMessage(err);
+      }
+    },
+
+    openReceiptPicker(mode = 'draft') {
+      this._revokeReceiptDraftUrls(
+        (this.receiptPickerDlg.items || []).map((it) => ({ photo_url: it.previewUrl, _isBlobUrl: true }))
+      );
+      this.receiptPickerDlg.mode = mode === 'append' ? 'append' : 'draft';
+      this.receiptPickerDlg.items = [];
+      this.receiptPickerDlg.loadingFiles = false;
+      this.receiptPickerDlg.cameraError = '';
+      this.receiptPickerDlg._handingOff = false;
+      this.receiptPickerDlg.open = true;
+      this._bindReceiptCameraVisibility();
+      this.openDialog('receiptPickerDialog');
+      this.$nextTick(() => this._startReceiptPickerPreview());
+    },
+
+    closeReceiptPicker() {
+      this.closeDialog('receiptPickerDialog');
+    },
+
+    onReceiptPickerClose() {
+      this._stopReceiptPickerStream();
+      if (!this.receiptPickerDlg._handingOff) {
+        this._revokeReceiptDraftUrls(
+          (this.receiptPickerDlg.items || []).map((it) => ({ photo_url: it.previewUrl, _isBlobUrl: true }))
+        );
+      } else {
+        const unselected = (this.receiptPickerDlg.items || []).filter((it) => !it.selected);
+        this._revokeReceiptDraftUrls(
+          unselected.map((it) => ({ photo_url: it.previewUrl, _isBlobUrl: true }))
+        );
+      }
+      this.receiptPickerDlg.open = false;
+      this.receiptPickerDlg.items = [];
+      this.receiptPickerDlg._handingOff = false;
+      this._unbindReceiptCameraVisibility();
+    },
+
+    toggleReceiptPickerItem(uid) {
+      this.receiptPickerDlg.items = togglePickerSelectionOrder(this.receiptPickerDlg.items, uid);
+    },
+
+    triggerReceiptPickerFileInput() {
+      const input = this.$refs?.receiptFilePicker;
+      if (!input) return;
+      input.value = '';
+      input.click();
+    },
+
+    triggerReceiptNativeCameraInput() {
+      const input = this.$refs?.receiptNativeCameraInput;
+      if (!input) return;
+      input.value = '';
+      input.click();
+    },
+
+    handleReceiptNativeCameraSelection(event) {
+      const files = Array.from(event?.target?.files || []);
+      if (files.length === 0) return;
+      this._appendFilesToReceiptPicker(files);
+      if (this.receiptCameraDlg.open) {
+        this.closeReceiptCamera();
+      }
+    },
+
+    async confirmReceiptPickerSelection() {
+      const selected = (this.receiptPickerDlg.items || [])
+        .filter((it) => it.selected)
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+      if (selected.length === 0) return;
+
+      const mapped = selected.map((it, idx) => ({
+        id: '',
+        _localId: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        _file: it.file,
+        _isBlobUrl: true,
+        _uploadFailed: false,
+        photo_url: it.previewUrl,
+        doc_type: it.doc_type || 'AUTO',
+        doc_type_custom: it.doc_type_custom || '',
+        note: it.note || '',
+        rotation_deg: normalizeRotationDeg(it.rotation_deg || 0),
+      }));
+
+      this.receiptPickerDlg._handingOff = true;
+      const mode = this.receiptPickerDlg.mode;
+      this.closeReceiptPicker();
+
+      if (mode === 'append' && this.receiptViewerDlg.open) {
+        const startIdx = this.receiptViewerDlg.photos.length;
+        this.receiptViewerDlg.photos.push(...mapped);
+        this.receiptViewerDlg.activeIndex = startIdx;
+        this.receiptViewerDlg.zoom = 1;
+        this.receiptViewerDlg.panX = 0;
+        this.receiptViewerDlg.panY = 0;
+        this.receiptViewerDlg.error = '';
+        if (this.receiptViewerDlg.mode === 'existing' && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
+          await this._uploadPendingReceiptPhotos(this.receiptViewerDlg.purchaseId);
+        }
+        return;
+      }
+
+      this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
+      this._resetReceiptGestureState();
+      this.receiptViewerDlg = {
+        ...this.receiptViewerDlg,
+        open: true,
+        mode: 'draft',
+        purchaseId: '',
+        photos: mapped,
+        activeIndex: 0,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        natW: 0,
+        natH: 0,
+        expenseCategory: this.receiptStickyExpenseCategory || 'UNSET',
+        paymentStatus: 'UNKNOWN',
+        affectStock: this.receiptStickyAffectStock !== false,
+        purchaseDate: toLocalDateKey(new Date()),
+        saving: false,
+        statusText: '',
+        menuOpen: false,
+        confirmDeleteId: '',
+        error: '',
+        reopenPickerAfterClose: false,
+        pendingAppend: false,
+      };
+      this.openDialog('receiptViewerDialog');
+      this._bindReceiptViewerResize();
+      this.$nextTick(() => this._measureReceiptStage());
+    },
+
+    async _startReceiptCameraStream() {
+      this._stopReceiptCameraStream();
+      this.receiptCameraDlg.error = '';
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        this.receiptCameraDlg.error = mapCameraErrorMessage(new Error('NoMediaDevices'));
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: this.receiptCameraDlg.facingMode } },
+          audio: false,
+        });
+        if (!this.receiptCameraDlg.open) {
+          this._stopStream(stream);
+          return;
+        }
+        this.receiptCameraDlg._stream = stream;
+        const videoTrack = stream.getVideoTracks?.()[0] || null;
+        this.receiptCameraDlg.torchSupported = supportsTorchTrack(videoTrack);
+        this.receiptCameraDlg.torchOn = false;
+        this.$nextTick(() => {
+          const video = this.$refs?.receiptCameraVideo;
+          if (video && this.receiptCameraDlg._stream === stream) {
+            video.srcObject = stream;
+            video.play?.().catch(() => {});
+          }
+        });
+      } catch (err) {
+        this.receiptCameraDlg.error = mapCameraErrorMessage(err);
+      }
+    },
+
+    openReceiptCamera() {
+      this._stopReceiptPickerStream();
+      this.receiptCameraDlg.open = true;
+      this.receiptCameraDlg.error = '';
+      this.receiptCameraDlg.capturing = false;
+      this.receiptCameraDlg.flashPulse = false;
+      this._bindReceiptCameraVisibility();
+      this.openDialog('receiptCameraDialog');
+      this.$nextTick(() => this._startReceiptCameraStream());
+    },
+
+    closeReceiptCamera() {
+      this.closeDialog('receiptCameraDialog');
+    },
+
+    onReceiptCameraClose() {
+      this._stopReceiptCameraStream();
+      this.receiptCameraDlg.open = false;
+      this.receiptCameraDlg.capturing = false;
+      this.receiptCameraDlg.flashPulse = false;
+      if (this.receiptPickerDlg.open && !this.receiptPickerDlg._handingOff) {
+        this.$nextTick(() => this._startReceiptPickerPreview());
+      }
+      this._unbindReceiptCameraVisibility();
+    },
+
+    async toggleReceiptCameraFacing() {
+      this.receiptCameraDlg.facingMode =
+        this.receiptCameraDlg.facingMode === 'environment' ? 'user' : 'environment';
+      await this._startReceiptCameraStream();
+    },
+
+    toggleReceiptCameraGrid() {
+      this.receiptCameraDlg.gridOn = !this.receiptCameraDlg.gridOn;
+    },
+
+    async toggleReceiptCameraTorch() {
+      const track = this.receiptCameraDlg._stream?.getVideoTracks?.()[0];
+      if (!track || !this.receiptCameraDlg.torchSupported) return;
+      const next = !this.receiptCameraDlg.torchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: next }] });
+        this.receiptCameraDlg.torchOn = next;
+      } catch {
+        this.receiptCameraDlg.torchSupported = false;
+        this.receiptCameraDlg.torchOn = false;
+      }
+    },
+
+    async captureReceiptCameraPhoto() {
+      if (this.receiptCameraDlg.capturing) return;
+      const video = this.$refs?.receiptCameraVideo;
+      if (!video || !video.videoWidth || !video.videoHeight) return;
+
+      this.receiptCameraDlg.capturing = true;
+      this.receiptCameraDlg.flashPulse = true;
+      setTimeout(() => { this.receiptCameraDlg.flashPulse = false; }, 140);
+
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        const rawBlob = await new Promise((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+        );
+        if (!rawBlob) return;
+
+        let finalFile;
+        try {
+          const compressed = await compressImageToWebp(rawBlob, 1800, 0.85);
+          if (compressed && compressed.blob) {
+            finalFile = new File([compressed.blob], `nota-${Date.now()}.webp`, {
+              type: compressed.blob.type || 'image/webp',
+            });
+          } else {
+            finalFile = new File([rawBlob], `nota-${Date.now()}.jpg`, { type: 'image/jpeg' });
+          }
+        } catch {
+          finalFile = new File([rawBlob], `nota-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        }
+
+        this._appendFilesToReceiptPicker([finalFile]);
+      } finally {
+        this.receiptCameraDlg.capturing = false;
+      }
+    },
+
+    async finishReceiptCameraToViewer() {
+      if (this.receiptPickerSelectedCount === 0) return;
+      this.receiptPickerDlg._handingOff = true;
+      this.closeReceiptCamera();
+      await this.confirmReceiptPickerSelection();
+    },
+
     openReceiptFilePicker(mode = 'draft', purchase = null) {
       const input = this.$refs?.receiptFilePicker;
       if (!input) {
@@ -8705,6 +9139,13 @@ export function createPosApp() {
       const files = Array.from(event?.target?.files || []);
       if (files.length === 0) {
         this.receiptViewerDlg.pendingAppend = false;
+        return;
+      }
+      if (this.receiptPickerDlg.open) {
+        this._appendFilesToReceiptPicker(files);
+        if (this.receiptCameraDlg.open) {
+          this.closeReceiptCamera();
+        }
         return;
       }
       const isAppend = this.receiptViewerDlg.open && this.receiptViewerDlg.pendingAppend;

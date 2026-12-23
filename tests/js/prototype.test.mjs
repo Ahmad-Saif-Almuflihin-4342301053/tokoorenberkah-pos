@@ -25,6 +25,9 @@ import {
   clampViewerZoom,
   computeReceiptFitScale,
   buildPhotoPatchPayload,
+  togglePickerSelectionOrder,
+  mapCameraErrorMessage,
+  supportsTorchTrack,
   orderDisplayTitle,
   orderDisplaySubtitle,
   toLocalDateKey,
@@ -2842,4 +2845,59 @@ test('Layar 5 HTML: receiptViewerDialog exists, masks sensitive data, and avoids
   const dlg = html.slice(start, end);
   assert.ok(dlg.includes('data-clarity-mask="true"'));
   assert.ok(!/\b(WebP|OCR|presigned)\b/i.test(dlg));
+});
+
+test('Layar 3 togglePickerSelectionOrder toggles off and renumbers cleanly', () => {
+  const initial = [
+    { uid: 'a', selected: true, order: 1 },
+    { uid: 'b', selected: true, order: 2 },
+    { uid: 'c', selected: true, order: 3 },
+  ];
+  const afterOff = togglePickerSelectionOrder(initial, 'b');
+  assert.equal(afterOff.find((i) => i.uid === 'a').order, 1);
+  assert.equal(afterOff.find((i) => i.uid === 'b').selected, false);
+  assert.equal(afterOff.find((i) => i.uid === 'b').order, 0);
+  assert.equal(afterOff.find((i) => i.uid === 'c').order, 2);
+
+  const afterOn = togglePickerSelectionOrder(afterOff, 'b');
+  assert.equal(afterOn.find((i) => i.uid === 'b').selected, true);
+  assert.equal(afterOn.find((i) => i.uid === 'b').order, 3);
+});
+
+test('Layar 4 mapCameraErrorMessage returns plain Indonesian without jargon', () => {
+  assert.match(mapCameraErrorMessage({ name: 'NotAllowedError' }), /Izin kamera ditolak/i);
+  assert.match(mapCameraErrorMessage({ name: 'NotReadableError' }), /aplikasi lain/i);
+  assert.match(mapCameraErrorMessage({ name: 'NotFoundError' }), /tidak tersedia/i);
+  const fallback = mapCameraErrorMessage(new Error('unknown'));
+  assert.ok(!/getUserMedia|facingMode|WebP/i.test(fallback));
+});
+
+test('Layar 4 supportsTorchTrack checks track capabilities safely', () => {
+  assert.equal(supportsTorchTrack(null), false);
+  assert.equal(supportsTorchTrack(undefined), false);
+  assert.equal(supportsTorchTrack({}), false);
+  assert.equal(supportsTorchTrack({ getCapabilities: () => ({ torch: false }) }), false);
+  assert.equal(supportsTorchTrack({ getCapabilities: () => ({ torch: true }) }), true);
+});
+
+test('Layar 3 & 4 HTML: picker/camera dialogs exist, mask previews, rewire triggers, no jargon', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+
+  const pStart = html.indexOf('x-ref="receiptPickerDialog"');
+  assert.ok(pStart >= 0, 'receiptPickerDialog must exist');
+  const pEnd = html.indexOf('</dialog>', pStart);
+  const pDlg = html.slice(pStart, pEnd);
+  assert.ok(pDlg.includes('data-clarity-mask="true"'));
+  assert.ok(!/\b(WebP|getUserMedia|OCR|presigned)\b/i.test(pDlg));
+
+  const cStart = html.indexOf('x-ref="receiptCameraDialog"');
+  assert.ok(cStart >= 0, 'receiptCameraDialog must exist');
+  const cEnd = html.indexOf('</dialog>', cStart);
+  const cDlg = html.slice(cStart, cEnd);
+  assert.ok(cDlg.includes('data-clarity-mask="true"'));
+  assert.ok(!/\b(WebP|getUserMedia|OCR|presigned)\b/i.test(cDlg));
+
+  assert.equal((html.match(/openReceiptPicker\('draft'\)/g) || []).length, 2);
+  assert.equal((html.match(/openReceiptPicker\('append'\)/g) || []).length, 1);
 });
