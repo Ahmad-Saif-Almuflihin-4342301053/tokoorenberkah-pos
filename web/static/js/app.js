@@ -1659,6 +1659,244 @@ export function computePurchaseItemSubtotal(item) {
   return Math.round(qty * cost);
 }
 
+const PURCHASE_DOC_TYPE_LABELS = {
+  AUTO: 'Otomatis',
+  FAKTUR: 'Faktur',
+  SEMENTARA: 'Nota Sementara',
+  SURAT_JALAN: 'Surat Jalan',
+  PELUNASAN: 'Pelunasan',
+  KONSINYASI: 'Konsinyasi',
+  RETUR: 'Retur',
+  BIAYA: 'Biaya/Ongkir',
+  LANJUTAN: 'Halaman Lanjutan',
+  LAINNYA: 'Lainnya',
+};
+
+export const PURCHASE_DOC_TYPE_OPTIONS = [
+  { value: 'ALL', label: 'Semua' },
+  { value: 'AUTO', label: 'Otomatis' },
+  { value: 'FAKTUR', label: 'Faktur' },
+  { value: 'SEMENTARA', label: 'Nota Sementara' },
+  { value: 'SURAT_JALAN', label: 'Surat Jalan' },
+  { value: 'PELUNASAN', label: 'Pelunasan' },
+  { value: 'KONSINYASI', label: 'Konsinyasi' },
+  { value: 'RETUR', label: 'Retur' },
+  { value: 'BIAYA', label: 'Biaya/Ongkir' },
+  { value: 'LANJUTAN', label: 'Halaman Lanjutan' },
+  { value: 'LAINNYA', label: 'Lainnya' },
+];
+
+export function labelExpenseCategory(cat) {
+  const c = String(cat || 'UNSET').toUpperCase();
+  if (c === 'BARANG') return 'Beli barang';
+  if (c === 'OPERASIONAL') return 'Operasional';
+  return 'Belum ditentukan';
+}
+
+export function labelPurchasePayment(status) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'PAID') return 'Lunas';
+  if (s === 'PARTIAL') return 'Sebagian';
+  if (s === 'UNKNOWN') return 'Belum final';
+  return 'Belum lunas';
+}
+
+export function labelPurchaseDocType(type, custom) {
+  const t = String(type || 'AUTO').toUpperCase();
+  if (t === 'LAINNYA') {
+    const c = String(custom || '').trim();
+    if (c) return c;
+  }
+  return PURCHASE_DOC_TYPE_LABELS[t] || 'Otomatis';
+}
+
+export function purchasePartyKey(p) {
+  if (!p) return '__UNSET__';
+  if (p.supplier_id) return String(p.supplier_id);
+  if (String(p.expense_category || '').toUpperCase() === 'OPERASIONAL') return '__OPERASIONAL__';
+  return '__UNSET__';
+}
+
+function purchasePartyLabel(key, purchases) {
+  if (key === '__UNSET__') return 'Pihak belum dipilih';
+  if (key === '__OPERASIONAL__') return 'Pengeluaran Operasional';
+  for (const p of purchases) {
+    const name = String(p?.supplier_name || '').trim();
+    if (name) return name;
+  }
+  return 'Supplier terdaftar';
+}
+
+function purchaseMatchesSearch(p, q) {
+  if (!q) return true;
+  if (String(p.invoice_no || '').toLowerCase().includes(q)) return true;
+  if (String(p.supplier_name || '').toLowerCase().includes(q)) return true;
+  if (String(p.notes || '').toLowerCase().includes(q)) return true;
+  if (Array.isArray(p.items) && p.items.some((it) => String(it?.raw_item_name || '').toLowerCase().includes(q))) {
+    return true;
+  }
+  if (Array.isArray(p.photos) && p.photos.some((ph) => String(ph?.note || '').toLowerCase().includes(q))) {
+    return true;
+  }
+  return false;
+}
+
+function purchasePhotoCount(p) {
+  if (Array.isArray(p?.photos) && p.photos.length > 0) return p.photos.length;
+  return p?.receipt_photo_url ? 1 : 0;
+}
+
+function purchaseMatchesDocType(p, docType) {
+  const dt = String(docType || 'ALL').toUpperCase();
+  if (dt === 'ALL') return true;
+  if (!Array.isArray(p?.photos) || p.photos.length === 0) return false;
+  return p.photos.some((ph) => String(ph?.doc_type || 'AUTO').toUpperCase() === dt);
+}
+
+function purchaseFormatTimeWib(iso) {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(dt).replace('.', ':');
+  } catch {
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+}
+
+export function groupPurchasesByParty(purchases, opts = {}) {
+  const list = Array.isArray(purchases) ? purchases : [];
+  const q = String(opts.q || '').trim().toLowerCase();
+  const expenseCategory = String(opts.expenseCategory || 'ALL').toUpperCase();
+  const paymentStatus = String(opts.paymentStatus || 'ALL').toUpperCase();
+  const docType = String(opts.docType || 'ALL').toUpperCase();
+  const sort = String(opts.sort || 'newest');
+
+  const buckets = new Map();
+  for (const p of list) {
+    if (!p) continue;
+    const cat = String(p.expense_category || 'UNSET').toUpperCase();
+    if (expenseCategory !== 'ALL' && cat !== expenseCategory) continue;
+    const pay = String(p.payment_status || 'UNPAID').toUpperCase();
+    if (paymentStatus !== 'ALL' && pay !== paymentStatus) continue;
+    if (!purchaseMatchesDocType(p, docType)) continue;
+    if (!purchaseMatchesSearch(p, q)) continue;
+
+    const key = purchasePartyKey(p);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(p);
+  }
+
+  const groups = [];
+  for (const [key, items] of buckets.entries()) {
+    const cats = new Set(items.map((p) => String(p.expense_category || 'UNSET').toUpperCase()));
+    let categorySummary = 'Belum ditentukan';
+    if (cats.size > 1) categorySummary = 'Campuran';
+    else if (cats.has('BARANG')) categorySummary = 'Beli barang';
+    else if (cats.has('OPERASIONAL')) categorySummary = 'Operasional';
+
+    let photoCount = 0;
+    let totalAmount = 0;
+    let hasUnpaid = false;
+    let needsInfo = false;
+    let latestDate = '';
+    for (const p of items) {
+      photoCount += purchasePhotoCount(p);
+      totalAmount += Number(p.total_amount || 0);
+      const pay = String(p.payment_status || 'UNPAID').toUpperCase();
+      if (pay === 'UNPAID' || pay === 'PARTIAL') hasUnpaid = true;
+      if (p.status === 'NEEDS_SUPPLIER' || key === '__UNSET__') needsInfo = true;
+      const d = String(p.purchase_date || '');
+      if (d && d > latestDate) latestDate = d;
+    }
+
+    groups.push({
+      key,
+      label: purchasePartyLabel(key, items),
+      categorySummary,
+      sessionCount: items.length,
+      photoCount,
+      totalAmount,
+      hasUnpaid,
+      needsInfo,
+      latestDate,
+      purchases: items,
+    });
+  }
+
+  groups.sort((a, b) => {
+    if (sort === 'name') return a.label.localeCompare(b.label, 'id-ID');
+    if (sort === 'oldest') return (a.latestDate || '9999').localeCompare(b.latestDate || '9999');
+    if (a.key === '__UNSET__' && b.key !== '__UNSET__') return -1;
+    if (b.key === '__UNSET__' && a.key !== '__UNSET__') return 1;
+    return (b.latestDate || '').localeCompare(a.latestDate || '');
+  });
+
+  return groups;
+}
+
+export function groupPartyPurchasesByDate(purchases, opts = {}) {
+  const list = Array.isArray(purchases) ? purchases : [];
+  const q = String(opts.q || '').trim().toLowerCase();
+  const paymentStatus = String(opts.paymentStatus || 'ALL').toUpperCase();
+  const docType = String(opts.docType || 'ALL').toUpperCase();
+  const dateFrom = String(opts.dateFrom || '').trim();
+  const dateTo = String(opts.dateTo || '').trim();
+
+  const buckets = new Map();
+  for (const p of list) {
+    if (!p) continue;
+    const pay = String(p.payment_status || 'UNPAID').toUpperCase();
+    if (paymentStatus !== 'ALL' && pay !== paymentStatus) continue;
+    if (!purchaseMatchesDocType(p, docType)) continue;
+    if (!purchaseMatchesSearch(p, q)) continue;
+    const dKey = String(p.purchase_date || '').trim();
+    if (dateFrom && (!dKey || dKey < dateFrom)) continue;
+    if (dateTo && (!dKey || dKey > dateTo)) continue;
+
+    const bucketKey = dKey || 'Tanggal belum diisi';
+    if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
+    buckets.get(bucketKey).push({
+      ...p,
+      _timeLabel: purchaseFormatTimeWib(p.created_at),
+      _photoCount: purchasePhotoCount(p),
+      _firstPhoto: (Array.isArray(p.photos) && p.photos[0]) || null,
+    });
+  }
+
+  const keys = Array.from(buckets.keys()).sort((a, b) => {
+    const aEmpty = a === 'Tanggal belum diisi';
+    const bEmpty = b === 'Tanggal belum diisi';
+    if (aEmpty && !bEmpty) return 1;
+    if (bEmpty && !aEmpty) return -1;
+    return b.localeCompare(a);
+  });
+
+  return keys.map((dateKey) => {
+    const items = buckets.get(dateKey);
+    items.sort((a, b) => {
+      const ta = String(a.created_at || '');
+      const tb = String(b.created_at || '');
+      if (ta && tb) return tb.localeCompare(ta);
+      if (ta) return -1;
+      if (tb) return 1;
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
+    return {
+      dateKey,
+      dateLabel: dateKey === 'Tanggal belum diisi' ? dateKey : (formatShortDate(`${dateKey}T00:00:00`) || dateKey),
+      purchases: items,
+    };
+  });
+}
+
 function createEmptyPurchaseForm() {
   return {
     id: '',
@@ -1849,6 +2087,18 @@ export function createPosApp() {
     purchasesLoading: false,
     purchaseFilter: 'ALL', // 'ALL' | 'NEEDS_SUPPLIER' | 'COMPLETED'
     purchaseSearch: '',
+    selectedPurchasePartyKey: null,
+    purchaseFilterOpen: false,
+    purchaseExpenseFilter: 'ALL',
+    purchasePaymentFilter: 'ALL',
+    purchaseDocTypeFilter: 'ALL',
+    purchaseSort: 'newest',
+    purchasePartySearch: '',
+    purchasePartyFilterOpen: false,
+    purchasePartyPaymentFilter: 'ALL',
+    purchasePartyDocTypeFilter: 'ALL',
+    purchasePartyDateFrom: '',
+    purchasePartyDateTo: '',
     supplierSearch: '',
     purchaseForm: createEmptyPurchaseForm(),
     purchaseDraftItem: createEmptyPurchaseDraftItem(),
@@ -2312,6 +2562,11 @@ export function createPosApp() {
         if ((val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
           this.loadPurchasesModule();
         }
+        if (val !== 'kulakan') {
+          this.selectedPurchasePartyKey = null;
+          this.purchaseFilterOpen = false;
+          this.purchasePartyFilterOpen = false;
+        }
         if (val === 'opname') {
           this.loadOpnameAgenda();
         } else if (this.opnameSessionOpen) {
@@ -2323,6 +2578,7 @@ export function createPosApp() {
       this.$watch('mobileCustomerEditorOpen', () => this._syncNavHistory());
       this.$watch('supplierEditorOpen', () => this._syncNavHistory());
       this.$watch('opnameSessionOpen', () => this._syncNavHistory());
+      this.$watch('selectedPurchasePartyKey', () => this._syncNavHistory());
 
       window.addEventListener('popstate', (e) => this._handleNavPopState(e));
 
@@ -3078,6 +3334,7 @@ export function createPosApp() {
 
     _currentNavSubviewId() {
       if (this.activeTab === 'opname' && this.opnameSessionOpen) return 'opnameSession';
+      if (this.activeTab === 'kulakan' && this.selectedPurchasePartyKey) return 'purchaseParty';
       const viewportWidth = typeof window !== 'undefined' ? Number(window.innerWidth || 1024) : 1024;
       if (viewportWidth < 1024) {
         if (this.activeTab === 'supplier' && this.supplierEditorOpen) return 'supplierEditor';
@@ -3193,6 +3450,7 @@ export function createPosApp() {
         else if (layer.id === 'customerEditor') this.mobileCustomerEditorOpen = false;
         else if (layer.id === 'reportDrilldown') this.desktopReportInlineOpen = false;
         else if (layer.id === 'opnameSession') this.closeOpnameSession();
+        else if (layer.id === 'purchaseParty') this.selectedPurchasePartyKey = null;
       }
     },
 
@@ -8004,6 +8262,110 @@ export function createPosApp() {
     // --- Kulakan, Struk & Master Supplier (Phase 1B) ---
     get needsSupplierCount() {
       return (this.purchases || []).filter((p) => p && p.status === 'NEEDS_SUPPLIER').length;
+    },
+
+    get purchaseDocTypeOptions() {
+      return PURCHASE_DOC_TYPE_OPTIONS;
+    },
+
+    get purchaseActiveFilterCount() {
+      let n = 0;
+      if (this.purchaseExpenseFilter !== 'ALL') n++;
+      if (this.purchasePaymentFilter !== 'ALL') n++;
+      if (this.purchaseDocTypeFilter !== 'ALL') n++;
+      if (this.purchaseSort !== 'newest') n++;
+      return n;
+    },
+
+    get purchasePartyActiveFilterCount() {
+      let n = 0;
+      if (this.purchasePartyPaymentFilter !== 'ALL') n++;
+      if (this.purchasePartyDocTypeFilter !== 'ALL') n++;
+      if (this.purchasePartyDateFrom) n++;
+      if (this.purchasePartyDateTo) n++;
+      return n;
+    },
+
+    get purchasePartyGroups() {
+      return groupPurchasesByParty(this.purchases, {
+        q: this.purchaseSearch,
+        expenseCategory: this.purchaseExpenseFilter,
+        paymentStatus: this.purchasePaymentFilter,
+        docType: this.purchaseDocTypeFilter,
+        sort: this.purchaseSort,
+      });
+    },
+
+    get selectedPurchasePartyGroup() {
+      if (!this.selectedPurchasePartyKey) return null;
+      const key = String(this.selectedPurchasePartyKey);
+      const allGroups = groupPurchasesByParty(this.purchases, { sort: 'newest' });
+      return allGroups.find((g) => g.key === key) || null;
+    },
+
+    get selectedPartyDateGroups() {
+      const grp = this.selectedPurchasePartyGroup;
+      if (!grp) return [];
+      return groupPartyPurchasesByDate(grp.purchases, {
+        q: this.purchasePartySearch,
+        paymentStatus: this.purchasePartyPaymentFilter,
+        docType: this.purchasePartyDocTypeFilter,
+        dateFrom: this.purchasePartyDateFrom,
+        dateTo: this.purchasePartyDateTo,
+      });
+    },
+
+    openPurchaseParty(key) {
+      this.selectedPurchasePartyKey = key || null;
+      this.purchaseFilterOpen = false;
+      this.purchasePartySearch = '';
+      this.purchasePartyFilterOpen = false;
+      this.purchasePartyPaymentFilter = 'ALL';
+      this.purchasePartyDocTypeFilter = 'ALL';
+      this.purchasePartyDateFrom = '';
+      this.purchasePartyDateTo = '';
+    },
+
+    resetPurchaseFilters() {
+      this.purchaseExpenseFilter = 'ALL';
+      this.purchasePaymentFilter = 'ALL';
+      this.purchaseDocTypeFilter = 'ALL';
+      this.purchaseSort = 'newest';
+    },
+
+    resetPurchasePartyFilters() {
+      this.purchasePartyPaymentFilter = 'ALL';
+      this.purchasePartyDocTypeFilter = 'ALL';
+      this.purchasePartyDateFrom = '';
+      this.purchasePartyDateTo = '';
+    },
+
+    labelExpenseCategory(cat) {
+      return labelExpenseCategory(cat);
+    },
+
+    labelPurchasePayment(status) {
+      return labelPurchasePayment(status);
+    },
+
+    labelPurchaseDocType(type, custom) {
+      return labelPurchaseDocType(type, custom);
+    },
+
+    purchaseDocTypeSummary(p) {
+      if (!Array.isArray(p?.photos) || p.photos.length === 0) return '';
+      const labels = [];
+      const seen = new Set();
+      for (const ph of p.photos) {
+        const dt = String(ph?.doc_type || 'AUTO').toUpperCase();
+        if (dt === 'AUTO') continue;
+        const lbl = labelPurchaseDocType(dt, ph?.doc_type_custom);
+        if (!seen.has(lbl)) {
+          seen.add(lbl);
+          labels.push(lbl);
+        }
+      }
+      return labels.slice(0, 2).join(', ');
     },
 
     get filteredPurchases() {
