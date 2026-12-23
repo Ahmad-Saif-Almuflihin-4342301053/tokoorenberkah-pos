@@ -2901,3 +2901,9 @@ test('Layar 3 & 4 HTML: picker/camera dialogs exist, mask previews, rewire trigg
   assert.equal((html.match(/openReceiptPicker\('draft'\)/g) || []).length, 2);
   assert.equal((html.match(/openReceiptPicker\('append'\)/g) || []).length, 1);
 });
+
+test('app.js uses apiClient instead of undefined api for purchase photo/viewer calls', () => {
+  const src = fs.readFileSync(new URL('../../web/static/js/app.js', import.meta.url), 'utf8');
+  const bad = src.match(/\bapi\.(createPurchase|updatePurchase|addPurchasePhoto|updatePurchasePhoto|deletePurchasePhoto|splitPurchasePhoto)\b/g);
+  assert.equal(bad, null, `Found undefined api.* references: ${(bad || []).join(', ')}`);
+});

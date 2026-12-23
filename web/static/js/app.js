@@ -9396,7 +9396,7 @@ export function createPosApp() {
       if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
         this.receiptViewerDlg.statusText = 'Menyimpan...';
         try {
-          await api.updatePurchasePhoto(
+          await apiClient.updatePurchasePhoto(
             this.receiptViewerDlg.purchaseId,
             photo.id,
             buildPhotoPatchPayload({ rotation_deg: nextDeg })
@@ -9427,7 +9427,7 @@ export function createPosApp() {
       if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
         this.receiptViewerDlg.statusText = 'Menyimpan...';
         try {
-          await api.updatePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id, cleanPatch);
+          await apiClient.updatePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id, cleanPatch);
           this._syncPurchasePhotoLocal(this.receiptViewerDlg.purchaseId, photo.id, cleanPatch);
           this.receiptViewerDlg.statusText = 'Tersimpan';
         } catch (err) {
@@ -9456,7 +9456,7 @@ export function createPosApp() {
         this.receiptViewerDlg.statusText = 'Menyimpan...';
         this.receiptViewerDlg.error = '';
         try {
-          const updated = await api.updatePurchase(this.receiptViewerDlg.purchaseId, patch);
+          const updated = await apiClient.updatePurchase(this.receiptViewerDlg.purchaseId, patch);
           if (updated && updated.id) {
             this._upsertPurchaseLocal(updated);
           }
@@ -9506,7 +9506,7 @@ export function createPosApp() {
           if (item.doc_type_custom) fd.append('doc_type_custom', item.doc_type_custom);
           if (item.note) fd.append('note', item.note);
           fd.append('rotation_deg', String(normalizeRotationDeg(item.rotation_deg || 0)));
-          const savedPhoto = await api.addPurchasePhoto(purchaseId, fd);
+          const savedPhoto = await apiClient.addPurchasePhoto(purchaseId, fd);
           item.id = savedPhoto?.id || item.id;
           if (savedPhoto?.photo_url) {
             if (item._isBlobUrl) revokeBlobUrl(item.photo_url);
@@ -9566,7 +9566,7 @@ export function createPosApp() {
         let purchaseId = this.receiptViewerDlg.purchaseId;
         if (!purchaseId) {
           this.receiptViewerDlg.statusText = 'Membuat nota...';
-          const created = await api.createPurchase({
+          const created = await apiClient.createPurchase({
             invoice_no: '',
             purchase_date: this.receiptViewerDlg.purchaseDate || toLocalDateKey(new Date()),
             payment_status: this.receiptViewerDlg.paymentStatus || 'UNKNOWN',
@@ -9618,7 +9618,7 @@ export function createPosApp() {
       this.receiptViewerDlg.saving = true;
       this.receiptViewerDlg.error = '';
       try {
-        const res = await api.splitPurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
+        const res = await apiClient.splitPurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
         if (res?.source_purchase) this._upsertPurchaseLocal(res.source_purchase);
         if (res?.new_purchase) this._upsertPurchaseLocal(res.new_purchase);
         this.receiptViewerDlg.photos = this.receiptViewerDlg.photos.filter((ph) => ph.id !== photo.id);
@@ -9639,7 +9639,7 @@ export function createPosApp() {
       if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.dataSource === 'api') {
         this.receiptViewerDlg.saving = true;
         try {
-          await api.deletePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
+          await apiClient.deletePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
           const idx = this.purchases.findIndex((p) => p.id === this.receiptViewerDlg.purchaseId);
           if (idx !== -1 && Array.isArray(this.purchases[idx].photos)) {
             this.purchases[idx].photos = this.purchases[idx].photos.filter((ph) => ph.id !== photo.id);
