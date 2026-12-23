@@ -2907,3 +2907,9 @@ test('app.js uses apiClient instead of undefined api for purchase photo/viewer c
   const bad = src.match(/\bapi\.(createPurchase|updatePurchase|addPurchasePhoto|updatePurchasePhoto|deletePurchasePhoto|splitPurchasePhoto)\b/g);
   assert.equal(bad, null, `Found undefined api.* references: ${(bad || []).join(', ')}`);
 });
+
+test('app.js uses pushToast instead of undefined showToast', () => {
+  const src = fs.readFileSync(new URL('../../web/static/js/app.js', import.meta.url), 'utf8');
+  const bad = src.match(/\bshowToast\s*\(/g);
+  assert.equal(bad, null, `Found undefined showToast() references: ${(bad || []).join(', ')}`);
+});

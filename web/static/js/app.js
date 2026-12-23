@@ -18,7 +18,7 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261223e';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261223f';
 import {
   PRINTER_PREFS_KEY,
   detectPrinterCapabilities,
@@ -9557,7 +9557,7 @@ export function createPosApp() {
             created_at: new Date().toISOString(),
           };
           this._upsertPurchaseLocal(localPurchase);
-          this.showToast('Nota tersimpan');
+          this.pushToast('Nota tersimpan');
           this.receiptViewerDlg.reopenPickerAfterClose = Boolean(andNew);
           this.closeReceiptViewer();
           return;
@@ -9600,7 +9600,7 @@ export function createPosApp() {
             updated.receipt_photo_url = updated.photos[0].photo_url;
           }
         }
-        this.showToast('Nota tersimpan');
+        this.pushToast('Nota tersimpan');
         this.receiptViewerDlg.reopenPickerAfterClose = Boolean(andNew);
         this.closeReceiptViewer();
       } catch (err) {
@@ -9624,7 +9624,7 @@ export function createPosApp() {
         this.receiptViewerDlg.photos = this.receiptViewerDlg.photos.filter((ph) => ph.id !== photo.id);
         this.receiptViewerDlg.activeIndex = Math.max(0, this.receiptViewerDlg.activeIndex - 1);
         this.receiptViewerDlg.menuOpen = false;
-        this.showToast('Dipisahkan ke nota baru');
+        this.pushToast('Dipisahkan ke nota baru');
       } catch (err) {
         this.receiptViewerDlg.error = err?.message || 'Gagal memisahkan foto.';
       } finally {
