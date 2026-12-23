@@ -2928,13 +2928,13 @@ test('supplierTriageDialog uses single combobox without duplicate select', () =>
   assert.ok(!/<select\b/i.test(dlg), 'supplierTriageDialog must not contain duplicate <select>');
 });
 
-test('Layar 4 acquireReceiptCameraStream falls back 4K -> 1080p -> basic', async () => {
+test('Layar 4 acquireReceiptCameraStream falls back 1280x960 -> 960x720 -> basic and prioritizes deviceId', async () => {
   const calls = [];
   const fakeStream = { id: 'stream-ok' };
   const mediaDevices = {
     async getUserMedia(constraints) {
       calls.push(constraints);
-      if (calls.length < 3) {
+      if (calls.length < 4) {
         const err = new Error('Overconstrained');
         err.name = 'OverconstrainedError';
         throw err;
@@ -2943,30 +2943,34 @@ test('Layar 4 acquireReceiptCameraStream falls back 4K -> 1080p -> basic', async
     },
   };
 
-  const res = await acquireReceiptCameraStream(mediaDevices, 'environment');
+  const res = await acquireReceiptCameraStream(mediaDevices, 'environment', 'cam-wide-1');
   assert.equal(res, fakeStream);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.deepEqual(calls[0], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { ideal: 4 / 3 } },
+    video: { deviceId: { exact: 'cam-wide-1' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[1], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[2], {
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } },
+    audio: false,
+  });
+  assert.deepEqual(calls[3], {
     video: { facingMode: { ideal: 'environment' } },
     audio: false,
   });
 });
 
-test('Layar 4 applyContinuousFocusIfSupported applies continuous focus safely', async () => {
+test('Layar 4 applyContinuousFocusIfSupported applies continuous focus and zoom.min safely', async () => {
   const applied = [];
   await applyContinuousFocusIfSupported({
-    getCapabilities: () => ({ focusMode: ['manual', 'continuous'] }),
+    getCapabilities: () => ({ focusMode: ['manual', 'continuous'], zoom: { min: 0.6, max: 5 } }),
     async applyConstraints(c) { applied.push(c); },
   });
-  assert.deepEqual(applied, [{ advanced: [{ focusMode: 'continuous' }] }]);
+  assert.deepEqual(applied, [{ advanced: [{ focusMode: 'continuous' }, { zoom: 0.6 }] }]);
 
   // Unsupported or throwing track must not throw
   await applyContinuousFocusIfSupported({
