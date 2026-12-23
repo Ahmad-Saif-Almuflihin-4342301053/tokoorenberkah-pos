@@ -46,8 +46,10 @@ type RouterDeps struct {
 	Purchases   *purchases.Service
 	Shifts      *shifts.Service
 	Reports     *reports.Service
-	MediaStore  storage.Store
-	MediaServer http.Handler
+	MediaStore      storage.Store
+	MediaServer     http.Handler
+	MediaPresigner  storage.Presigner
+	MediaPresignTTL time.Duration
 	StaticFS    fs.FS
 	Google      *auth.GoogleOAuthClient
 }
@@ -97,13 +99,8 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 		})
 	})
 
-	if deps.MediaServer != nil {
-		r.Handle("/media/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			}
-			deps.MediaServer.ServeHTTP(w, r)
-		}))
+	if deps.MediaPresigner != nil || deps.MediaServer != nil {
+		registerMediaRoute(r, deps)
 	}
 
 	r.Route("/api/v1", func(api chi.Router) {

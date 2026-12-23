@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -72,33 +73,35 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	}
 	defer pool.Close()
 
-	localStore, err := storage.NewLocalStore(cfg.LocalStorageDir)
+	mediaStore, mediaServer, mediaPresigner, mediaTTL, err := initMediaStorage(cfg)
 	if err != nil {
 		return err
 	}
 
 	authSvc := auth.NewService(pool, cfg.TrialDays)
-	catalogSvc := catalog.NewService(pool, localStore)
+	catalogSvc := catalog.NewService(pool, mediaStore)
 	customerSvc := customers.NewService(pool)
 	orderSvc := orders.NewService(pool, cfg.FeatureGates)
-	purchasesSvc := purchases.NewService(pool, localStore)
+	purchasesSvc := purchases.NewService(pool, mediaStore)
 	opnameSvc := opname.NewService(pool)
 	shiftSvc := shifts.NewService(pool)
 	reportSvc := reports.NewService(pool)
 
 	router := httpx.NewRouterWithDeps(cfg, httpx.RouterDeps{
-		Pinger:      pool,
-		Auth:        authSvc,
-		Catalog:     catalogSvc,
-		Customers:   customerSvc,
-		Orders:      orderSvc,
-		Opname:      opnameSvc,
-		Purchases:   purchasesSvc,
-		Shifts:      shiftSvc,
-		Reports:     reportSvc,
-		MediaStore:  localStore,
-		MediaServer: localStore.FileServer(),
-		StaticFS:    web.StaticFS,
+		Pinger:          pool,
+		Auth:            authSvc,
+		Catalog:         catalogSvc,
+		Customers:       customerSvc,
+		Orders:          orderSvc,
+		Opname:          opnameSvc,
+		Purchases:       purchasesSvc,
+		Shifts:          shiftSvc,
+		Reports:         reportSvc,
+		MediaStore:      mediaStore,
+		MediaServer:     mediaServer,
+		MediaPresigner:  mediaPresigner,
+		MediaPresignTTL: mediaTTL,
+		StaticFS:        web.StaticFS,
 	})
 
 	srv := &http.Server{
@@ -152,4 +155,32 @@ func runSeedDemo(ctx context.Context, cfg config.Config, logger *slog.Logger) er
 	}
 	logger.Info("demo tenant seeded", "tenant_slug", res.Principal.TenantSlug, "email", res.Principal.Email)
 	return nil
+}
+
+func initMediaStorage(cfg config.Config) (storage.Store, http.Handler, storage.Presigner, time.Duration, error) {
+	switch strings.ToLower(strings.TrimSpace(cfg.StorageDriver)) {
+	case "", "local":
+		localStore, err := storage.NewLocalStore(cfg.LocalStorageDir)
+		if err != nil {
+			return nil, nil, nil, 0, err
+		}
+		return localStore, localStore.FileServer(), nil, 0, nil
+	case "s3", "r2":
+		ttl := time.Duration(cfg.S3PresignTTLSeconds) * time.Second
+		s3Store, err := storage.NewS3Store(storage.S3Config{
+			Endpoint:         cfg.S3Endpoint,
+			Bucket:           cfg.S3Bucket,
+			Region:           cfg.S3Region,
+			AccessKeyID:      cfg.S3AccessKeyID,
+			SecretAccessKey:  cfg.S3SecretAccessKey,
+			DisablePathStyle: !cfg.S3UsePathStyle,
+			PresignTTL:       ttl,
+		})
+		if err != nil {
+			return nil, nil, nil, 0, err
+		}
+		return s3Store, nil, s3Store, ttl, nil
+	default:
+		return nil, nil, nil, 0, fmt.Errorf("unknown storage driver %q", cfg.StorageDriver)
+	}
 }
