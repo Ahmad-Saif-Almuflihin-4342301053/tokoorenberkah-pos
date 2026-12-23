@@ -104,6 +104,8 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 	}
 
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Post("/printer-logs", handlePrinterLog)
+
 		api.Get("/auth/providers", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"saas_mode":      cfg.SaasMode,

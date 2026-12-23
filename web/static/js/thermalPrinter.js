@@ -226,6 +226,33 @@ export function buildRawBtUrl(
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Fire-and-forget Bluetooth/Serial diagnostic log to backend stdout (visible in docker logs). */
+export function sendPrinterLog(payload = {}) {
+  try {
+    if (typeof fetch !== 'function' || typeof window === 'undefined' || window.location?.protocol === 'file:') {
+      return;
+    }
+    const body = JSON.stringify({
+      event: String(payload.event || 'printer_event'),
+      level: String(payload.level || 'info'),
+      mode: String(payload.mode || ''),
+      error_name: String(payload.error_name || ''),
+      device: String(payload.device || ''),
+      message: String(payload.message || ''),
+      details: String(payload.details || ''),
+      user_agent: typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '',
+    });
+    fetch('/api/v1/printer-logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Logging must never break printing
+  }
+}
+
 /** Discover a writable GATT characteristic from known or primary BLE printer services. */
 export async function findWritableBleCharacteristic(server) {
   const services = [];
@@ -281,6 +308,13 @@ export async function findWritableBleCharacteristic(server) {
   }
 
   if (fallbackWritable) return fallbackWritable;
+  sendPrinterLog({
+    event: 'ble_service_not_found',
+    level: 'warn',
+    mode: 'bluetooth',
+    message: 'Layanan cetak BLE tidak ditemukan',
+    details: `services=${services.map((s) => s?.uuid || '').filter(Boolean).join(',') || 'none'}`,
+  });
   throw new Error('Layanan cetak BLE tidak ditemukan di perangkat ini (kemungkinan RPP02 tipe Bluetooth Classic SPP).');
 }
 
@@ -418,6 +452,15 @@ export async function connectSerialPrinter(
 
 /** Convert Bluetooth/Serial errors into actionable Indonesian hints for cashiers. */
 export function formatPrinterError(err, mode, caps = detectPrinterCapabilities()) {
+  sendPrinterLog({
+    event: 'print_error',
+    level: 'error',
+    mode: mode || '',
+    error_name: err?.name || '',
+    message: String(err?.message || '').trim() || 'Unknown printer error',
+    details: `isAndroid=${caps.isAndroid} hasBLE=${caps.hasWebBluetooth} hasSerial=${caps.hasWebSerial} secure=${caps.isSecureContext}`,
+  });
+
   if (err?.name === 'NotFoundError') {
     if (mode === 'bluetooth') {
       return caps.isAndroid
