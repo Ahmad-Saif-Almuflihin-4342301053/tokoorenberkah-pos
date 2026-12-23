@@ -328,6 +328,43 @@ dialog.wise-modal-fullscreen > form {
   transition: transform 180ms ease;
 }
 
+/* Fullscreen Dark Receipt Viewer (Layar 5 — Nota Pengeluaran) */
+.receipt-fullscreen-dialog {
+  width: 100dvw;
+  max-width: 100dvw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: #0b0d0a;
+  color: #f8fafc;
+  overflow: hidden;
+}
+
+.receipt-fullscreen-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.receipt-fullscreen-dialog::backdrop {
+  background: #0b0d0a;
+}
+
+.receipt-fullscreen-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  touch-action: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* Global dialog input contrast standard (Bab 3.2 — anti "lautan putih") */
 dialog:is(.wise-modal, .wise-sheet) :is(
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not(.bg-transparent):not(.animate-shake),

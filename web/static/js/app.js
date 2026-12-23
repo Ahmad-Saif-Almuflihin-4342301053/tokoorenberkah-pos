@@ -1243,6 +1243,49 @@ async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
   };
 }
 
+export function normalizeRotationDeg(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  const mod = ((Math.round(n / 90) * 90) % 360 + 360) % 360;
+  return mod;
+}
+
+export function clampViewerZoom(z) {
+  const n = Number(z);
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(5, Math.max(1, n));
+}
+
+export function computeReceiptFitScale(stageW, stageH, natW, natH, deg = 0) {
+  const sw = Number(stageW);
+  const sh = Number(stageH);
+  const nw = Number(natW);
+  const nh = Number(natH);
+  if (!Number.isFinite(sw) || !Number.isFinite(sh) || !Number.isFinite(nw) || !Number.isFinite(nh)) {
+    return 1;
+  }
+  if (sw <= 0 || sh <= 0 || nw <= 0 || nh <= 0) return 1;
+  const rot = normalizeRotationDeg(deg);
+  const baseScale = Math.min(sw / nw, sh / nh);
+  const renW = nw * baseScale;
+  const renH = nh * baseScale;
+  const boxW = rot === 90 || rot === 270 ? renH : renW;
+  const boxH = rot === 90 || rot === 270 ? renW : renH;
+  const fit = Math.min(sw / boxW, sh / boxH);
+  return Number.isFinite(fit) && fit > 0 ? Math.min(1, fit) : 1;
+}
+
+export function buildPhotoPatchPayload(fields = {}) {
+  const payload = {};
+  if (!fields || typeof fields !== 'object') return payload;
+  if (fields.doc_type !== undefined) payload.doc_type = fields.doc_type;
+  if (fields.doc_type_custom !== undefined) payload.doc_type_custom = fields.doc_type_custom;
+  if (fields.note !== undefined) payload.note = fields.note;
+  if (fields.rotation_deg !== undefined) payload.rotation_deg = normalizeRotationDeg(fields.rotation_deg);
+  if (fields.page_order !== undefined) payload.page_order = fields.page_order;
+  return payload;
+}
+
 export function formatCompactItemCount(items) {
   if (!Array.isArray(items) || items.length === 0) return '0 item';
   const totalQty = roundQty(items.reduce((s, it) => s + Number(it.qty || 0), 0));
@@ -2106,6 +2149,33 @@ export function createPosApp() {
     purchaseSupplierQuery: '',
     purchaseSubmitting: false,
     receiptViewer: { zoom: 1, rotate: 0, mobileExpanded: false },
+    receiptStickyExpenseCategory: 'UNSET',
+    receiptStickyAffectStock: true,
+    receiptViewerDlg: {
+      open: false,
+      mode: 'draft',
+      purchaseId: '',
+      photos: [],
+      activeIndex: 0,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      stageW: 0,
+      stageH: 0,
+      natW: 0,
+      natH: 0,
+      expenseCategory: 'UNSET',
+      paymentStatus: 'UNKNOWN',
+      affectStock: true,
+      purchaseDate: '',
+      saving: false,
+      statusText: '',
+      menuOpen: false,
+      confirmDeleteId: '',
+      error: '',
+      reopenPickerAfterClose: false,
+      pendingAppend: false,
+    },
     triageQueue: [],
     triageIndex: 0,
     triageSupplierId: '',
@@ -8539,6 +8609,626 @@ export function createPosApp() {
       if (this.purchaseForm) this.purchaseForm.receipt_file = null;
       this.purchaseSupplierOpen = false;
       this._hideRefDialog('purchaseDialog');
+    },
+
+    // =========================================================================
+    // LAYAR 5: FULLSCREEN DARK RECEIPT VIEWER (Multi-foto, Zoom, Putar 90°)
+    // =========================================================================
+    get activeReceiptPhoto() {
+      const photos = this.receiptViewerDlg?.photos;
+      if (!Array.isArray(photos) || photos.length === 0) return null;
+      const idx = Math.max(0, Math.min(photos.length - 1, this.receiptViewerDlg.activeIndex || 0));
+      return photos[idx] || null;
+    },
+
+    get activeReceiptFitScale() {
+      const d = this.receiptViewerDlg;
+      const p = this.activeReceiptPhoto;
+      if (!d || !p) return 1;
+      return computeReceiptFitScale(d.stageW, d.stageH, d.natW, d.natH, p.rotation_deg || 0);
+    },
+
+    get activeReceiptImageTransform() {
+      const d = this.receiptViewerDlg;
+      const p = this.activeReceiptPhoto;
+      if (!d || !p) return '';
+      const deg = normalizeRotationDeg(p.rotation_deg || 0);
+      const scale = this.activeReceiptFitScale * clampViewerZoom(d.zoom || 1);
+      const px = Number(d.panX || 0);
+      const py = Number(d.panY || 0);
+      return `translate3d(${px}px, ${py}px, 0) scale(${scale}) rotate(${deg}deg)`;
+    },
+
+    get receiptDocTypeChoices() {
+      return PURCHASE_DOC_TYPE_OPTIONS.filter((opt) => opt.value !== 'ALL');
+    },
+
+    _resetReceiptGestureState() {
+      this._rvPointers = new Map();
+      this._rvPinchStartDist = 0;
+      this._rvPinchStartZoom = 1;
+      this._rvDragStartX = 0;
+      this._rvDragStartY = 0;
+      this._rvPanStartX = 0;
+      this._rvPanStartY = 0;
+      this._rvSwipeStartX = 0;
+      this._rvSwipeStartY = 0;
+      this._rvLastTapAt = 0;
+    },
+
+    _revokeReceiptDraftUrls(photos) {
+      if (!Array.isArray(photos)) return;
+      for (const p of photos) {
+        if (p && p._isBlobUrl && p.photo_url) {
+          revokeBlobUrl(p.photo_url);
+        }
+      }
+    },
+
+    _measureReceiptStage() {
+      const stage = this.$refs?.receiptViewerStage;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      this.receiptViewerDlg.stageW = Math.round(rect.width);
+      this.receiptViewerDlg.stageH = Math.round(rect.height);
+    },
+
+    _bindReceiptViewerResize() {
+      if (this._rvResizeHandler) return;
+      this._rvResizeHandler = () => {
+        if (this.receiptViewerDlg.open) this._measureReceiptStage();
+      };
+      window.addEventListener('resize', this._rvResizeHandler);
+    },
+
+    _unbindReceiptViewerResize() {
+      if (!this._rvResizeHandler) return;
+      window.removeEventListener('resize', this._rvResizeHandler);
+      this._rvResizeHandler = null;
+    },
+
+    openReceiptFilePicker(mode = 'draft', purchase = null) {
+      const input = this.$refs?.receiptFilePicker;
+      if (!input) {
+        this.openPurchaseDialog(purchase);
+        return;
+      }
+      this.receiptViewerDlg.pendingAppend = mode === 'append';
+      if (mode === 'existing' && purchase?.id) {
+        this.receiptViewerDlg.purchaseId = purchase.id;
+      }
+      input.value = '';
+      input.click();
+    },
+
+    async handleReceiptFileSelection(event) {
+      const files = Array.from(event?.target?.files || []);
+      if (files.length === 0) {
+        this.receiptViewerDlg.pendingAppend = false;
+        return;
+      }
+      const isAppend = this.receiptViewerDlg.open && this.receiptViewerDlg.pendingAppend;
+      this.receiptViewerDlg.pendingAppend = false;
+
+      const newItems = files.map((file, idx) => ({
+        id: '',
+        _localId: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        _file: file,
+        _isBlobUrl: true,
+        _uploadFailed: false,
+        photo_url: URL.createObjectURL(file),
+        doc_type: 'AUTO',
+        doc_type_custom: '',
+        note: '',
+        rotation_deg: 0,
+      }));
+
+      if (isAppend) {
+        const startIdx = this.receiptViewerDlg.photos.length;
+        this.receiptViewerDlg.photos.push(...newItems);
+        this.receiptViewerDlg.activeIndex = startIdx;
+        this.receiptViewerDlg.zoom = 1;
+        this.receiptViewerDlg.panX = 0;
+        this.receiptViewerDlg.panY = 0;
+        this.receiptViewerDlg.error = '';
+        if (this.receiptViewerDlg.mode === 'existing' && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
+          await this._uploadPendingReceiptPhotos(this.receiptViewerDlg.purchaseId);
+        }
+        return;
+      }
+
+      this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
+      this._resetReceiptGestureState();
+      this.receiptViewerDlg = {
+        ...this.receiptViewerDlg,
+        open: true,
+        mode: 'draft',
+        purchaseId: '',
+        photos: newItems,
+        activeIndex: 0,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        natW: 0,
+        natH: 0,
+        expenseCategory: this.receiptStickyExpenseCategory || 'UNSET',
+        paymentStatus: 'UNKNOWN',
+        affectStock: this.receiptStickyAffectStock !== false,
+        purchaseDate: toLocalDateKey(new Date()),
+        saving: false,
+        statusText: '',
+        menuOpen: false,
+        confirmDeleteId: '',
+        error: '',
+        reopenPickerAfterClose: false,
+        pendingAppend: false,
+      };
+      this.openDialog('receiptViewerDialog');
+      this._bindReceiptViewerResize();
+      this.$nextTick(() => this._measureReceiptStage());
+    },
+
+    openReceiptViewerForPurchase(purchase) {
+      if (!purchase || !purchase.id) return;
+      const rawPhotos = Array.isArray(purchase.photos) && purchase.photos.length > 0
+        ? purchase.photos
+        : purchase.receipt_photo_url
+          ? [{
+              id: '',
+              photo_url: purchase.receipt_photo_url,
+              doc_type: 'AUTO',
+              doc_type_custom: '',
+              note: purchase.notes || '',
+              rotation_deg: 0,
+            }]
+          : [];
+      if (rawPhotos.length === 0) {
+        this.openPurchaseDialog(purchase);
+        return;
+      }
+      this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
+      this._resetReceiptGestureState();
+      this.receiptViewerDlg = {
+        ...this.receiptViewerDlg,
+        open: true,
+        mode: 'existing',
+        purchaseId: purchase.id,
+        photos: rawPhotos.map((ph, idx) => ({
+          id: ph.id || '',
+          _localId: ph.id || `ex-${idx}`,
+          _file: null,
+          _isBlobUrl: false,
+          _uploadFailed: false,
+          photo_url: ph.photo_url || '',
+          doc_type: ph.doc_type || 'AUTO',
+          doc_type_custom: ph.doc_type_custom || '',
+          note: ph.note || '',
+          rotation_deg: normalizeRotationDeg(ph.rotation_deg || 0),
+        })),
+        activeIndex: 0,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        natW: 0,
+        natH: 0,
+        expenseCategory: purchase.expense_category || 'UNSET',
+        paymentStatus: purchase.payment_status || 'UNKNOWN',
+        affectStock: purchase.affect_stock !== false,
+        purchaseDate: purchase.purchase_date || toLocalDateKey(new Date()),
+        saving: false,
+        statusText: 'Tersimpan',
+        menuOpen: false,
+        confirmDeleteId: '',
+        error: '',
+        reopenPickerAfterClose: false,
+        pendingAppend: false,
+      };
+      this.openDialog('receiptViewerDialog');
+      this._bindReceiptViewerResize();
+      this.$nextTick(() => this._measureReceiptStage());
+    },
+
+    closeReceiptViewer() {
+      this.closeDialog('receiptViewerDialog');
+    },
+
+    onReceiptViewerClose() {
+      const reopen = Boolean(this.receiptViewerDlg.reopenPickerAfterClose);
+      this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
+      this._unbindReceiptViewerResize();
+      this._resetReceiptGestureState();
+      this.receiptViewerDlg.open = false;
+      this.receiptViewerDlg.menuOpen = false;
+      this.receiptViewerDlg.confirmDeleteId = '';
+      this.receiptViewerDlg.error = '';
+      this.receiptViewerDlg.reopenPickerAfterClose = false;
+      this.receiptViewerDlg.photos = [];
+      if (reopen) {
+        this.$nextTick(() => this.openReceiptFilePicker('draft'));
+      }
+    },
+
+    onReceiptImgLoad(event) {
+      const img = event?.target;
+      if (!img) return;
+      this.receiptViewerDlg.natW = img.naturalWidth || 0;
+      this.receiptViewerDlg.natH = img.naturalHeight || 0;
+      this._measureReceiptStage();
+    },
+
+    selectReceiptPhoto(index) {
+      const photos = this.receiptViewerDlg.photos;
+      if (!Array.isArray(photos) || photos.length === 0) return;
+      const next = Math.max(0, Math.min(photos.length - 1, Number(index) || 0));
+      if (next === this.receiptViewerDlg.activeIndex) return;
+      this.receiptViewerDlg.activeIndex = next;
+      this.receiptViewerDlg.zoom = 1;
+      this.receiptViewerDlg.panX = 0;
+      this.receiptViewerDlg.panY = 0;
+      this.receiptViewerDlg.confirmDeleteId = '';
+      this.receiptViewerDlg.error = '';
+    },
+
+    resetReceiptZoom() {
+      this.receiptViewerDlg.zoom = 1;
+      this.receiptViewerDlg.panX = 0;
+      this.receiptViewerDlg.panY = 0;
+    },
+
+    onReceiptPointerDown(event) {
+      if (!this._rvPointers) this._rvPointers = new Map();
+      this._rvPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (typeof event.currentTarget?.setPointerCapture === 'function') {
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+      }
+      if (this._rvPointers.size === 2) {
+        const pts = Array.from(this._rvPointers.values());
+        this._rvPinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        this._rvPinchStartZoom = this.receiptViewerDlg.zoom || 1;
+      } else if (this._rvPointers.size === 1) {
+        this._rvDragStartX = event.clientX;
+        this._rvDragStartY = event.clientY;
+        this._rvPanStartX = this.receiptViewerDlg.panX || 0;
+        this._rvPanStartY = this.receiptViewerDlg.panY || 0;
+        this._rvSwipeStartX = event.clientX;
+        this._rvSwipeStartY = event.clientY;
+      }
+    },
+
+    onReceiptPointerMove(event) {
+      if (!this._rvPointers || !this._rvPointers.has(event.pointerId)) return;
+      this._rvPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this._rvPointers.size === 2) {
+        const pts = Array.from(this._rvPointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (this._rvPinchStartDist > 0) {
+          this.receiptViewerDlg.zoom = clampViewerZoom(this._rvPinchStartZoom * (dist / this._rvPinchStartDist));
+        }
+      } else if (this._rvPointers.size === 1 && (this.receiptViewerDlg.zoom || 1) > 1) {
+        this.receiptViewerDlg.panX = this._rvPanStartX + (event.clientX - this._rvDragStartX);
+        this.receiptViewerDlg.panY = this._rvPanStartY + (event.clientY - this._rvDragStartY);
+      }
+    },
+
+    onReceiptPointerUp(event) {
+      if (!this._rvPointers) return;
+      const wasSingle = this._rvPointers.size === 1;
+      this._rvPointers.delete(event.pointerId);
+      if (wasSingle && (this.receiptViewerDlg.zoom || 1) === 1) {
+        const dx = event.clientX - this._rvSwipeStartX;
+        const dy = event.clientY - this._rvSwipeStartY;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          const step = dx < 0 ? 1 : -1;
+          this.selectReceiptPhoto(this.receiptViewerDlg.activeIndex + step);
+        }
+      }
+    },
+
+    onReceiptDoubleClick() {
+      if ((this.receiptViewerDlg.zoom || 1) > 1) {
+        this.resetReceiptZoom();
+      } else {
+        this.receiptViewerDlg.zoom = 2.5;
+      }
+    },
+
+    onReceiptWheel(event) {
+      const delta = event.deltaY < 0 ? 0.25 : -0.25;
+      const next = clampViewerZoom((this.receiptViewerDlg.zoom || 1) + delta);
+      this.receiptViewerDlg.zoom = next;
+      if (next === 1) {
+        this.receiptViewerDlg.panX = 0;
+        this.receiptViewerDlg.panY = 0;
+      }
+    },
+
+    async rotateActiveReceiptPhoto(delta = 90) {
+      const photo = this.activeReceiptPhoto;
+      if (!photo) return;
+      const prevDeg = normalizeRotationDeg(photo.rotation_deg || 0);
+      const nextDeg = normalizeRotationDeg(prevDeg + delta);
+      photo.rotation_deg = nextDeg;
+      this.receiptViewerDlg.panX = 0;
+      this.receiptViewerDlg.panY = 0;
+      this.receiptViewerDlg.error = '';
+
+      if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
+        this.receiptViewerDlg.statusText = 'Menyimpan...';
+        try {
+          await api.updatePurchasePhoto(
+            this.receiptViewerDlg.purchaseId,
+            photo.id,
+            buildPhotoPatchPayload({ rotation_deg: nextDeg })
+          );
+          this._syncPurchasePhotoLocal(this.receiptViewerDlg.purchaseId, photo.id, { rotation_deg: nextDeg });
+          this.receiptViewerDlg.statusText = 'Tersimpan';
+        } catch (err) {
+          photo.rotation_deg = prevDeg;
+          this.receiptViewerDlg.statusText = '';
+          this.receiptViewerDlg.error = err?.message || 'Gagal menyimpan rotasi.';
+        }
+      }
+    },
+
+    async updateActivePhotoMeta(patch) {
+      const photo = this.activeReceiptPhoto;
+      if (!photo) return;
+      const cleanPatch = buildPhotoPatchPayload(patch);
+      if (Object.keys(cleanPatch).length === 0) return;
+      const prev = {
+        doc_type: photo.doc_type,
+        doc_type_custom: photo.doc_type_custom,
+        note: photo.note,
+      };
+      Object.assign(photo, cleanPatch);
+      this.receiptViewerDlg.error = '';
+
+      if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
+        this.receiptViewerDlg.statusText = 'Menyimpan...';
+        try {
+          await api.updatePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id, cleanPatch);
+          this._syncPurchasePhotoLocal(this.receiptViewerDlg.purchaseId, photo.id, cleanPatch);
+          this.receiptViewerDlg.statusText = 'Tersimpan';
+        } catch (err) {
+          Object.assign(photo, prev);
+          this.receiptViewerDlg.statusText = '';
+          this.receiptViewerDlg.error = err?.message || 'Gagal menyimpan catatan foto.';
+        }
+      }
+    },
+
+    async updateViewerPurchaseMeta(patch) {
+      if (!patch || typeof patch !== 'object') return;
+      if (patch.expense_category !== undefined) {
+        this.receiptViewerDlg.expenseCategory = patch.expense_category;
+        this.receiptStickyExpenseCategory = patch.expense_category;
+      }
+      if (patch.payment_status !== undefined) {
+        this.receiptViewerDlg.paymentStatus = patch.payment_status;
+      }
+      if (patch.affect_stock !== undefined) {
+        this.receiptViewerDlg.affectStock = Boolean(patch.affect_stock);
+        this.receiptStickyAffectStock = Boolean(patch.affect_stock);
+      }
+
+      if (this.receiptViewerDlg.mode === 'existing' && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
+        this.receiptViewerDlg.statusText = 'Menyimpan...';
+        this.receiptViewerDlg.error = '';
+        try {
+          const updated = await api.updatePurchase(this.receiptViewerDlg.purchaseId, patch);
+          if (updated && updated.id) {
+            this._upsertPurchaseLocal(updated);
+          }
+          this.receiptViewerDlg.statusText = 'Tersimpan';
+        } catch (err) {
+          this.receiptViewerDlg.statusText = '';
+          this.receiptViewerDlg.error = err?.message || 'Gagal memperbarui nota.';
+        }
+      }
+    },
+
+    _syncPurchasePhotoLocal(purchaseId, photoId, patch) {
+      const idx = this.purchases.findIndex((p) => p.id === purchaseId);
+      if (idx === -1) return;
+      const p = this.purchases[idx];
+      if (!Array.isArray(p.photos)) return;
+      const phIdx = p.photos.findIndex((ph) => ph.id === photoId);
+      if (phIdx !== -1) {
+        Object.assign(p.photos[phIdx], patch);
+      }
+    },
+
+    async _prepareReceiptUploadBlob(file) {
+      try {
+        const compressed = await compressImageToWebp(file, 1800, 0.85);
+        const res = await fetch(compressed.dataUrl);
+        return { blob: await res.blob(), filename: compressed.label || 'nota.webp' };
+      } catch {
+        if (file && file.size <= 4 * 1024 * 1024) {
+          return { blob: file, filename: file.name || 'nota.jpg' };
+        }
+        throw new Error('Ukuran gambar terlalu besar untuk disimpan.');
+      }
+    },
+
+    async _uploadPendingReceiptPhotos(purchaseId) {
+      let failedCount = 0;
+      for (let i = 0; i < this.receiptViewerDlg.photos.length; i += 1) {
+        const item = this.receiptViewerDlg.photos[i];
+        if (!item || item.id || !item._file) continue;
+        this.receiptViewerDlg.statusText = `Mengunggah ${i + 1}/${this.receiptViewerDlg.photos.length}...`;
+        try {
+          const { blob, filename } = await this._prepareReceiptUploadBlob(item._file);
+          const fd = new FormData();
+          fd.append('file', blob, filename);
+          if (item.doc_type) fd.append('doc_type', item.doc_type);
+          if (item.doc_type_custom) fd.append('doc_type_custom', item.doc_type_custom);
+          if (item.note) fd.append('note', item.note);
+          fd.append('rotation_deg', String(normalizeRotationDeg(item.rotation_deg || 0)));
+          const savedPhoto = await api.addPurchasePhoto(purchaseId, fd);
+          item.id = savedPhoto?.id || item.id;
+          if (savedPhoto?.photo_url) {
+            if (item._isBlobUrl) revokeBlobUrl(item.photo_url);
+            item.photo_url = savedPhoto.photo_url;
+            item._isBlobUrl = false;
+          }
+          item._uploadFailed = false;
+        } catch (err) {
+          item._uploadFailed = true;
+          failedCount += 1;
+          this.receiptViewerDlg.error = err?.message || `Foto #${i + 1} gagal diunggah. Coba simpan ulang.`;
+        }
+      }
+      return failedCount;
+    },
+
+    async saveDraftReceiptSession(andNew = false) {
+      if (this.receiptViewerDlg.saving) return;
+      this.receiptViewerDlg.saving = true;
+      this.receiptViewerDlg.error = '';
+      this.receiptViewerDlg.menuOpen = false;
+      this.receiptStickyExpenseCategory = this.receiptViewerDlg.expenseCategory || 'UNSET';
+      this.receiptStickyAffectStock = this.receiptViewerDlg.affectStock !== false;
+
+      try {
+        if (this.dataSource !== 'api') {
+          const localId = this.receiptViewerDlg.purchaseId || `local-pur-${Date.now()}`;
+          const localPurchase = {
+            id: localId,
+            supplier_id: null,
+            invoice_no: '',
+            purchase_date: this.receiptViewerDlg.purchaseDate || toLocalDateKey(new Date()),
+            payment_status: this.receiptViewerDlg.paymentStatus || 'UNKNOWN',
+            expense_category: this.receiptViewerDlg.expenseCategory || 'UNSET',
+            affect_stock: this.receiptViewerDlg.affectStock !== false,
+            status: 'NEEDS_SUPPLIER',
+            receipt_photo_url: this.receiptViewerDlg.photos[0]?.photo_url || '',
+            photos: this.receiptViewerDlg.photos.map((ph, idx) => ({
+              id: ph.id || `local-ph-${Date.now()}-${idx}`,
+              photo_url: ph.photo_url,
+              doc_type: ph.doc_type || 'AUTO',
+              doc_type_custom: ph.doc_type_custom || '',
+              note: ph.note || '',
+              rotation_deg: normalizeRotationDeg(ph.rotation_deg || 0),
+            })),
+            items: [],
+            total_amount: 0,
+            created_at: new Date().toISOString(),
+          };
+          this._upsertPurchaseLocal(localPurchase);
+          this.showToast('Nota tersimpan');
+          this.receiptViewerDlg.reopenPickerAfterClose = Boolean(andNew);
+          this.closeReceiptViewer();
+          return;
+        }
+
+        let purchaseId = this.receiptViewerDlg.purchaseId;
+        if (!purchaseId) {
+          this.receiptViewerDlg.statusText = 'Membuat nota...';
+          const created = await api.createPurchase({
+            invoice_no: '',
+            purchase_date: this.receiptViewerDlg.purchaseDate || toLocalDateKey(new Date()),
+            payment_status: this.receiptViewerDlg.paymentStatus || 'UNKNOWN',
+            expense_category: this.receiptViewerDlg.expenseCategory || 'UNSET',
+            affect_stock: this.receiptViewerDlg.affectStock !== false,
+            items: [],
+          });
+          purchaseId = created?.id || '';
+          if (!purchaseId) throw new Error('Gagal membuat nota baru.');
+          this.receiptViewerDlg.purchaseId = purchaseId;
+          this._upsertPurchaseLocal(created);
+        }
+
+        const failedCount = await this._uploadPendingReceiptPhotos(purchaseId);
+        if (failedCount > 0) {
+          this.receiptViewerDlg.statusText = `${failedCount} foto gagal`;
+          return;
+        }
+
+        const updated = this.purchases.find((p) => p.id === purchaseId);
+        if (updated) {
+          updated.photos = this.receiptViewerDlg.photos.map((ph) => ({
+            id: ph.id,
+            photo_url: ph.photo_url,
+            doc_type: ph.doc_type || 'AUTO',
+            doc_type_custom: ph.doc_type_custom || '',
+            note: ph.note || '',
+            rotation_deg: normalizeRotationDeg(ph.rotation_deg || 0),
+          }));
+          if (!updated.receipt_photo_url && updated.photos[0]?.photo_url) {
+            updated.receipt_photo_url = updated.photos[0].photo_url;
+          }
+        }
+        this.showToast('Nota tersimpan');
+        this.receiptViewerDlg.reopenPickerAfterClose = Boolean(andNew);
+        this.closeReceiptViewer();
+      } catch (err) {
+        this.receiptViewerDlg.statusText = '';
+        this.receiptViewerDlg.error = err?.message || 'Gagal menyimpan nota.';
+      } finally {
+        this.receiptViewerDlg.saving = false;
+      }
+    },
+
+    async splitActiveReceiptPhoto() {
+      const photo = this.activeReceiptPhoto;
+      if (!photo || !photo.id || this.receiptViewerDlg.photos.length <= 1) return;
+      if (this.dataSource !== 'api') return;
+      this.receiptViewerDlg.saving = true;
+      this.receiptViewerDlg.error = '';
+      try {
+        const res = await api.splitPurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
+        if (res?.source_purchase) this._upsertPurchaseLocal(res.source_purchase);
+        if (res?.new_purchase) this._upsertPurchaseLocal(res.new_purchase);
+        this.receiptViewerDlg.photos = this.receiptViewerDlg.photos.filter((ph) => ph.id !== photo.id);
+        this.receiptViewerDlg.activeIndex = Math.max(0, this.receiptViewerDlg.activeIndex - 1);
+        this.receiptViewerDlg.menuOpen = false;
+        this.showToast('Dipisahkan ke nota baru');
+      } catch (err) {
+        this.receiptViewerDlg.error = err?.message || 'Gagal memisahkan foto.';
+      } finally {
+        this.receiptViewerDlg.saving = false;
+      }
+    },
+
+    async deleteActiveReceiptPhoto() {
+      const photo = this.activeReceiptPhoto;
+      if (!photo) return;
+      this.receiptViewerDlg.error = '';
+      if (this.receiptViewerDlg.mode === 'existing' && photo.id && this.dataSource === 'api') {
+        this.receiptViewerDlg.saving = true;
+        try {
+          await api.deletePurchasePhoto(this.receiptViewerDlg.purchaseId, photo.id);
+          const idx = this.purchases.findIndex((p) => p.id === this.receiptViewerDlg.purchaseId);
+          if (idx !== -1 && Array.isArray(this.purchases[idx].photos)) {
+            this.purchases[idx].photos = this.purchases[idx].photos.filter((ph) => ph.id !== photo.id);
+          }
+        } catch (err) {
+          this.receiptViewerDlg.saving = false;
+          this.receiptViewerDlg.error = err?.message || 'Gagal menghapus foto.';
+          return;
+        }
+        this.receiptViewerDlg.saving = false;
+      } else if (photo._isBlobUrl) {
+        revokeBlobUrl(photo.photo_url);
+      }
+
+      const nextPhotos = this.receiptViewerDlg.photos.filter((ph) => ph !== photo);
+      this.receiptViewerDlg.photos = nextPhotos;
+      this.receiptViewerDlg.confirmDeleteId = '';
+      this.receiptViewerDlg.menuOpen = false;
+      if (nextPhotos.length === 0) {
+        this.closeReceiptViewer();
+      } else {
+        this.receiptViewerDlg.activeIndex = Math.min(this.receiptViewerDlg.activeIndex, nextPhotos.length - 1);
+        this.resetReceiptZoom();
+      }
+    },
+
+    openPurchaseDetailsFromViewer() {
+      const purchase = this.purchases.find((p) => p.id === this.receiptViewerDlg.purchaseId) || null;
+      this.closeReceiptViewer();
+      this.$nextTick(() => this.openPurchaseDialog(purchase));
     },
 
     get filteredPurchaseSuppliers() {
