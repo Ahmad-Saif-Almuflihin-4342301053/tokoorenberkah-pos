@@ -940,9 +940,15 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 							supplierID = parsed
 						}
 						items, err := deps.Purchases.ListPurchases(r.Context(), p.TenantID, purchases.ListPurchasesFilter{
-							Status:     r.URL.Query().Get("status"),
-							SupplierID: supplierID,
-							Limit:      purchases.ParseLimitParam(r.URL.Query().Get("limit")),
+							Status:          r.URL.Query().Get("status"),
+							SupplierID:      supplierID,
+							Q:               r.URL.Query().Get("q"),
+							ExpenseCategory: r.URL.Query().Get("expense_category"),
+							DocType:         r.URL.Query().Get("doc_type"),
+							PaymentStatus:   r.URL.Query().Get("payment_status"),
+							DateFrom:        r.URL.Query().Get("date_from"),
+							DateTo:          r.URL.Query().Get("date_to"),
+							Limit:           purchases.ParseLimitParam(r.URL.Query().Get("limit")),
 						})
 						if err != nil {
 							writePurchaseError(w, "purchases_list_error", err)
@@ -1034,6 +1040,8 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 							"purchase": updated,
 						})
 					})
+
+					registerPurchasePhotoRoutes(pr, deps.Purchases)
 				})
 			}
 
