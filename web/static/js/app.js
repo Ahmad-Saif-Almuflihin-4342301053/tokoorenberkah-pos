@@ -1263,13 +1263,20 @@ export async function compressReceiptImageToWebp(file, compressor = compressImag
   return result;
 }
 
-export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'environment') {
+export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'environment', deviceId = '') {
   const mode = facingMode || 'environment';
-  const attempts = [
-    { video: { facingMode: { ideal: mode }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
-    { video: { facingMode: { ideal: mode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
+  const attempts = [];
+  if (deviceId) {
+    attempts.push({
+      video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
+      audio: false,
+    });
+  }
+  attempts.push(
+    { video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
+    { video: { facingMode: { ideal: mode }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
     { video: { facingMode: { ideal: mode } }, audio: false },
-  ];
+  );
   let lastErr;
   for (const constraints of attempts) {
     try {
@@ -1284,11 +1291,18 @@ export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'env
 export async function applyContinuousFocusIfSupported(videoTrack) {
   try {
     const caps = videoTrack?.getCapabilities?.();
+    const advanced = [];
     if (Array.isArray(caps?.focusMode) && caps.focusMode.includes('continuous')) {
-      await videoTrack.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] });
+      advanced.push({ focusMode: 'continuous' });
+    }
+    if (caps?.zoom && typeof caps.zoom.min === 'number') {
+      advanced.push({ zoom: caps.zoom.min });
+    }
+    if (advanced.length > 0) {
+      await videoTrack.applyConstraints?.({ advanced });
     }
   } catch {
-    // Non-blocking: ignore devices/browsers that reject focusMode constraint
+    // Non-blocking: ignore devices/browsers that reject focusMode/zoom constraints
   }
 }
 
@@ -2303,6 +2317,8 @@ export function createPosApp() {
     receiptCameraDlg: {
       open: false,
       facingMode: 'environment',
+      backCameras: [],
+      selectedDeviceId: '',
       gridOn: true,
       torchOn: false,
       torchSupported: false,
@@ -9181,7 +9197,8 @@ export function createPosApp() {
       try {
         const stream = await acquireReceiptCameraStream(
           navigator.mediaDevices,
-          this.receiptCameraDlg.facingMode
+          this.receiptCameraDlg.facingMode,
+          this.receiptCameraDlg.selectedDeviceId
         );
         if (!this.receiptCameraDlg.open) {
           this._stopStream(stream);
@@ -9192,6 +9209,15 @@ export function createPosApp() {
         this.receiptCameraDlg.torchSupported = supportsTorchTrack(videoTrack);
         this.receiptCameraDlg.torchOn = false;
         void applyContinuousFocusIfSupported(videoTrack);
+        if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
+          navigator.mediaDevices.enumerateDevices().then((devices) => {
+            if (this.receiptCameraDlg._stream !== stream) return;
+            const back = (devices || []).filter(
+              (d) => d.kind === 'videoinput' && d.label && /back|rear|environment/i.test(d.label)
+            );
+            this.receiptCameraDlg.backCameras = back;
+          }).catch(() => {});
+        }
         this.$nextTick(() => {
           const video = this.$refs?.receiptCameraVideo;
           if (video && this.receiptCameraDlg._stream === stream) {
@@ -9228,6 +9254,26 @@ export function createPosApp() {
         this.$nextTick(() => this._startReceiptPickerPreview());
       }
       this._unbindReceiptCameraVisibility();
+    },
+
+    async switchReceiptCameraLens() {
+      const list = this.receiptCameraDlg.backCameras || [];
+      if (list.length < 2) return;
+      const curIdx = list.findIndex((d) => d.deviceId === this.receiptCameraDlg.selectedDeviceId);
+      const next = list[(curIdx + 1) % list.length];
+      this.receiptCameraDlg.selectedDeviceId = next?.deviceId || '';
+      await this._startReceiptCameraStream();
+    },
+
+    openNativeReceiptCamera() {
+      this.closeReceiptCamera();
+      this.$nextTick(() => {
+        const input = this.$refs?.receiptNativeCameraInput;
+        if (input) {
+          input.value = '';
+          input.click();
+        }
+      });
     },
 
     async toggleReceiptCameraFacing() {
