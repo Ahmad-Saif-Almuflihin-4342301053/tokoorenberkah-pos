@@ -1266,8 +1266,8 @@ export async function compressReceiptImageToWebp(file, compressor = compressImag
 export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'environment') {
   const mode = facingMode || 'environment';
   const attempts = [
-    { video: { facingMode: { ideal: mode }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false },
-    { video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+    { video: { facingMode: { ideal: mode }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
+    { video: { facingMode: { ideal: mode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
     { video: { facingMode: { ideal: mode } }, audio: false },
   ];
   let lastErr;
