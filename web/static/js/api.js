@@ -277,6 +277,43 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  createPurchase: (payload) =>
+    requestJson('/api/v1/purchases', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePurchase: (id, payload) =>
+    requestJson(`/api/v1/purchases/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  addPurchasePhoto: (purchaseId, formData) =>
+    requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos`, {
+      method: 'POST',
+      body: formData,
+    }),
+  updatePurchasePhoto: (purchaseId, photoId, patch) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos/${encodeURIComponent(photoId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+  deletePurchasePhoto: (purchaseId, photoId) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos/${encodeURIComponent(photoId)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+  splitPurchasePhoto: (purchaseId, photoId) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos/${encodeURIComponent(photoId)}/split`,
+      {
+        method: 'POST',
+      }
+    ),
   async uploadDataUrlMedia(dataUrl, filename = 'photo.webp') {
     if (!dataUrl || !String(dataUrl).startsWith('data:')) return dataUrl || '';
     const blobRes = await fetch(dataUrl);

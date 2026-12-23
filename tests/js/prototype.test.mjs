@@ -21,6 +21,10 @@ import {
 } from '../../web/static/js/mockData.js';
 import {
   resolveUnitPrice,
+  normalizeRotationDeg,
+  clampViewerZoom,
+  computeReceiptFitScale,
+  buildPhotoPatchPayload,
   orderDisplayTitle,
   orderDisplaySubtitle,
   toLocalDateKey,
@@ -2786,4 +2790,56 @@ test('Nota Pengeluaran HTML: uses human label and omits WebP jargon in kulakan t
   const end = html.indexOf('</section>', start);
   const kulakanSection = html.slice(start, end);
   assert.ok(!/WebP/i.test(kulakanSection));
+});
+
+test('Layar 5 viewer geometry: normalizeRotationDeg, clampViewerZoom, computeReceiptFitScale', () => {
+  assert.equal(normalizeRotationDeg(-90), 270);
+  assert.equal(normalizeRotationDeg(360), 0);
+  assert.equal(normalizeRotationDeg(450), 90);
+  assert.equal(normalizeRotationDeg(180), 180);
+  assert.equal(normalizeRotationDeg(NaN), 0);
+
+  assert.equal(clampViewerZoom(0.2), 1);
+  assert.equal(clampViewerZoom(3), 3);
+  assert.equal(clampViewerZoom(9), 5);
+  assert.equal(clampViewerZoom(undefined), 1);
+
+  const stageW = 360;
+  const stageH = 560;
+  const natW = 1080;
+  const natH = 1920;
+  const scale90 = computeReceiptFitScale(stageW, stageH, natW, natH, 90);
+  assert.ok(scale90 > 0 && scale90 <= 1);
+  const baseScale = Math.min(stageW / natW, stageH / natH);
+  const rotatedW = natH * baseScale * scale90;
+  const rotatedH = natW * baseScale * scale90;
+  assert.ok(rotatedW <= stageW + 0.01);
+  assert.ok(rotatedH <= stageH + 0.01);
+
+  assert.equal(computeReceiptFitScale(0, 560, 1080, 1920, 90), 1);
+  assert.equal(computeReceiptFitScale(360, -10, 1080, 1920, 90), 1);
+  assert.equal(computeReceiptFitScale(360, 560, 0, 1920, 0), 1);
+});
+
+test('Layar 5 buildPhotoPatchPayload only includes defined keys', () => {
+  const patch = buildPhotoPatchPayload({
+    note: 'Lunas via transfer',
+    rotation_deg: -90,
+    doc_type: undefined,
+    page_order: undefined,
+  });
+  assert.deepEqual(patch, { note: 'Lunas via transfer', rotation_deg: 270 });
+  assert.deepEqual(buildPhotoPatchPayload({}), {});
+});
+
+test('Layar 5 HTML: receiptViewerDialog exists, masks sensitive data, and avoids jargon', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const start = html.indexOf('x-ref="receiptViewerDialog"');
+  assert.ok(start >= 0, 'receiptViewerDialog must exist');
+  const end = html.indexOf('</dialog>', start);
+  assert.ok(end > start);
+  const dlg = html.slice(start, end);
+  assert.ok(dlg.includes('data-clarity-mask="true"'));
+  assert.ok(!/\b(WebP|OCR|presigned)\b/i.test(dlg));
 });
