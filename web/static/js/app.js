@@ -18,7 +18,7 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261223e';
 import {
   PRINTER_PREFS_KEY,
   detectPrinterCapabilities,
