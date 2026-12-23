@@ -2947,11 +2947,11 @@ test('Layar 4 acquireReceiptCameraStream falls back 4K -> 1080p -> basic', async
   assert.equal(res, fakeStream);
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[0], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[1], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[2], {
