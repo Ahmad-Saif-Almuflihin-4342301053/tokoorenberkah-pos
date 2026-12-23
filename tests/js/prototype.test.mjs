@@ -52,6 +52,12 @@ import {
   ROLE_PERMISSIONS,
   resolveRolePermissions,
   computePurchaseItemSubtotal,
+  labelExpenseCategory,
+  labelPurchasePayment,
+  labelPurchaseDocType,
+  purchasePartyKey,
+  groupPurchasesByParty,
+  groupPartyPurchasesByDate,
   buildOpnameCountPayload,
   buildOpnameCountDraft,
   setBaseUnitRow,
@@ -2665,4 +2671,119 @@ test('wholesaleTotalPreview & _retail_auto: hitung total grosir & pertahankan ha
   ]);
   assert.equal(parsed.error, '');
   assert.equal(parsed.units[1].retail_price, 16500);
+});
+
+test('Nota Pengeluaran: pure helpers for labels, party grouping, search, filter, and date-time grouping', () => {
+  assert.equal(labelExpenseCategory('BARANG'), 'Beli barang');
+  assert.equal(labelExpenseCategory('OPERASIONAL'), 'Operasional');
+  assert.equal(labelExpenseCategory('UNSET'), 'Belum ditentukan');
+
+  assert.equal(labelPurchasePayment('PAID'), 'Lunas');
+  assert.equal(labelPurchasePayment('PARTIAL'), 'Sebagian');
+  assert.equal(labelPurchasePayment('UNPAID'), 'Belum lunas');
+  assert.equal(labelPurchasePayment('UNKNOWN'), 'Belum final');
+
+  assert.equal(labelPurchaseDocType('FAKTUR'), 'Faktur');
+  assert.equal(labelPurchaseDocType('LAINNYA', 'Bukti Transfer'), 'Bukti Transfer');
+
+  assert.equal(purchasePartyKey({ supplier_id: 'sup-1', expense_category: 'BARANG' }), 'sup-1');
+  assert.equal(purchasePartyKey({ supplier_id: '', expense_category: 'OPERASIONAL' }), '__OPERASIONAL__');
+  assert.equal(purchasePartyKey({ supplier_id: '', expense_category: 'UNSET' }), '__UNSET__');
+
+  const sample = [
+    {
+      id: 'p1',
+      supplier_id: 'sup-1',
+      supplier_name: 'Toko Makmur',
+      invoice_no: 'INV-1',
+      purchase_date: '2026-12-17',
+      created_at: '2026-12-17T08:30:00+07:00',
+      total_amount: 100000,
+      payment_status: 'PAID',
+      expense_category: 'BARANG',
+      status: 'COMPLETED',
+      items: [{ raw_item_name: 'Gula Pasir' }],
+      photos: [{ id: 'ph1', doc_type: 'FAKTUR', note: 'kirim pagi', photo_url: '/a.webp' }],
+    },
+    {
+      id: 'p2',
+      supplier_id: '',
+      supplier_name: '',
+      invoice_no: 'OPS-1',
+      purchase_date: '2026-12-18',
+      created_at: '2026-12-18T10:00:00+07:00',
+      total_amount: 25000,
+      payment_status: 'UNKNOWN',
+      expense_category: 'OPERASIONAL',
+      status: 'NEEDS_SUPPLIER',
+      items: [],
+      photos: [{ id: 'ph2', doc_type: 'BIAYA', note: 'bensin kurir', photo_url: '/b.webp' }],
+    },
+    {
+      id: 'p3',
+      supplier_id: '',
+      supplier_name: '',
+      invoice_no: '',
+      purchase_date: '2026-12-16',
+      created_at: '2026-12-16T09:15:00+07:00',
+      total_amount: 50000,
+      payment_status: 'UNPAID',
+      expense_category: 'UNSET',
+      status: 'NEEDS_SUPPLIER',
+      items: [],
+      photos: [{ id: 'ph3', doc_type: 'AUTO', note: 'belum jelas', photo_url: '/c.webp' }],
+    },
+  ];
+
+  // Default sort puts __UNSET__ on top
+  const defaultGroups = groupPurchasesByParty(sample);
+  assert.equal(defaultGroups[0].key, '__UNSET__');
+  assert.equal(defaultGroups.length, 3);
+
+  // Search matches photos[].note
+  const noteSearch = groupPurchasesByParty(sample, { q: 'bensin kurir' });
+  assert.equal(noteSearch.length, 1);
+  assert.equal(noteSearch[0].key, '__OPERASIONAL__');
+
+  // Filter by expenseCategory, docType, paymentStatus
+  assert.equal(groupPurchasesByParty(sample, { expenseCategory: 'OPERASIONAL' }).length, 1);
+  assert.equal(groupPurchasesByParty(sample, { docType: 'FAKTUR' }).length, 1);
+  assert.equal(groupPurchasesByParty(sample, { paymentStatus: 'UNKNOWN' }).length, 1);
+
+  // Date & time grouping with range filter
+  const dateGroups = groupPartyPurchasesByDate(
+    [
+      sample[0],
+      {
+        ...sample[0],
+        id: 'p1b',
+        invoice_no: 'INV-2',
+        created_at: '2026-12-17T14:45:00+07:00',
+      },
+      {
+        ...sample[0],
+        id: 'p1c',
+        invoice_no: 'INV-OLD',
+        purchase_date: '2026-12-10',
+        created_at: '2026-12-10T07:00:00+07:00',
+      },
+    ],
+    { dateFrom: '2026-12-15', dateTo: '2026-12-20' },
+  );
+  assert.equal(dateGroups.length, 1);
+  assert.equal(dateGroups[0].dateKey, '2026-12-17');
+  assert.equal(dateGroups[0].purchases.length, 2);
+  assert.equal(dateGroups[0].purchases[0].invoice_no, 'INV-2');
+  assert.equal(dateGroups[0].purchases[1].invoice_no, 'INV-1');
+});
+
+test('Nota Pengeluaran HTML: uses human label and omits WebP jargon in kulakan tab', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('Nota Pengeluaran'));
+  const start = html.indexOf("activeTab === 'kulakan'");
+  assert.ok(start >= 0);
+  const end = html.indexOf('</section>', start);
+  const kulakanSection = html.slice(start, end);
+  assert.ok(!/WebP/i.test(kulakanSection));
 });
