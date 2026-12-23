@@ -1211,3 +1211,174 @@ func TestCatalogFingerprintTracksBatchQuantity(t *testing.T) {
 		t.Fatalf("ETag should change when batch quantity mutates, got %s", etag1)
 	}
 }
+
+func TestUpdateProductBaseUnitRenameOnly(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	defer pool.Close()
+
+	ctx := context.Background()
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Rename Unit",
+		FullName:  "Pemilik",
+		Email:     fmt.Sprintf("rename-%d@example.com", time.Now().UnixNano()),
+		Password:  "rahasia123",
+	})
+	if err != nil {
+		t.Fatalf("RegisterOwner: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		SKU:         fmt.Sprintf("RNM-%d", time.Now().UnixNano()%100000),
+		Name:        "Kertas HVS",
+		CostPrice:   1000,
+		Stock:       24,
+		TrackExpiry: true,
+		Batches:     []catalog.BatchInput{{Code: "B-01", ExpiryDate: "2027-01-01", RemainingQty: 24, UnitCost: 1000}},
+		Units:       []catalog.UnitPayload{{Unit: "PAK", Conversion: 1, RetailPrice: 1500}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	updated, err := catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, "OWNER", catalog.SaveProductInput{
+		SKU:         prod.SKU,
+		Name:        prod.Name,
+		CostPrice:   1000,
+		Stock:       24,
+		TrackExpiry: true,
+		Batches:     []catalog.BatchInput{{Code: "B-01", ExpiryDate: "2027-01-01", RemainingQty: 24, UnitCost: 1000}},
+		Units:       []catalog.UnitPayload{{Unit: "LBR", Conversion: 1, RetailPrice: 1500}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateProduct rename: %v", err)
+	}
+	if updated.BaseUnit != "LBR" {
+		t.Fatalf("expected base_unit LBR, got %s", updated.BaseUnit)
+	}
+	if math.Abs(updated.Stock-24) > 0.0001 {
+		t.Fatalf("expected stock unchanged at 24, got %v", updated.Stock)
+	}
+	if math.Abs(updated.CostPrice-1000) > 0.0001 {
+		t.Fatalf("expected cost unchanged at 1000, got %v", updated.CostPrice)
+	}
+	if len(updated.Batches) != 1 || math.Abs(updated.Batches[0].RemainingQty-24) > 0.0001 {
+		t.Fatalf("expected batch unchanged, got %+v", updated.Batches)
+	}
+
+	var oldVal, newVal string
+	err = pool.QueryRow(ctx,
+		`SELECT old_value, new_value FROM product_field_changes
+		 WHERE tenant_id = $1 AND product_id = $2 AND field_name = 'base_unit'
+		 ORDER BY id DESC LIMIT 1`, owner.Principal.TenantID, prodUUID).Scan(&oldVal, &newVal)
+	if err != nil {
+		t.Fatalf("query base_unit change log: %v", err)
+	}
+	if oldVal != "PAK" || newVal != "LBR" {
+		t.Fatalf("expected PAK->LBR in change log, got %s->%s", oldVal, newVal)
+	}
+}
+
+func TestUpdateProductBaseUnitConversionAtomic(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	defer pool.Close()
+
+	ctx := context.Background()
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Convert Unit",
+		FullName:  "Pemilik",
+		Email:     fmt.Sprintf("conv-%d@example.com", time.Now().UnixNano()),
+		Password:  "rahasia123",
+	})
+	if err != nil {
+		t.Fatalf("RegisterOwner: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		SKU:         fmt.Sprintf("CNV-%d", time.Now().UnixNano()%100000),
+		Name:        "Sabun Mandi",
+		CostPrice:   1000,
+		Stock:       36,
+		TrackExpiry: true,
+		Batches: []catalog.BatchInput{
+			{Code: "B-1", ExpiryDate: "2027-01-01", RemainingQty: 24, UnitCost: 1000},
+			{Code: "B-2", ExpiryDate: "2027-06-01", RemainingQty: 12, UnitCost: 1200},
+		},
+		Units: []catalog.UnitPayload{
+			{Unit: "PCS", Conversion: 1, RetailPrice: 1500},
+			{Unit: "DUS", Conversion: 12, RetailPrice: 17000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, _ := db.ParseUUID(prod.ID)
+
+	// Switch base unit PCS -> DUS (auto-detected k=12), no batches in payload (Case B without ErrBatchChangeReason).
+	updated, err := catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, "OWNER", catalog.SaveProductInput{
+		SKU:         prod.SKU,
+		Name:        prod.Name,
+		TrackExpiry: true,
+		Units: []catalog.UnitPayload{
+			{Unit: "DUS", Conversion: 1, RetailPrice: 17000},
+			{Unit: "PCS", Conversion: 0.083, RetailPrice: 1500},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateProduct convert PCS->DUS: %v", err)
+	}
+	if updated.BaseUnit != "DUS" {
+		t.Fatalf("expected base_unit DUS, got %s", updated.BaseUnit)
+	}
+	if math.Abs(updated.Stock-3) > 0.0001 {
+		t.Fatalf("expected stock 3 (36/12), got %v", updated.Stock)
+	}
+	if math.Abs(updated.CostPrice-12000) > 0.0001 {
+		t.Fatalf("expected cost 12000 (1000*12), got %v", updated.CostPrice)
+	}
+	if len(updated.Batches) != 2 {
+		t.Fatalf("expected 2 batches preserved, got %d", len(updated.Batches))
+	}
+	if math.Abs(updated.Batches[0].RemainingQty-2) > 0.0001 || math.Abs(updated.Batches[0].UnitCost-12000) > 0.0001 {
+		t.Fatalf("unexpected B-1 after conversion: %+v", updated.Batches[0])
+	}
+	if math.Abs(updated.Batches[1].RemainingQty-1) > 0.0001 || math.Abs(updated.Batches[1].UnitCost-14400) > 0.0001 {
+		t.Fatalf("unexpected B-2 after conversion: %+v", updated.Batches[1])
+	}
+
+	var adjCount int
+	err = pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM stock_movements
+		 WHERE tenant_id = $1 AND product_id = $2 AND movement_type = 'ADJUSTMENT'`,
+		owner.Principal.TenantID, prodUUID).Scan(&adjCount)
+	if err != nil {
+		t.Fatalf("count ADJUSTMENT movements: %v", err)
+	}
+	if adjCount != 0 {
+		t.Fatalf("expected 0 ADJUSTMENT movements on base unit conversion, got %d", adjCount)
+	}
+
+	// Explicit negative conversion factor must fail.
+	_, err = catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, "OWNER", catalog.SaveProductInput{
+		SKU:                      prod.SKU,
+		Name:                     prod.Name,
+		BaseUnitConversionFactor: -2,
+		Units:                    []catalog.UnitPayload{{Unit: "DUS", Conversion: 1, RetailPrice: 17000}},
+	})
+	if err == nil {
+		t.Fatalf("expected error for negative BaseUnitConversionFactor")
+	}
+
+	// Multiple base units (conversion == 1) must fail.
+	_, err = catSvc.UpdateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, prodUUID, "OWNER", catalog.SaveProductInput{
+		SKU:  prod.SKU,
+		Name: prod.Name,
+		Units: []catalog.UnitPayload{
+			{Unit: "DUS", Conversion: 1, RetailPrice: 17000},
+			{Unit: "PCS", Conversion: 1, RetailPrice: 1500},
+		},
+	})
+	if err == nil {
+		t.Fatalf("expected error for multiple units with conversion == 1")
+	}
+}

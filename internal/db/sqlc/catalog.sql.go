@@ -11,6 +11,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const convertProductBatchBaseUnit = `-- name: ConvertProductBatchBaseUnit :one
+UPDATE product_batches
+SET remaining_qty = $4,
+    unit_cost = $5
+WHERE id = $1 AND tenant_id = $2 AND product_id = $3
+RETURNING id, tenant_id, product_id, batch_code, expiry_date, initial_qty, remaining_qty, unit_cost, custom_sell_price, notes, received_at, supplier_id, purchase_id, location_id
+`
+
+type ConvertProductBatchBaseUnitParams struct {
+	ID           pgtype.UUID    `json:"id"`
+	TenantID     pgtype.UUID    `json:"tenant_id"`
+	ProductID    pgtype.UUID    `json:"product_id"`
+	RemainingQty pgtype.Numeric `json:"remaining_qty"`
+	UnitCost     pgtype.Numeric `json:"unit_cost"`
+}
+
+func (q *Queries) ConvertProductBatchBaseUnit(ctx context.Context, arg ConvertProductBatchBaseUnitParams) (ProductBatch, error) {
+	row := q.db.QueryRow(ctx, convertProductBatchBaseUnit,
+		arg.ID,
+		arg.TenantID,
+		arg.ProductID,
+		arg.RemainingQty,
+		arg.UnitCost,
+	)
+	var i ProductBatch
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProductID,
+		&i.BatchCode,
+		&i.ExpiryDate,
+		&i.InitialQty,
+		&i.RemainingQty,
+		&i.UnitCost,
+		&i.CustomSellPrice,
+		&i.Notes,
+		&i.ReceivedAt,
+		&i.SupplierID,
+		&i.PurchaseID,
+		&i.LocationID,
+	)
+	return i, err
+}
+
 const createProduct = `-- name: CreateProduct :one
 INSERT INTO products (
     tenant_id,

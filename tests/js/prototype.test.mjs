@@ -54,6 +54,9 @@ import {
   computePurchaseItemSubtotal,
   buildOpnameCountPayload,
   buildOpnameCountDraft,
+  setBaseUnitRow,
+  computeBaseUnitSwitchMeta,
+  wholesaleTotalPreview,
 } from '../../web/static/js/app.js';
 import {
   PRINTER_PREFS_KEY,
@@ -2602,4 +2605,64 @@ test('Edit Barang guards: reason dialog, batch deletion merge, and omission bloc
     app.editProductForm.error.includes('masih bersisa'),
     'Omission of an active batch must be blocked client-side'
   );
+});
+
+test('setBaseUnitRow & computeBaseUnitSwitchMeta: tanpa rounding drift & deteksi rename vs konversi', () => {
+  const form = {
+    orig_base_unit: 'PCS',
+    base_unit: 'PCS',
+    orig_stock: 36,
+    orig_cost_price: 1000,
+    units: [
+      { unit: 'PCS', conversion: '1', _orig_conversion: 1, is_base: true, retail_price: '1.500' },
+      { unit: 'DUS', conversion: '12', _orig_conversion: 12, is_base: false, retail_price: '17.000' },
+    ],
+  };
+
+  // Switch PCS -> DUS (k=12)
+  setBaseUnitRow(form, 1);
+  assert.equal(form.units[0].is_base, false);
+  assert.equal(form.units[1].is_base, true);
+  assert.equal(form.units[1].conversion, '1');
+  const metaDus = computeBaseUnitSwitchMeta(form);
+  assert.equal(metaDus.changed, true);
+  assert.equal(metaDus.converted, true);
+  assert.equal(metaDus.factor, 12);
+  assert.equal(metaDus.newBaseUnit, 'DUS');
+  assert.equal(metaDus.previewStock, 3);
+  assert.equal(metaDus.previewCost, 12000);
+
+  // Switch back DUS -> PCS (no rounding drift from _orig_conversion)
+  setBaseUnitRow(form, 0);
+  assert.equal(form.units[0].is_base, true);
+  assert.equal(form.units[0].conversion, '1');
+  assert.equal(form.units[1].conversion, '12');
+  const metaBack = computeBaseUnitSwitchMeta(form);
+  assert.equal(metaBack.changed, false);
+  assert.equal(metaBack.converted, false);
+  assert.equal(metaBack.factor, 1);
+
+  // Rename label only (k=1)
+  form.units[0].unit = 'BKS';
+  const metaRename = computeBaseUnitSwitchMeta(form);
+  assert.equal(metaRename.changed, true);
+  assert.equal(metaRename.converted, false);
+  assert.equal(metaRename.factor, 1);
+  assert.equal(metaRename.newBaseUnit, 'BKS');
+});
+
+test('wholesaleTotalPreview & _retail_auto: hitung total grosir & pertahankan harga manual', () => {
+  assert.equal(
+    wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '3', wholesale_price: '1.710.000' }),
+    'Total 3 DUS = Rp 5.130.000'
+  );
+  assert.equal(wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '', wholesale_price: '1.710.000' }), '');
+  assert.equal(wholesaleTotalPreview({ unit: 'DUS', wholesale_min_qty: '3', wholesale_price: '' }), '');
+
+  const parsed = parseAndValidateUnits([
+    { unit: 'PCS', conversion: '1', is_base: true, retail_price: '1.500' },
+    { unit: 'DUS', conversion: '12', is_base: false, _retail_auto: false, retail_price: '16.500' },
+  ]);
+  assert.equal(parsed.error, '');
+  assert.equal(parsed.units[1].retail_price, 16500);
 });

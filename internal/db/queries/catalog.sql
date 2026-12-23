@@ -209,6 +209,13 @@ SET remaining_qty = $4
 WHERE id = $1 AND tenant_id = $2 AND product_id = $3
 RETURNING *;
 
+-- name: ConvertProductBatchBaseUnit :one
+UPDATE product_batches
+SET remaining_qty = $4,
+    unit_cost = $5
+WHERE id = $1 AND tenant_id = $2 AND product_id = $3
+RETURNING *;
+
 -- name: DeleteProductBatchesByProduct :exec
 DELETE FROM product_batches
 WHERE tenant_id = $1 AND product_id = $2;
