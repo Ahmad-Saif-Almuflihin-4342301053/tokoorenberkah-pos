@@ -36,6 +36,12 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
+	DahonoAPIKey        string
+	DahonoAPIURL        string
+	NotaAIEnabled       bool
+	NotaAIPrimaryModel  string
+	NotaAIFallbackModel string
+	NotaAITimeoutSec    int
 	FeatureGates       FeatureGates
 }
 
@@ -60,6 +66,12 @@ func Load() Config {
 		GoogleClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 		GoogleClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
 		GoogleRedirectURL:  strings.TrimSpace(os.Getenv("GOOGLE_REDIRECT_URL")),
+		DahonoAPIKey:        strings.TrimSpace(os.Getenv("DAHONO_API_KEY")),
+		DahonoAPIURL:        envOrDefault("DAHONO_API_URL", "https://gateway.dahono.com/v1/chat/completions"),
+		NotaAIEnabled:       envBool("NOTA_AI_ENABLED", false),
+		NotaAIPrimaryModel:  envOrDefault("NOTA_AI_PRIMARY_MODEL", "dahono/mimo-v2.6-pro"),
+		NotaAIFallbackModel: envOrDefault("NOTA_AI_FALLBACK_MODEL", "dahono/kimi-k2.8"),
+		NotaAITimeoutSec:    envPositiveInt("NOTA_AI_TIMEOUT_SEC", 90),
 		FeatureGates:       loadFeatureGates(),
 	}
 }

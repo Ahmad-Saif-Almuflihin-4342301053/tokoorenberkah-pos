@@ -81,6 +81,17 @@ type batchOwnerMeta struct {
 	HasSales        bool
 }
 
+type productReceiptMeta struct {
+	HasReceipt          bool
+	LastPurchaseID      string
+	LastPurchaseDate    string
+	LastSupplierID      string
+	LastSupplierName    string
+	LastReceiptUnit     string
+	LastReceiptUnitCost float64
+	LastReceiptPhotoURL string
+}
+
 // ProductPublicView omits cost_price and batch unit_cost for STAFF.
 type ProductPublicView struct {
 	ID          string            `json:"id"`
@@ -99,23 +110,31 @@ type ProductPublicView struct {
 	Units       []UnitPayload     `json:"units"`
 }
 
-// ProductOwnerView includes cost_price and batch unit_cost for OWNER/MANAGER.
+// ProductOwnerView includes cost_price, batch unit_cost, and receipt traceability for OWNER/MANAGER.
 type ProductOwnerView struct {
-	ID          string           `json:"id"`
-	SKU         string           `json:"sku"`
-	Alias       string           `json:"alias"`
-	Name        string           `json:"name"`
-	Rack        string           `json:"rack"`
-	BaseUnit    string           `json:"base_unit"`
-	Stock       float64          `json:"stock"`
-	MinStock    float64          `json:"min_stock"`
-	CostPrice   float64          `json:"cost_price"`
-	TrackExpiry bool             `json:"track_expiry"`
-	PhotoURL    string           `json:"photo_url"`
-	IsActive    bool             `json:"is_active"`
-	IsAudited   bool             `json:"is_audited"`
-	Batches     []BatchOwnerView `json:"batches"`
-	Units       []UnitPayload    `json:"units"`
+	ID                  string           `json:"id"`
+	SKU                 string           `json:"sku"`
+	Alias               string           `json:"alias"`
+	Name                string           `json:"name"`
+	Rack                string           `json:"rack"`
+	BaseUnit            string           `json:"base_unit"`
+	Stock               float64          `json:"stock"`
+	MinStock            float64          `json:"min_stock"`
+	CostPrice           float64          `json:"cost_price"`
+	TrackExpiry         bool             `json:"track_expiry"`
+	PhotoURL            string           `json:"photo_url"`
+	IsActive            bool             `json:"is_active"`
+	IsAudited           bool             `json:"is_audited"`
+	HasReceipt          bool             `json:"has_receipt"`
+	LastPurchaseID      string           `json:"last_purchase_id,omitempty"`
+	LastPurchaseDate    string           `json:"last_purchase_date,omitempty"`
+	LastSupplierID      string           `json:"last_supplier_id,omitempty"`
+	LastSupplierName    string           `json:"last_supplier_name,omitempty"`
+	LastReceiptUnit     string           `json:"last_receipt_unit,omitempty"`
+	LastReceiptUnitCost float64          `json:"last_receipt_unit_cost,omitempty"`
+	LastReceiptPhotoURL string           `json:"last_receipt_photo_url,omitempty"`
+	Batches             []BatchOwnerView `json:"batches"`
+	Units               []UnitPayload    `json:"units"`
 }
 
 // ProductFieldChangeView is a single entry in a product's field-change history.
@@ -220,8 +239,13 @@ func (s *Service) ListProducts(ctx context.Context, tenantID pgtype.UUID, role s
 
 	isMgmt := isManagementRole(role)
 	ownerMeta := map[string]batchOwnerMeta{}
+	receiptMeta := map[string]productReceiptMeta{}
 	if isMgmt {
 		ownerMeta, err = s.batchOwnerMetaByTenant(ctx, tenantID)
+		if err != nil {
+			return nil, "", err
+		}
+		receiptMeta, err = s.productReceiptMetaByTenant(ctx, tenantID)
 		if err != nil {
 			return nil, "", err
 		}
@@ -271,22 +295,31 @@ func (s *Service) ListProducts(ctx context.Context, tenantID pgtype.UUID, role s
 			for _, b := range rawBatches {
 				ownerBatches = append(ownerBatches, s.toBatchOwnerView(b, ownerMeta[b.ID.String()]))
 			}
+			rm := receiptMeta[pid]
 			out = append(out, ProductOwnerView{
-				ID:          pid,
-				SKU:         p.Sku,
-				Alias:       p.Alias,
-				Name:        p.Name,
-				Rack:        p.RackLocation,
-				BaseUnit:    p.BaseUnit,
-				Stock:       db.FloatFromNumeric(p.CurrentStock),
-				MinStock:    db.FloatFromNumeric(p.MinStock),
-				CostPrice:   db.FloatFromNumeric(p.CostPrice),
-				TrackExpiry: p.TrackExpiry,
-				PhotoURL:    photoURL,
-				IsActive:    p.IsActive,
-				IsAudited:   p.IsAudited,
-				Batches:     ownerBatches,
-				Units:       uList,
+				ID:                  pid,
+				SKU:                 p.Sku,
+				Alias:               p.Alias,
+				Name:                p.Name,
+				Rack:                p.RackLocation,
+				BaseUnit:            p.BaseUnit,
+				Stock:               db.FloatFromNumeric(p.CurrentStock),
+				MinStock:            db.FloatFromNumeric(p.MinStock),
+				CostPrice:           db.FloatFromNumeric(p.CostPrice),
+				TrackExpiry:         p.TrackExpiry,
+				PhotoURL:            photoURL,
+				IsActive:            p.IsActive,
+				IsAudited:           p.IsAudited,
+				HasReceipt:          rm.HasReceipt,
+				LastPurchaseID:      rm.LastPurchaseID,
+				LastPurchaseDate:    rm.LastPurchaseDate,
+				LastSupplierID:      rm.LastSupplierID,
+				LastSupplierName:    rm.LastSupplierName,
+				LastReceiptUnit:     rm.LastReceiptUnit,
+				LastReceiptUnitCost: rm.LastReceiptUnitCost,
+				LastReceiptPhotoURL: rm.LastReceiptPhotoURL,
+				Batches:             ownerBatches,
+				Units:               uList,
 			})
 		} else {
 			pubBatches := make([]BatchPublicView, 0, len(rawBatches))
@@ -329,10 +362,11 @@ func (s *Service) ProductsETag(ctx context.Context, tenantID pgtype.UUID, role s
 	if isManagementRole(role) {
 		prefix = "mgmt"
 	}
-	raw := fmt.Sprintf("v3|%s|%d|%d|%s|%d|%s|%d|%s",
+	raw := fmt.Sprintf("v4|%s|%d|%d|%s|%d|%s|%d|%s|%d|%d",
 		prefix, fp.ProductCount, fingerprintUnixNano(fp.MaxUpdatedAt),
 		formatNum(fp.StockSum, 3), fp.UnitCount, formatNum(fp.UnitPriceSum, 0),
-		fp.BatchCount, formatNum(fp.BatchQtySum, 3))
+		fp.BatchCount, formatNum(fp.BatchQtySum, 3),
+		fp.ReceiptItemCount, fingerprintUnixNano(fp.ReceiptMaxUpdatedAt))
 	sum := sha256.Sum256([]byte(raw))
 	return `"` + hex.EncodeToString(sum[:12]) + `"`, nil
 }
@@ -1258,6 +1292,10 @@ func (s *Service) findOwnerProduct(ctx context.Context, tenantID, productID pgty
 	if err != nil {
 		return ProductOwnerView{}, err
 	}
+	rm, err := s.productReceiptMetaByProduct(ctx, tenantID, productID)
+	if err != nil {
+		return ProductOwnerView{}, err
+	}
 
 	uList := make([]UnitPayload, 0, len(units))
 	for _, u := range units {
@@ -1287,21 +1325,29 @@ func (s *Service) findOwnerProduct(ctx context.Context, tenantID, productID pgty
 	}
 
 	return ProductOwnerView{
-		ID:          p.ID.String(),
-		SKU:         p.Sku,
-		Alias:       p.Alias,
-		Name:        p.Name,
-		Rack:        p.RackLocation,
-		BaseUnit:    p.BaseUnit,
-		Stock:       db.FloatFromNumeric(p.CurrentStock),
-		MinStock:    db.FloatFromNumeric(p.MinStock),
-		CostPrice:   db.FloatFromNumeric(p.CostPrice),
-		TrackExpiry: p.TrackExpiry,
-		PhotoURL:    photoURL,
-		IsActive:    p.IsActive,
-		IsAudited:   p.IsAudited,
-		Batches:     ownerBatches,
-		Units:       uList,
+		ID:                  p.ID.String(),
+		SKU:                 p.Sku,
+		Alias:               p.Alias,
+		Name:                p.Name,
+		Rack:                p.RackLocation,
+		BaseUnit:            p.BaseUnit,
+		Stock:               db.FloatFromNumeric(p.CurrentStock),
+		MinStock:            db.FloatFromNumeric(p.MinStock),
+		CostPrice:           db.FloatFromNumeric(p.CostPrice),
+		TrackExpiry:         p.TrackExpiry,
+		PhotoURL:            photoURL,
+		IsActive:            p.IsActive,
+		IsAudited:           p.IsAudited,
+		HasReceipt:          rm.HasReceipt,
+		LastPurchaseID:      rm.LastPurchaseID,
+		LastPurchaseDate:    rm.LastPurchaseDate,
+		LastSupplierID:      rm.LastSupplierID,
+		LastSupplierName:    rm.LastSupplierName,
+		LastReceiptUnit:     rm.LastReceiptUnit,
+		LastReceiptUnitCost: rm.LastReceiptUnitCost,
+		LastReceiptPhotoURL: rm.LastReceiptPhotoURL,
+		Batches:             ownerBatches,
+		Units:               uList,
 	}, nil
 }
 
@@ -1433,6 +1479,80 @@ func (s *Service) batchOwnerMetaByProduct(ctx context.Context, tenantID, product
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) toProductReceiptMeta(
+	purchaseID pgtype.UUID,
+	purchaseDate pgtype.Date,
+	supplierID, supplierName, unitName string,
+	unitCost pgtype.Numeric,
+	photoURL string,
+) productReceiptMeta {
+	rm := productReceiptMeta{
+		HasReceipt:          purchaseID.Valid,
+		LastSupplierID:      supplierID,
+		LastSupplierName:    supplierName,
+		LastReceiptUnit:     unitName,
+		LastReceiptUnitCost: db.FloatFromNumeric(unitCost),
+	}
+	if purchaseID.Valid {
+		rm.LastPurchaseID = purchaseID.String()
+	}
+	if purchaseDate.Valid {
+		rm.LastPurchaseDate = purchaseDate.Time.Format("2006-01-02")
+	}
+	if photoURL != "" {
+		rm.LastReceiptPhotoURL = photoURL
+		if s.store != nil {
+			rm.LastReceiptPhotoURL = s.store.PublicURL(photoURL)
+		}
+	}
+	return rm
+}
+
+func (s *Service) productReceiptMetaByTenant(ctx context.Context, tenantID pgtype.UUID) (map[string]productReceiptMeta, error) {
+	rows, err := s.queries.ListProductReceiptMetaByTenant(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list product receipt meta: %w", err)
+	}
+	out := make(map[string]productReceiptMeta, len(rows))
+	for _, r := range rows {
+		if !r.ProductID.Valid {
+			continue
+		}
+		out[r.ProductID.String()] = s.toProductReceiptMeta(
+			r.LastPurchaseID,
+			r.LastPurchaseDate,
+			r.LastSupplierID,
+			r.LastSupplierName,
+			r.LastReceiptUnit,
+			r.LastReceiptUnitCost,
+			r.LastReceiptPhotoUrl,
+		)
+	}
+	return out, nil
+}
+
+func (s *Service) productReceiptMetaByProduct(ctx context.Context, tenantID, productID pgtype.UUID) (productReceiptMeta, error) {
+	r, err := s.queries.GetProductReceiptMetaByProduct(ctx, sqlc.GetProductReceiptMetaByProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return productReceiptMeta{}, nil
+		}
+		return productReceiptMeta{}, fmt.Errorf("get product receipt meta: %w", err)
+	}
+	return s.toProductReceiptMeta(
+		r.LastPurchaseID,
+		r.LastPurchaseDate,
+		r.LastSupplierID,
+		r.LastSupplierName,
+		r.LastReceiptUnit,
+		r.LastReceiptUnitCost,
+		r.LastReceiptPhotoUrl,
+	), nil
 }
 
 func (s *Service) toBatchOwnerView(b sqlc.ProductBatch, meta batchOwnerMeta) BatchOwnerView {

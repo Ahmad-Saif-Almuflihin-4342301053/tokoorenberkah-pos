@@ -261,19 +261,61 @@ type ProductUnit struct {
 }
 
 type Purchase struct {
-	ID              pgtype.UUID        `json:"id"`
-	TenantID        pgtype.UUID        `json:"tenant_id"`
-	SupplierID      pgtype.UUID        `json:"supplier_id"`
-	InvoiceNo       string             `json:"invoice_no"`
-	PurchaseDate    pgtype.Date        `json:"purchase_date"`
-	TotalAmount     int64              `json:"total_amount"`
-	PaymentStatus   string             `json:"payment_status"`
-	Status          string             `json:"status"`
-	ReceiptPhotoUrl string             `json:"receipt_photo_url"`
-	Notes           string             `json:"notes"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	TenantID            pgtype.UUID        `json:"tenant_id"`
+	SupplierID          pgtype.UUID        `json:"supplier_id"`
+	InvoiceNo           string             `json:"invoice_no"`
+	PurchaseDate        pgtype.Date        `json:"purchase_date"`
+	TotalAmount         int64              `json:"total_amount"`
+	PaymentStatus       string             `json:"payment_status"`
+	Status              string             `json:"status"`
+	ReceiptPhotoUrl     string             `json:"receipt_photo_url"`
+	Notes               string             `json:"notes"`
+	CreatedBy           pgtype.UUID        `json:"created_by"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ExpenseCategory     string             `json:"expense_category"`
+	AffectStock         bool               `json:"affect_stock"`
+	ParentPurchaseID    pgtype.UUID        `json:"parent_purchase_id"`
+	AccountingRole      string             `json:"accounting_role"`
+	AppliedExtractionID pgtype.UUID        `json:"applied_extraction_id"`
+	CommittedAt         pgtype.Timestamptz `json:"committed_at"`
+	SalesName           string             `json:"sales_name"`
+	DueDate             pgtype.Date        `json:"due_date"`
+	ExtraMetadata       []byte             `json:"extra_metadata"`
+}
+
+type PurchaseExtraction struct {
+	ID                pgtype.UUID        `json:"id"`
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	PurchaseID        pgtype.UUID        `json:"purchase_id"`
+	Status            string             `json:"status"`
+	ModelUsed         string             `json:"model_used"`
+	PromptVersion     string             `json:"prompt_version"`
+	RawResponse       string             `json:"raw_response"`
+	ExtractedJson     []byte             `json:"extracted_json"`
+	PagesJson         []byte             `json:"pages_json"`
+	DocumentsJson     []byte             `json:"documents_json"`
+	PhotosFingerprint string             `json:"photos_fingerprint"`
+	LeaseExpiresAt    pgtype.Timestamptz `json:"lease_expires_at"`
+	HardFlags         []byte             `json:"hard_flags"`
+	MatchSuggestions  []byte             `json:"match_suggestions"`
+	AiNotes           []byte             `json:"ai_notes"`
+	TaxMode           string             `json:"tax_mode"`
+	PpnAmount         pgtype.Numeric     `json:"ppn_amount"`
+	SubtotalDpp       pgtype.Numeric     `json:"subtotal_dpp"`
+	DiscountTotal     pgtype.Numeric     `json:"discount_total"`
+	Rounding          pgtype.Numeric     `json:"rounding"`
+	GrandTotal        pgtype.Numeric     `json:"grand_total"`
+	LatencyMs         int32              `json:"latency_ms"`
+	PromptTokens      int32              `json:"prompt_tokens"`
+	CompletionTokens  int32              `json:"completion_tokens"`
+	FinishReason      string             `json:"finish_reason"`
+	ErrorMessage      string             `json:"error_message"`
+	AttemptCount      int32              `json:"attempt_count"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type PurchaseItem struct {
@@ -284,10 +326,25 @@ type PurchaseItem struct {
 	RawItemName string         `json:"raw_item_name"`
 	UnitName    string         `json:"unit_name"`
 	Qty         pgtype.Numeric `json:"qty"`
-	UnitCost    int64          `json:"unit_cost"`
+	UnitCost    pgtype.Numeric `json:"unit_cost"`
 	Subtotal    int64          `json:"subtotal"`
 	ExpiryDate  pgtype.Date    `json:"expiry_date"`
 	BatchID     pgtype.UUID    `json:"batch_id"`
+}
+
+type PurchasePhoto struct {
+	ID            pgtype.UUID        `json:"id"`
+	TenantID      pgtype.UUID        `json:"tenant_id"`
+	PurchaseID    pgtype.UUID        `json:"purchase_id"`
+	PhotoKey      string             `json:"photo_key"`
+	PhotoUrl      string             `json:"photo_url"`
+	PageOrder     int32              `json:"page_order"`
+	DocType       string             `json:"doc_type"`
+	DocTypeCustom string             `json:"doc_type_custom"`
+	Note          string             `json:"note"`
+	RotationDeg   int32              `json:"rotation_deg"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type Session struct {
@@ -342,15 +399,28 @@ type StorageLocation struct {
 }
 
 type Supplier struct {
-	ID        pgtype.UUID        `json:"id"`
-	TenantID  pgtype.UUID        `json:"tenant_id"`
-	Name      string             `json:"name"`
-	Phone     string             `json:"phone"`
-	Address   string             `json:"address"`
-	Notes     string             `json:"notes"`
-	IsActive  bool               `json:"is_active"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID            pgtype.UUID        `json:"id"`
+	TenantID      pgtype.UUID        `json:"tenant_id"`
+	Name          string             `json:"name"`
+	Phone         string             `json:"phone"`
+	Address       string             `json:"address"`
+	Notes         string             `json:"notes"`
+	IsActive      bool               `json:"is_active"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	SalesContacts []byte             `json:"sales_contacts"`
+}
+
+type SupplierProductAlias struct {
+	ID                pgtype.UUID        `json:"id"`
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	SupplierID        pgtype.UUID        `json:"supplier_id"`
+	NormalizedRawName string             `json:"normalized_raw_name"`
+	RawNameSample     string             `json:"raw_name_sample"`
+	ProductID         pgtype.UUID        `json:"product_id"`
+	DefaultUnit       string             `json:"default_unit"`
+	ConfirmedBy       pgtype.UUID        `json:"confirmed_by"`
+	ConfirmedAt       pgtype.Timestamptz `json:"confirmed_at"`
 }
 
 type Tenant struct {

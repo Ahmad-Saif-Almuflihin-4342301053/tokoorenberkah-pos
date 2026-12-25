@@ -1,0 +1,116 @@
+package httpx
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
+	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/purchases"
+	"github.com/go-chi/chi/v5"
+)
+
+func registerPurchaseExtractRoutes(pr chi.Router, svc *purchases.Service) {
+	pr.Post("/{id}/extract", handleTriggerPurchaseExtraction(svc))
+	pr.Get("/{id}/extraction", handleGetLatestPurchaseExtraction(svc))
+	pr.Get("/{id}/extractions", handleListPurchaseExtractions(svc))
+	pr.Post("/{id}/commit", handleCommitPurchase(svc))
+}
+
+func handleCommitPurchase(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		var body purchases.CommitPurchaseInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+			return
+		}
+		res, err := svc.CommitPurchase(r.Context(), p.TenantID, purchaseID, p.UserID, body)
+		if err != nil {
+			writePurchaseExtractError(w, "commit_purchase_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleTriggerPurchaseExtraction(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		job, err := svc.TriggerPurchaseExtraction(r.Context(), p.TenantID, purchaseID, p.UserID)
+		if err != nil {
+			writePurchaseExtractError(w, "trigger_extraction_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}
+
+func handleGetLatestPurchaseExtraction(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		rawParam := r.URL.Query().Get("include_raw")
+		includeRaw := rawParam == "1" || rawParam == "true"
+		job, err := svc.GetLatestPurchaseExtraction(r.Context(), p.TenantID, purchaseID, includeRaw)
+		if err != nil {
+			writePurchaseExtractError(w, "get_extraction_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, job)
+	}
+}
+
+func handleListPurchaseExtractions(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		items, err := svc.ListPurchaseExtractions(r.Context(), p.TenantID, purchaseID)
+		if err != nil {
+			writePurchaseExtractError(w, "list_extractions_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"extractions": items})
+	}
+}
+
+func writePurchaseExtractError(w http.ResponseWriter, fallbackCode string, err error) {
+	switch {
+	case errors.Is(err, purchases.ErrExtractionDisabled):
+		writeError(w, http.StatusServiceUnavailable, "extraction_disabled", err.Error())
+	case errors.Is(err, purchases.ErrExtractionNotFound):
+		writeError(w, http.StatusNotFound, "extraction_not_found", err.Error())
+	case errors.Is(err, purchases.ErrExtractionInProgress):
+		writeError(w, http.StatusConflict, "extraction_in_progress", err.Error())
+	case errors.Is(err, purchases.ErrNoPurchasePhotos):
+		writeError(w, http.StatusBadRequest, "no_purchase_photos", err.Error())
+	case errors.Is(err, purchases.ErrExtractionRateLimited):
+		writeError(w, http.StatusTooManyRequests, "extraction_rate_limited", err.Error())
+	case errors.Is(err, purchases.ErrUnknownUnitConversion):
+		writeError(w, http.StatusBadRequest, "unknown_unit_conversion", err.Error())
+	case errors.Is(err, purchases.ErrPurchaseAlreadyCommitted):
+		writeError(w, http.StatusConflict, "purchase_already_committed", err.Error())
+	case errors.Is(err, purchases.ErrInvalidAccountingRole):
+		writeError(w, http.StatusBadRequest, "invalid_accounting_role", err.Error())
+	default:
+		writePurchaseError(w, fallbackCode, err)
+	}
+}

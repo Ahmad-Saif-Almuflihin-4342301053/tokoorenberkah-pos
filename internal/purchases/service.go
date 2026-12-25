@@ -27,18 +27,24 @@ const (
 	PaymentPartial = "PARTIAL"
 	PaymentPaid    = "PAID"
 
+	AccountingRolePrimary       = "PRIMARY"
+	AccountingRoleReferenceOnly = "REFERENCE_ONLY"
+
 	DefaultListLimit int32 = 100
 	MaxListLimit     int32 = 500
 )
 
 var (
-	ErrSupplierNotFound     = errors.New("supplier tidak ditemukan")
-	ErrPurchaseNotFound     = errors.New("faktur pembelian tidak ditemukan")
-	ErrProductNotFound      = errors.New("barang tidak ditemukan")
-	ErrInvalidInput         = errors.New("input tidak valid")
-	ErrInvalidStatus        = errors.New("status pembelian harus DRAFT, NEEDS_SUPPLIER, atau COMPLETED")
-	ErrInvalidPaymentStatus = errors.New("status pembayaran harus UNPAID, PARTIAL, PAID, atau UNKNOWN")
-	ErrStorageUnavailable   = errors.New("penyimpanan file bukti tidak tersedia")
+	ErrSupplierNotFound         = errors.New("supplier tidak ditemukan")
+	ErrPurchaseNotFound         = errors.New("faktur pembelian tidak ditemukan")
+	ErrProductNotFound          = errors.New("barang tidak ditemukan")
+	ErrInvalidInput             = errors.New("input tidak valid")
+	ErrInvalidStatus            = errors.New("status pembelian harus DRAFT, NEEDS_SUPPLIER, atau COMPLETED")
+	ErrInvalidPaymentStatus     = errors.New("status pembayaran harus UNPAID, PARTIAL, PAID, atau UNKNOWN")
+	ErrInvalidAccountingRole    = errors.New("accounting_role harus PRIMARY atau REFERENCE_ONLY")
+	ErrStorageUnavailable       = errors.New("penyimpanan file bukti tidak tersedia")
+	ErrUnknownUnitConversion    = errors.New("satuan barang belum terdaftar di konversi produk")
+	ErrPurchaseAlreadyCommitted = errors.New("faktur pembelian sudah pernah di-commit")
 )
 
 // SupplierDTO represents a tenant-scoped supplier record.
@@ -79,7 +85,7 @@ type PurchaseItemDTO struct {
 	RawItemName string  `json:"raw_item_name"`
 	UnitName    string  `json:"unit_name"`
 	Qty         float64 `json:"qty"`
-	UnitCost    int64   `json:"unit_cost"`
+	UnitCost    float64 `json:"unit_cost"`
 	Subtotal    int64   `json:"subtotal"`
 	ExpiryDate  string  `json:"expiry_date,omitempty"`
 	BatchID     string  `json:"batch_id,omitempty"`
@@ -87,23 +93,29 @@ type PurchaseItemDTO struct {
 
 // PurchaseDTO represents a purchase invoice with its supplier info and items.
 type PurchaseDTO struct {
-	ID              string            `json:"id"`
-	SupplierID      string            `json:"supplier_id,omitempty"`
-	SupplierName    string            `json:"supplier_name,omitempty"`
-	InvoiceNo       string            `json:"invoice_no"`
-	PurchaseDate    string            `json:"purchase_date"`
-	TotalAmount     int64             `json:"total_amount"`
-	PaymentStatus   string            `json:"payment_status"`
-	Status          string            `json:"status"`
-	ReceiptPhotoURL string             `json:"receipt_photo_url"`
-	ExpenseCategory string             `json:"expense_category"`
-	AffectStock     bool               `json:"affect_stock"`
-	Notes           string             `json:"notes"`
-	CreatedBy       string             `json:"created_by,omitempty"`
-	CreatedAt       string             `json:"created_at"`
-	UpdatedAt       string             `json:"updated_at"`
-	Items           []PurchaseItemDTO  `json:"items"`
-	Photos          []PurchasePhotoDTO `json:"photos"`
+	ID                  string             `json:"id"`
+	SupplierID          string             `json:"supplier_id,omitempty"`
+	SupplierName        string             `json:"supplier_name,omitempty"`
+	ParentPurchaseID    string             `json:"parent_purchase_id,omitempty"`
+	AccountingRole      string             `json:"accounting_role"`
+	AppliedExtractionID string             `json:"applied_extraction_id,omitempty"`
+	CommittedAt         string             `json:"committed_at,omitempty"`
+	SalesName           string             `json:"sales_name,omitempty"`
+	DueDate             string             `json:"due_date,omitempty"`
+	InvoiceNo           string             `json:"invoice_no"`
+	PurchaseDate        string             `json:"purchase_date"`
+	TotalAmount         int64              `json:"total_amount"`
+	PaymentStatus       string             `json:"payment_status"`
+	Status              string             `json:"status"`
+	ReceiptPhotoURL     string             `json:"receipt_photo_url"`
+	ExpenseCategory     string             `json:"expense_category"`
+	AffectStock         bool               `json:"affect_stock"`
+	Notes               string             `json:"notes"`
+	CreatedBy           string             `json:"created_by,omitempty"`
+	CreatedAt           string             `json:"created_at"`
+	UpdatedAt           string             `json:"updated_at"`
+	Items               []PurchaseItemDTO  `json:"items"`
+	Photos              []PurchasePhotoDTO `json:"photos"`
 }
 
 // ListPurchasesFilter filters GET /api/v1/purchases strictly within a tenant.
@@ -125,7 +137,7 @@ type CreatePurchaseItemInput struct {
 	RawItemName string  `json:"raw_item_name"`
 	UnitName    string  `json:"unit_name"`
 	Qty         float64 `json:"qty"`
-	UnitCost    int64   `json:"unit_cost"`
+	UnitCost    float64 `json:"unit_cost"`
 	Subtotal    *int64  `json:"subtotal,omitempty"`
 	ExpiryDate  string  `json:"expiry_date,omitempty"`
 	CreateBatch *bool   `json:"create_batch,omitempty"`
@@ -165,8 +177,9 @@ type UpdatePurchaseInput struct {
 // Queries mirror internal/db/queries/purchases.sql 1-to-1 and use pgx directly
 // so this package compiles cleanly before sqlc code generation runs centrally.
 type Service struct {
-	pool  *pgxpool.Pool
-	store storage.Store
+	pool      *pgxpool.Pool
+	store     storage.Store
+	extractor *ExtractorRuntime
 }
 
 // NewService creates a purchases Service.
@@ -377,6 +390,12 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		    p.id,
 		    p.supplier_id,
 		    COALESCE(s.name, '') AS supplier_name,
+		    p.parent_purchase_id,
+		    p.accounting_role,
+		    p.applied_extraction_id,
+		    p.committed_at,
+		    p.sales_name,
+		    p.due_date,
 		    p.invoice_no,
 		    p.purchase_date,
 		    p.total_amount,
@@ -512,6 +531,12 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		    p.id,
 		    p.supplier_id,
 		    COALESCE(s.name, '') AS supplier_name,
+		    p.parent_purchase_id,
+		    p.accounting_role,
+		    p.applied_extraction_id,
+		    p.committed_at,
+		    p.sales_name,
+		    p.due_date,
 		    p.invoice_no,
 		    p.purchase_date,
 		    p.total_amount,
@@ -574,7 +599,7 @@ type preparedPurchaseItem struct {
 	rawItemName string
 	unitName    string
 	qty         float64
-	unitCost    int64
+	unitCost    float64
 	subtotal    int64
 	expiryDate  pgtype.Date
 	createBatch bool
@@ -665,7 +690,8 @@ func preparePurchaseItem(idx int, it CreatePurchaseItemInput, defaultCreateBatch
 	if err != nil {
 		return preparedPurchaseItem{}, err
 	}
-	sub := ComputeItemSubtotal(qty, it.UnitCost, it.Subtotal)
+	unitCost := RoundCost4(it.UnitCost)
+	sub := ComputeItemSubtotal(qty, unitCost, it.Subtotal)
 	if sub < 0 {
 		return preparedPurchaseItem{}, fmt.Errorf("%w: item #%d subtotal tidak boleh negatif", ErrInvalidInput, idx+1)
 	}
@@ -678,7 +704,7 @@ func preparePurchaseItem(idx int, it CreatePurchaseItemInput, defaultCreateBatch
 		rawItemName: rawName,
 		unitName:    unitName,
 		qty:         qty,
-		unitCost:    it.UnitCost,
+		unitCost:    unitCost,
 		subtotal:    sub,
 		expiryDate:  expDate,
 		createBatch: createBatch,
@@ -714,6 +740,9 @@ func prepareCreatePurchase(in CreatePurchaseInput, now time.Time) (preparedPurch
 		if err != nil {
 			return preparedPurchaseInput{}, err
 		}
+		if !affectStock {
+			item.createBatch = false
+		}
 		prepared = append(prepared, item)
 		subtotals = append(subtotals, item.subtotal)
 	}
@@ -736,23 +765,41 @@ func prepareCreatePurchase(in CreatePurchaseInput, now time.Time) (preparedPurch
 }
 
 func lookupUnitConversion(ctx context.Context, tx pgx.Tx, tenantID, productID pgtype.UUID, unitName string) (float64, error) {
+	normUnit := normalizeUnitName(unitName)
 	var convNum pgtype.Numeric
 	err := tx.QueryRow(ctx, `
 		SELECT conversion_qty
 		FROM product_units
 		WHERE tenant_id = $1 AND product_id = $2 AND UPPER(TRIM(unit_name)) = $3
 		LIMIT 1
-	`, tenantID, productID, unitName).Scan(&convNum)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 1.0, nil
+	`, tenantID, productID, normUnit).Scan(&convNum)
+	if err == nil {
+		if c := db.FloatFromNumeric(convNum); c > 0 {
+			return c, nil
 		}
+		return 0, fmt.Errorf("%w: %s", ErrUnknownUnitConversion, normUnit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("lookup product unit: %w", err)
 	}
-	if c := db.FloatFromNumeric(convNum); c > 0 {
-		return c, nil
+
+	// Allow base_unit match even if product_units does not have an explicit base_unit row.
+	var baseUnit string
+	if err := tx.QueryRow(ctx, `
+		SELECT base_unit
+		FROM products
+		WHERE id = $1 AND tenant_id = $2
+		LIMIT 1
+	`, productID, tenantID).Scan(&baseUnit); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrProductNotFound
+		}
+		return 0, fmt.Errorf("lookup product base unit: %w", err)
 	}
-	return 1.0, nil
+	if normalizeUnitName(baseUnit) == normUnit {
+		return 1.0, nil
+	}
+	return 0, fmt.Errorf("%w: %s", ErrUnknownUnitConversion, normUnit)
 }
 
 func createBatchAndUpdateStock(
@@ -897,7 +944,7 @@ func insertPurchaseItemRow(
 		rawName,
 		it.unitName,
 		db.NumericFromFloat(it.qty, 3),
-		it.unitCost,
+		db.NumericFromFloat(it.unitCost, 4),
 		it.subtotal,
 		it.expiryDate,
 		batchID,
@@ -1234,6 +1281,25 @@ func (s *Service) UploadReceiptPhoto(
 	}
 	defer tx.Rollback(ctx)
 
+	var nextOrder int
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(page_order), 0) + 1
+		FROM purchase_photos
+		WHERE tenant_id = $1 AND purchase_id = $2
+	`, tenantID, purchaseID).Scan(&nextOrder); err != nil {
+		return PurchaseDTO{}, "", fmt.Errorf("compute next page_order: %w", err)
+	}
+
+	publicURL := s.store.PublicURL(key)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO purchase_photos (
+			tenant_id, purchase_id, photo_key, photo_url, page_order,
+			doc_type, doc_type_custom, note, rotation_deg
+		) VALUES ($1, $2, $3, $4, $5, 'AUTO', '', '', 0)
+	`, tenantID, purchaseID, key, publicURL, nextOrder); err != nil {
+		return PurchaseDTO{}, "", fmt.Errorf("insert purchase photo from legacy upload: %w", err)
+	}
+
 	tag, err := tx.Exec(ctx, `
 		UPDATE purchases
 		SET receipt_photo_url = $3,
@@ -1344,11 +1410,11 @@ func ParseOptionalDate(raw string) (pgtype.Date, error) {
 }
 
 // ComputeItemSubtotal uses explicit subtotal when provided, otherwise rounds qty * unitCost.
-func ComputeItemSubtotal(qty float64, unitCost int64, explicit *int64) int64 {
+func ComputeItemSubtotal(qty float64, unitCost float64, explicit *int64) int64 {
 	if explicit != nil {
 		return *explicit
 	}
-	return int64(math.Round(qty * float64(unitCost)))
+	return int64(math.Round(qty * unitCost))
 }
 
 // ComputePurchaseTotal uses explicit total when provided (> 0), otherwise sums item subtotals.
@@ -1446,26 +1512,38 @@ func scanSupplierRow(row scanner) (SupplierDTO, error) {
 
 func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID, error) {
 	var (
-		id              pgtype.UUID
-		supplierID      pgtype.UUID
-		supplierName    string
-		invoiceNo       string
-		purchaseDate    pgtype.Date
-		totalAmount     int64
-		paymentStatus   string
-		status          string
-		receiptURL      string
-		expenseCategory string
-		affectStock     bool
-		notes           string
-		createdBy       pgtype.UUID
-		createdAt       pgtype.Timestamptz
-		updatedAt       pgtype.Timestamptz
+		id                  pgtype.UUID
+		supplierID          pgtype.UUID
+		supplierName        string
+		parentPurchaseID    pgtype.UUID
+		accountingRole      string
+		appliedExtractionID pgtype.UUID
+		committedAt         pgtype.Timestamptz
+		salesName           string
+		dueDate             pgtype.Date
+		invoiceNo           string
+		purchaseDate        pgtype.Date
+		totalAmount         int64
+		paymentStatus       string
+		status              string
+		receiptURL          string
+		expenseCategory     string
+		affectStock         bool
+		notes               string
+		createdBy           pgtype.UUID
+		createdAt           pgtype.Timestamptz
+		updatedAt           pgtype.Timestamptz
 	)
 	if err := row.Scan(
 		&id,
 		&supplierID,
 		&supplierName,
+		&parentPurchaseID,
+		&accountingRole,
+		&appliedExtractionID,
+		&committedAt,
+		&salesName,
+		&dueDate,
 		&invoiceNo,
 		&purchaseDate,
 		&totalAmount,
@@ -1485,6 +1563,10 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 	dto := PurchaseDTO{
 		ID:              id.String(),
 		SupplierName:    supplierName,
+		AccountingRole:  accountingRole,
+		CommittedAt:     formatTimestamptz(committedAt),
+		SalesName:       salesName,
+		DueDate:         formatDate(dueDate),
 		InvoiceNo:       invoiceNo,
 		PurchaseDate:    formatDate(purchaseDate),
 		TotalAmount:     totalAmount,
@@ -1502,6 +1584,12 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 	if supplierID.Valid {
 		dto.SupplierID = supplierID.String()
 	}
+	if parentPurchaseID.Valid {
+		dto.ParentPurchaseID = parentPurchaseID.String()
+	}
+	if appliedExtractionID.Valid {
+		dto.AppliedExtractionID = appliedExtractionID.String()
+	}
 	if createdBy.Valid {
 		dto.CreatedBy = createdBy.String()
 	}
@@ -1516,7 +1604,7 @@ func scanPurchaseItemRow(row scanner) (PurchaseItemDTO, error) {
 		rawName    string
 		unitName   string
 		qty        pgtype.Numeric
-		unitCost   int64
+		unitCost   pgtype.Numeric
 		subtotal   int64
 		expiryDate pgtype.Date
 		batchID    pgtype.UUID
@@ -1530,7 +1618,7 @@ func scanPurchaseItemRow(row scanner) (PurchaseItemDTO, error) {
 		RawItemName: rawName,
 		UnitName:    unitName,
 		Qty:         db.FloatFromNumeric(qty),
-		UnitCost:    unitCost,
+		UnitCost:    db.FloatFromNumeric(unitCost),
 		Subtotal:    subtotal,
 		ExpiryDate:  formatDate(expiryDate),
 	}

@@ -15,3 +15,8 @@ type Store interface {
 type Presigner interface {
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
+
+// Reader reads raw object bytes and content-type from storage.
+type Reader interface {
+	Get(ctx context.Context, key string) ([]byte, string, error)
+}

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -139,6 +141,38 @@ func (s *S3Store) PresignGet(ctx context.Context, key string, ttl time.Duration)
 		return "", fmt.Errorf("s3 presign get: %w", err)
 	}
 	return req.URL, nil
+}
+
+// Get reads a validated object key from the S3 bucket with a size guard.
+func (s *S3Store) Get(ctx context.Context, key string) ([]byte, string, error) {
+	clean, ok := CleanObjectKey(key)
+	if !ok {
+		return nil, "", errors.New("invalid object key")
+	}
+	resp, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(clean),
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("s3 get object: %w", err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxMediaBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("s3 read object: %w", err)
+	}
+	if len(data) > MaxMediaBytes {
+		return nil, "", ErrMediaTooLarge
+	}
+	ct := ""
+	if resp.ContentType != nil {
+		ct = strings.TrimSpace(*resp.ContentType)
+	}
+	if ct == "" || ct == "application/octet-stream" {
+		ct = http.DetectContentType(data)
+	}
+	return data, ct, nil
 }
 
 func resolveContentType(contentType, ext string) string {

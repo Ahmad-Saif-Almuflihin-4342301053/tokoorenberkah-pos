@@ -1382,3 +1382,162 @@ func TestUpdateProductBaseUnitConversionAtomic(t *testing.T) {
 		t.Fatalf("expected error for multiple units with conversion == 1")
 	}
 }
+
+func TestProductPublicViewOmitsReceiptFields(t *testing.T) {
+	pub := catalog.ProductPublicView{
+		ID:       "p-1",
+		SKU:      "SKU-1",
+		Name:     "Plastik OPP 10x10",
+		BaseUnit: "PCS",
+		Stock:    10,
+	}
+	pubRaw, err := json.Marshal(pub)
+	if err != nil {
+		t.Fatalf("marshal public view: %v", err)
+	}
+	pubStr := string(pubRaw)
+	for _, forbidden := range []string{
+		"has_receipt",
+		"last_purchase_id",
+		"last_purchase_date",
+		"last_supplier_id",
+		"last_supplier_name",
+		"last_receipt_unit",
+		"last_receipt_unit_cost",
+		"last_receipt_photo_url",
+		"cost_price",
+		"unit_cost",
+	} {
+		if strings.Contains(pubStr, forbidden) {
+			t.Fatalf("ProductPublicView leaked %q: %s", forbidden, pubStr)
+		}
+	}
+
+	own := catalog.ProductOwnerView{
+		ID:                  "p-1",
+		SKU:                 "SKU-1",
+		Name:                "Plastik OPP 10x10",
+		BaseUnit:            "PCS",
+		CostPrice:           24.48,
+		HasReceipt:          true,
+		LastPurchaseID:      "pu-1",
+		LastPurchaseDate:    "2026-12-20",
+		LastSupplierID:      "sup-1",
+		LastSupplierName:    "PT Bukit Inti",
+		LastReceiptUnit:     "PCS",
+		LastReceiptUnitCost: 24.48,
+		LastReceiptPhotoURL: "/media/receipts/nota.webp",
+	}
+	ownRaw, err := json.Marshal(own)
+	if err != nil {
+		t.Fatalf("marshal owner view: %v", err)
+	}
+	ownStr := string(ownRaw)
+	for _, expected := range []string{
+		`"has_receipt":true`,
+		`"last_purchase_id":"pu-1"`,
+		`"last_supplier_name":"PT Bukit Inti"`,
+		`"last_receipt_unit_cost":24.48`,
+	} {
+		if !strings.Contains(ownStr, expected) {
+			t.Fatalf("ProductOwnerView missing %s in %s", expected, ownStr)
+		}
+	}
+}
+
+func TestCatalogReceiptMetaAndETagOnAffectStockFalse(t *testing.T) {
+	pool, authSvc, catSvc := openCatalogTestEnv(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	owner, err := authSvc.RegisterTenantOwner(ctx, auth.RegisterInput{
+		StoreName: "Toko Jembatan Nota",
+		FullName:  "Owner Nota",
+		Email:     fmt.Sprintf("nota-bridge-%d@serambi.test", suffix),
+		Password:  "password-kuat-123",
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	prod, err := catSvc.CreateProduct(ctx, owner.Principal.TenantID, owner.Principal.UserID, catalog.SaveProductInput{
+		Name:      "Mika Bento 4 Sekat",
+		Rack:      "RAK B2",
+		CostPrice: 1200,
+		Stock:     50,
+		Units:     []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 1800}},
+	})
+	if err != nil {
+		t.Fatalf("CreateProduct: %v", err)
+	}
+	prodUUID, err := db.ParseUUID(prod.ID)
+	if err != nil {
+		t.Fatalf("ParseUUID: %v", err)
+	}
+
+	ownerBefore, etagBefore, err := catSvc.ListProducts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListProducts before: %v", err)
+	}
+	if len(ownerBefore) != 1 {
+		t.Fatalf("expected 1 product, got %d", len(ownerBefore))
+	}
+	if v, ok := ownerBefore[0].(catalog.ProductOwnerView); !ok || v.HasReceipt {
+		t.Fatalf("expected HasReceipt=false before purchase_items, got %+v", ownerBefore[0])
+	}
+
+	// Insert a supplier + COMPLETED purchase with affect_stock = false (no product_batches created!)
+	var supplierID, purchaseID pgtype.UUID
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO suppliers (tenant_id, name) VALUES ($1, 'PT Kemasan Jaya') RETURNING id
+	`, owner.Principal.TenantID).Scan(&supplierID); err != nil {
+		t.Fatalf("insert supplier: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO purchases (
+			tenant_id, supplier_id, invoice_no, purchase_date, status,
+			expense_category, affect_stock, total_amount, receipt_photo_url
+		) VALUES (
+			$1, $2, 'INV-ARSIP-01', '2026-12-18', 'COMPLETED',
+			'STOK_DAGANG', FALSE, 125000, 'receipts/arsip-01.webp'
+		) RETURNING id
+	`, owner.Principal.TenantID, supplierID).Scan(&purchaseID); err != nil {
+		t.Fatalf("insert purchase: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO purchase_items (
+			tenant_id, purchase_id, product_id, raw_item_name, unit_name, qty, unit_cost, subtotal
+		) VALUES (
+			$1, $2, $3, 'Mika Bento 4 Sekat', 'PCS', 100, 1250.5, 125050
+		)
+	`, owner.Principal.TenantID, purchaseID, prodUUID); err != nil {
+		t.Fatalf("insert purchase_item: %v", err)
+	}
+
+	ownerAfter, etagAfter, err := catSvc.ListProducts(ctx, owner.Principal.TenantID, "OWNER")
+	if err != nil {
+		t.Fatalf("ListProducts after: %v", err)
+	}
+	if etagAfter == etagBefore {
+		t.Fatalf("expected ETag to change after affect_stock=false purchase_items commit, still %q", etagAfter)
+	}
+	v, ok := ownerAfter[0].(catalog.ProductOwnerView)
+	if !ok {
+		t.Fatalf("expected ProductOwnerView, got %T", ownerAfter[0])
+	}
+	if !v.HasReceipt || v.LastPurchaseID != purchaseID.String() || v.LastSupplierName != "PT Kemasan Jaya" || v.LastReceiptUnit != "PCS" || math.Abs(v.LastReceiptUnitCost-1250.5) > 0.001 {
+		t.Fatalf("unexpected receipt meta on ProductOwnerView: %+v", v)
+	}
+
+	// STAFF must receive zero receipt/supplier/HPP fields
+	staffAfter, _, err := catSvc.ListProducts(ctx, owner.Principal.TenantID, "STAFF")
+	if err != nil {
+		t.Fatalf("ListProducts STAFF after: %v", err)
+	}
+	staffJSON, _ := json.Marshal(staffAfter)
+	for _, forbidden := range []string{"has_receipt", "last_purchase_id", "last_supplier_name", "last_receipt_unit_cost", "last_receipt_photo_url", "cost_price"} {
+		if strings.Contains(string(staffJSON), forbidden) {
+			t.Fatalf("STAFF JSON leaked %q: %s", forbidden, string(staffJSON))
+		}
+	}
+}
