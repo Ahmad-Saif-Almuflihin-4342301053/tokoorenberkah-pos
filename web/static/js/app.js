@@ -23,7 +23,7 @@ import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js';
+} from './receiptCapture.js?v=20261225c';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2110,7 +2110,7 @@ export function createPosApp() {
     typeof localStorage !== 'undefined' ? localStorage : null,
     printerCaps
   );
-  return {
+  const app = {
     store: DUMMY_STORE,
     storeUnits: STORE_UNITS,
     role: 'STAFF',
@@ -8681,19 +8681,6 @@ export function createPosApp() {
       this._hideRefDialog('purchaseDialog');
     },
 
-    ...createReceiptCaptureMethods({
-      apiClient,
-      compressImageToWebp,
-      revokeBlobUrl,
-      normalizeRotationDeg,
-      clampViewerZoom,
-      computeReceiptFitScale,
-      buildPhotoPatchPayload,
-      PURCHASE_DOC_TYPE_OPTIONS,
-      MAX_RECEIPT_BYTES,
-      toLocalDateKey,
-    }),
-
     get filteredPurchaseSuppliers() {
       const q = String(this.purchaseSupplierQuery || '').trim().toLowerCase();
       return (this.suppliers || []).filter((s) => {
@@ -9570,6 +9557,24 @@ export function createPosApp() {
       }
     },
   };
+  Object.defineProperties(
+    app,
+    Object.getOwnPropertyDescriptors(
+      createReceiptCaptureMethods({
+        apiClient,
+        compressImageToWebp,
+        revokeBlobUrl,
+        normalizeRotationDeg,
+        clampViewerZoom,
+        computeReceiptFitScale,
+        buildPhotoPatchPayload,
+        PURCHASE_DOC_TYPE_OPTIONS,
+        MAX_RECEIPT_BYTES,
+        toLocalDateKey,
+      }),
+    ),
+  );
+  return app;
 }
 
 if (typeof window !== 'undefined') {
