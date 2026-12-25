@@ -18,6 +18,10 @@ func TestParseAmount(t *testing.T) {
 		{"Rp 1.250.000,50", 1250000.50, true},
 		{"(50.000)", -50000, true},
 		{json.Number("4003000"), 4003000, true},
+		{json.Number("1.250"), 1.25, true},
+		{json.Number("0.500"), 0.5, true},
+		{json.Number("24.485"), 24.485, true},
+		{"0.500", 0.5, true},
 		{12500.5, 12500.5, true},
 		{"", 0, false},
 		{nil, 0, false},
@@ -52,8 +56,13 @@ func TestValidateExtraction_ExcludedWithDiscount(t *testing.T) {
 		t.Fatalf("expected no hard flags, got %v", res.HardFlags)
 	}
 	hpp := ComputeEffectiveHPP(50000, r)
-	if hpp <= 50000 {
-		t.Fatalf("expected HPP to include PPN for true EXCLUDED receipt, got %v", hpp)
+	// net=100000, disc=10000, ppn=9900 -> eff=99900 -> per unit=49950
+	if math.Abs(hpp-49950) > 0.01 {
+		t.Fatalf("expected HPP=49950 (proportional disc+PPN), got %v", hpp)
+	}
+	effItems := ComputeReceiptEffectiveHPP(r)
+	if len(effItems) != 1 || effItems[0].EffectiveUnitHPP == nil || math.Abs(*effItems[0].EffectiveUnitHPP-49950) > 0.01 {
+		t.Fatalf("ComputeReceiptEffectiveHPP unexpected: %+v", effItems)
 	}
 }
 
@@ -146,8 +155,65 @@ func TestNormalizeAliasKey_PreservesWeights(t *testing.T) {
 	if got := NormalizeAliasKey("BOYO 1,5KG"); got != "boyo 1.5kg" {
 		t.Fatalf("got %q, want %q", got, "boyo 1.5kg")
 	}
-	sim := tokenSimilarity(tokenizeForMatch("boto 1 kg"), tokenizeForMatch("BOYO 1,5KG"))
-	if sim >= 0.40 {
-		t.Fatalf("expected boto 1 kg vs BOYO 1,5KG to have low similarity, got %v", sim)
+	sim := HybridScore("boto 1 kg", "BOYO 1,5KG", "", "")
+	if sim >= 0.65 {
+		t.Fatalf("expected boto 1 kg vs BOYO 1,5KG not to auto-match (<0.65), got %v", sim)
+	}
+}
+
+func TestValidateExtraction_UnreadableEmptyAndExtraCharges(t *testing.T) {
+	// Empty items must not silently pass.
+	emptyRes := ValidateExtraction(ExtractedReceipt{DocType: "NOTA_BELI", TaxMode: "NONE", GrandTotal: 10000})
+	if !slices.Contains(emptyRes.HardFlags, "item_kosong") {
+		t.Fatalf("expected item_kosong, got %v", emptyRes.HardFlags)
+	}
+
+	// Unreadable item must emit baris_tidak_terbaca.
+	unrRes := ValidateExtraction(ExtractedReceipt{
+		DocType:    "NOTA_BELI",
+		TaxMode:    "NONE",
+		GrandTotal: 10000,
+		Items:      []ExtractedLineItem{{RawName: "Buram", Unreadable: true}},
+	})
+	if !slices.Contains(unrRes.HardFlags, "baris_tidak_terbaca") {
+		t.Fatalf("expected baris_tidak_terbaca, got %v", unrRes.HardFlags)
+	}
+
+	// Negative line_discount must use math.Abs and extra_charges (ongkir/materai) must be accepted.
+	okRes := ValidateExtraction(ExtractedReceipt{
+		DocType:      "NOTA_BELI",
+		SupplierName: "PT Bukit Inti",
+		TaxMode:      "NONE",
+		GrandTotal:   105000,
+		ExtraCharges: []ExtractedExtraCharge{{Label: "Materai", Amount: 10000}},
+		Items: []ExtractedLineItem{
+			{RawName: "Margarine", Qty: 2, UnitPrice: 50000, LineDiscount: -5000, LineSubtotal: 95000},
+		},
+	})
+	if len(okRes.HardFlags) != 0 {
+		t.Fatalf("expected 0 flags with abs(discount) and extra_charges, got %v", okRes.HardFlags)
+	}
+}
+
+func TestHybridScore_TypoShapeCodeAndPackagingCats(t *testing.T) {
+	// Typo tolerance: margarin vs margarine
+	if sc := HybridScore("margarin dus", "Margarine Blueband", "SKU-1", ""); sc < 0.40 {
+		t.Fatalf("expected typo tolerance for margarin vs margarine, got %v", sc)
+	}
+	// Alias match
+	if sc := HybridScore("opp 18x30", "Plastik Bening", "SKU-2", "OPP 18x30"); sc < 0.65 {
+		t.Fatalf("expected high score via alias + SHAPE_CODE 18x30, got %v", sc)
+	}
+	// SHAPE_CODE mismatch R5 vs R6
+	r5Match := HybridScore("dus r5", "Dus Kue R5", "", "")
+	r6Match := HybridScore("dus r5", "Dus Kue R6", "", "")
+	if r5Match <= r6Match {
+		t.Fatalf("expected R5 (%v) > R6 (%v)", r5Match, r6Match)
+	}
+	// PACKAGING_CATS penalty: mika vs kresek
+	sameCat := HybridScore("mika 18x18", "Mika Kue 18x18", "", "")
+	diffCat := HybridScore("mika 18x18", "Kresek 18x18", "", "")
+	if sameCat <= diffCat {
+		t.Fatalf("expected same packaging cat (%v) > different cat (%v)", sameCat, diffCat)
 	}
 }

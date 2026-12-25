@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS purchase_extractions (
     prompt_version TEXT NOT NULL DEFAULT '',
     raw_response TEXT NOT NULL DEFAULT '',
     extracted_json JSONB,
+    pages_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    documents_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    photos_fingerprint TEXT NOT NULL DEFAULT '',
+    lease_expires_at TIMESTAMPTZ,
     hard_flags JSONB NOT NULL DEFAULT '[]'::jsonb,
     match_suggestions JSONB NOT NULL DEFAULT '[]'::jsonb,
     ai_notes JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -39,6 +43,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_extractions_active_job
     ON purchase_extractions (tenant_id, purchase_id)
     WHERE status IN ('QUEUED', 'PROCESSING');
 
+CREATE INDEX IF NOT EXISTS idx_purchase_extractions_worker_queue
+    ON purchase_extractions (status, lease_expires_at, created_at)
+    WHERE status IN ('QUEUED', 'PROCESSING');
+
 CREATE TABLE IF NOT EXISTS supplier_product_aliases (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -54,6 +62,7 @@ CREATE TABLE IF NOT EXISTS supplier_product_aliases (
 
 -- +goose Down
 DROP TABLE IF EXISTS supplier_product_aliases;
+DROP INDEX IF EXISTS idx_purchase_extractions_worker_queue;
 DROP INDEX IF EXISTS uq_purchase_extractions_active_job;
 DROP INDEX IF EXISTS idx_purchase_extractions_tenant_purchase_created;
 DROP TABLE IF EXISTS purchase_extractions;

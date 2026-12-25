@@ -100,6 +100,7 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if err := purchasesSvc.RecoverStaleExtractions(ctx); err != nil {
 		logger.Warn("recover stale purchase extractions failed", "err", err)
 	}
+	purchasesSvc.StartExtractionWorker()
 	opnameSvc := opname.NewService(pool)
 	shiftSvc := shifts.NewService(pool)
 	reportSvc := reports.NewService(pool)
