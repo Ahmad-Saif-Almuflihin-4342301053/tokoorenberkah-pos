@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261225a">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261225b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261225a"></script>
+  <script type="module" src="./static/js/app.js?v=20261225b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -6765,18 +6765,26 @@
         </div>
       </div>
 
-      <div class="sticky bottom-0 flex shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface,#fff)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <button
-          type="button"
-          @click="triggerReceiptPickerFileInput()"
-          class="inline-flex min-h-[40px] items-center rounded-full px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-black/5">
-          Pilih File
-        </button>
+      <div class="sticky bottom-0 flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface,#fff)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            @click="triggerReceiptPickerFileInput()"
+            class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-black/5">
+            Pilih File
+          </button>
+          <button
+            type="button"
+            @click="triggerReceiptNativeCameraInput()"
+            class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-black/5">
+            Kamera HP
+          </button>
+        </div>
         <button
           type="button"
           @click="confirmReceiptPickerSelection()"
           :disabled="receiptPickerSelectedCount === 0"
-          class="inline-flex min-h-[40px] items-center rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-40 disabled:pointer-events-none">
+          class="inline-flex min-h-[40px] shrink-0 items-center rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-40 disabled:pointer-events-none">
           <span x-text="'Lanjut (' + receiptPickerSelectedCount + ')'"></span>
         </button>
       </div>
@@ -6950,12 +6958,25 @@
             type="button"
             @click="closeReceiptViewer()"
             aria-label="Tutup viewer nota"
-            class="flex h-10 w-10 items-center justify-center rounded-full text-lg text-[#f8fafc] transition hover:bg-white/10">
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg text-[#f8fafc] transition hover:bg-white/10">
             ←
           </button>
           <span
-            class="text-sm font-semibold text-[#f8fafc] tabular-nums"
+            class="shrink-0 text-sm font-semibold text-[#f8fafc] tabular-nums"
             x-text="(receiptViewerDlg.activeIndex + 1) + ' / ' + Math.max(1, receiptViewerDlg.photos.length)"></span>
+          <span
+            x-show="!receiptViewerDlg.affectStock"
+            class="shrink-0 text-[11px] font-medium text-white/70">· Arsip lama</span>
+          <select
+            aria-label="Pihak atau PT (opsional)"
+            :value="receiptViewerDlg.supplierId || ''"
+            @change="updateViewerPurchaseMeta({ supplier_id: $event.target.value || null })"
+            class="min-h-[32px] min-w-0 max-w-[130px] rounded-full border border-white/15 bg-white/5 px-2.5 text-[11px] text-[#f8fafc] focus:border-[#9FE870] focus:outline-none">
+            <option value="" class="bg-[#151814] text-white">PT: Otomatis</option>
+            <template x-for="sup in suppliers" :key="sup.id">
+              <option :value="sup.id" x-text="sup.name" class="bg-[#151814] text-white"></option>
+            </template>
+          </select>
         </div>
 
         <div class="flex items-center gap-1.5">
@@ -7078,6 +7099,10 @@
         x-show="receiptViewerDlg.error"
         class="shrink-0 bg-rose-950/90 px-4 py-1.5 text-center text-xs text-rose-200"
         x-text="receiptViewerDlg.error"></div>
+      <div
+        x-show="receiptViewerDlg.qualityWarning"
+        class="shrink-0 border-b border-white/10 bg-[#151814] px-4 py-1 text-center text-[11px] text-amber-200/90"
+        x-text="receiptViewerDlg.qualityWarning"></div>
 
       <!-- Center interactive zoom/pan/rotate stage -->
       <div
@@ -7141,7 +7166,8 @@
             data-clarity-mask="true"
             placeholder="Sebutkan jenis nota..."
             :value="activeReceiptPhoto.doc_type_custom || ''"
-            @change="updateActivePhotoMeta({ doc_type_custom: $event.target.value })"
+            @input="if (receiptViewerDlg.mode === 'draft' && activeReceiptPhoto) activeReceiptPhoto.doc_type_custom = $event.target.value"
+            @change="if (receiptViewerDlg.mode === 'existing') updateActivePhotoMeta({ doc_type_custom: $event.target.value })"
             class="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none"
           >
         </template>
@@ -7160,23 +7186,43 @@
             data-clarity-mask="true"
             placeholder="Catatan singkat..."
             :value="activeReceiptPhoto ? (activeReceiptPhoto.note || '') : ''"
-            @change="updateActivePhotoMeta({ note: $event.target.value })"
+            @input="if (receiptViewerDlg.mode === 'draft' && activeReceiptPhoto) activeReceiptPhoto.note = $event.target.value"
+            @change="if (receiptViewerDlg.mode === 'existing') updateActivePhotoMeta({ note: $event.target.value })"
             class="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-[#f8fafc] placeholder:text-white/45 focus:border-[#9FE870] focus:outline-none"
           >
-          <template x-if="receiptViewerDlg.mode === 'draft'">
-            <button
-              type="button"
-              @click="saveDraftReceiptSession(false)"
-              :disabled="receiptViewerDlg.saving"
-              class="min-h-[40px] shrink-0 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-50"
-              x-text="receiptViewerDlg.saving ? 'Menyimpan...' : 'Simpan'"></button>
-          </template>
           <template x-if="receiptViewerDlg.mode === 'existing'">
             <span
               class="shrink-0 px-1 text-[11px] font-medium text-white/60"
               x-text="receiptViewerDlg.statusText || 'Tersimpan'"></span>
           </template>
         </div>
+        <template x-if="receiptViewerDlg.mode === 'draft'">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex min-w-0 cursor-pointer items-center gap-2 text-xs text-white/80">
+              <input
+                type="checkbox"
+                :checked="!receiptViewerDlg.affectStock"
+                @change="updateViewerPurchaseMeta({ affect_stock: !$event.target.checked })"
+                class="h-4 w-4 shrink-0 accent-[#9FE870]"
+              >
+              <span class="truncate">Arsip lama</span>
+            </label>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                @click="saveDraftReceiptSession(false)"
+                :disabled="receiptViewerDlg.saving"
+                class="min-h-[40px] rounded-full border border-white/20 px-3.5 text-xs font-semibold text-[#f8fafc] transition hover:bg-white/10 disabled:opacity-50"
+                x-text="receiptViewerDlg.saving ? 'Menyimpan...' : 'Simpan'"></button>
+              <button
+                type="button"
+                @click="saveDraftReceiptSession(true)"
+                :disabled="receiptViewerDlg.saving"
+                class="min-h-[40px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-50"
+                x-text="receiptViewerDlg.saving ? 'Menyimpan...' : 'Simpan &amp; Baru'"></button>
+            </div>
+          </div>
+        </template>
       </div>
     </dialog>
 
