@@ -2928,13 +2928,13 @@ test('supplierTriageDialog uses single combobox without duplicate select', () =>
   assert.ok(!/<select\b/i.test(dlg), 'supplierTriageDialog must not contain duplicate <select>');
 });
 
-test('Layar 4 acquireReceiptCameraStream falls back 1280x960 -> 960x720 -> basic and prioritizes deviceId', async () => {
+test('Layar 4 acquireReceiptCameraStream falls back 1920x1440 -> 1280x960 -> 960x720 -> basic and prioritizes deviceId', async () => {
   const calls = [];
   const fakeStream = { id: 'stream-ok' };
   const mediaDevices = {
     async getUserMedia(constraints) {
       calls.push(constraints);
-      if (calls.length < 4) {
+      if (calls.length < 5) {
         const err = new Error('Overconstrained');
         err.name = 'OverconstrainedError';
         throw err;
@@ -2945,20 +2945,24 @@ test('Layar 4 acquireReceiptCameraStream falls back 1280x960 -> 960x720 -> basic
 
   const res = await acquireReceiptCameraStream(mediaDevices, 'environment', 'cam-wide-1');
   assert.equal(res, fakeStream);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   assert.deepEqual(calls[0], {
-    video: { deviceId: { exact: 'cam-wide-1' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
+    video: { deviceId: { exact: 'cam-wide-1' }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[1], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[2], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
     audio: false,
   });
   assert.deepEqual(calls[3], {
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } },
+    audio: false,
+  });
+  assert.deepEqual(calls[4], {
     video: { facingMode: { ideal: 'environment' } },
     audio: false,
   });
@@ -3042,19 +3046,43 @@ test('Layar 4 captureReceiptBlobFromTrackOrVideo uses ImageCapture with max phot
   }
 });
 
-test('Layar 4 compressReceiptImageToWebp starts at 2400px/0.86 and steps down when > 1_850_000 bytes', async () => {
+test('Layar 4 compressReceiptImageToWebp starts at 2400px/0.86 and steps down when > 1_500_000 bytes', async () => {
   const attempts = [];
-  const res = await compressReceiptImageToWebp({}, async (_file, maxDim, quality) => {
-    attempts.push([maxDim, quality]);
-    const size = attempts.length < 3 ? 2_000_000 : 1_500_000;
-    return { dataUrl: 'data:image/webp;base64,AA==', blob: { size }, sizeKb: Math.round(size / 1024) };
+  const res = await compressReceiptImageToWebp({}, async (_file, maxDim, quality, opts) => {
+    attempts.push([maxDim, quality, opts?.includeDataUrl]);
+    const size = attempts.length < 3 ? 1_700_000 : 1_400_000;
+    return { dataUrl: '', blob: { size }, sizeKb: Math.round(size / 1024) };
   });
   assert.deepEqual(attempts, [
-    [2400, 0.86],
-    [2400, 0.78],
-    [2000, 0.72],
+    [2400, 0.86, false],
+    [2400, 0.78, false],
+    [2400, 0.70, false],
   ]);
-  assert.equal(res.blob.size, 1_500_000);
+  assert.equal(res.blob.size, 1_400_000);
+});
+
+test('Layar 3 & 5 fast-capture UI: Kamera HP shortcut, Simpan & Baru, Arsip lama, PT picker, draft @input sync, and qualityWarning', () => {
+  const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const pStart = html.indexOf('x-ref="receiptPickerDialog"');
+  const pEnd = html.indexOf('</dialog>', pStart);
+  const pickerHtml = html.slice(pStart, pEnd);
+  assert.match(pickerHtml, /triggerReceiptNativeCameraInput\(\)/);
+  assert.match(pickerHtml, /Kamera HP/);
+
+  const vStart = html.indexOf('x-ref="receiptViewerDialog"');
+  const vEnd = html.indexOf('</dialog>', vStart);
+  const viewerHtml = html.slice(vStart, vEnd);
+  assert.match(viewerHtml, /saveDraftReceiptSession\(true\)/);
+  assert.match(viewerHtml, /Simpan &amp; Baru/);
+  assert.match(viewerHtml, /Arsip lama/);
+  assert.match(viewerHtml, /receiptViewerDlg\.supplierId/);
+  assert.match(viewerHtml, /receiptViewerDlg\.qualityWarning/);
+  assert.match(viewerHtml, /@input="if \(receiptViewerDlg\.mode === 'draft' && activeReceiptPhoto\) activeReceiptPhoto\.note = \$event\.target\.value"/);
+  assert.match(viewerHtml, /@change="if \(receiptViewerDlg\.mode === 'existing'\) updateActivePhotoMeta\(\{ note: \$event\.target\.value \}\)"/);
+
+  const app = createPosApp();
+  assert.match(app._evaluateReceiptPhotoQuality({}, 640, 480), /Resolusi foto rendah/);
+  assert.equal(app._evaluateReceiptPhotoQuality({}, 1200, 1600), '');
 });
 
 test('submitPurchase allows header edit on photo-only purchase (items: []) and blocks new empty purchase', async () => {

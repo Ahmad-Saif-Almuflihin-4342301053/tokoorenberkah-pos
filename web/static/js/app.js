@@ -1194,7 +1194,7 @@ export function buildOpnameCountDraft(items) {
   return draft;
 }
 
-async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
+async function compressImageToWebp(file, maxDim = 960, quality = 0.75, { includeDataUrl = true } = {}) {
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -1230,11 +1230,14 @@ async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
   if (!blob) throw new Error('Browser tidak mendukung kompresi WebP.');
 
-  const dataUrl = await new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
-    reader.readAsDataURL(blob);
-  });
+  let dataUrl = '';
+  if (includeDataUrl) {
+    dataUrl = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  }
 
   return {
     dataUrl,
@@ -1247,15 +1250,16 @@ async function compressImageToWebp(file, maxDim = 960, quality = 0.75) {
 const RECEIPT_WEBP_STEPS = [
   [2400, 0.86],
   [2400, 0.78],
+  [2400, 0.70],
   [2000, 0.72],
   [1600, 0.65],
 ];
-const RECEIPT_MAX_BYTES = 1_850_000;
+const RECEIPT_MAX_BYTES = 1_500_000;
 
 export async function compressReceiptImageToWebp(file, compressor = compressImageToWebp) {
   let result = null;
   for (const [maxDim, quality] of RECEIPT_WEBP_STEPS) {
-    result = await compressor(file, maxDim, quality);
+    result = await compressor(file, maxDim, quality, { includeDataUrl: false });
     if (!result?.blob || result.blob.size <= RECEIPT_MAX_BYTES) {
       return result;
     }
@@ -1268,11 +1272,12 @@ export async function acquireReceiptCameraStream(mediaDevices, facingMode = 'env
   const attempts = [];
   if (deviceId) {
     attempts.push({
-      video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
+      video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } },
       audio: false,
     });
   }
   attempts.push(
+    { video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
     { video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
     { video: { facingMode: { ideal: mode }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } }, audio: false },
     { video: { facingMode: { ideal: mode } }, audio: false },
@@ -2343,12 +2348,14 @@ export function createPosApp() {
       expenseCategory: 'UNSET',
       paymentStatus: 'UNKNOWN',
       affectStock: true,
+      supplierId: '',
       purchaseDate: '',
       saving: false,
       statusText: '',
       menuOpen: false,
       confirmDeleteId: '',
       error: '',
+      qualityWarning: '',
       reopenPickerAfterClose: false,
       pendingAppend: false,
     },
@@ -9181,12 +9188,14 @@ export function createPosApp() {
         expenseCategory: this.receiptStickyExpenseCategory || 'UNSET',
         paymentStatus: 'UNKNOWN',
         affectStock: this.receiptStickyAffectStock !== false,
+        supplierId: '',
         purchaseDate: toLocalDateKey(new Date()),
         saving: false,
         statusText: '',
         menuOpen: false,
         confirmDeleteId: '',
         error: '',
+        qualityWarning: '',
         reopenPickerAfterClose: false,
         pendingAppend: false,
       };
@@ -9428,12 +9437,14 @@ export function createPosApp() {
         expenseCategory: this.receiptStickyExpenseCategory || 'UNSET',
         paymentStatus: 'UNKNOWN',
         affectStock: this.receiptStickyAffectStock !== false,
+        supplierId: '',
         purchaseDate: toLocalDateKey(new Date()),
         saving: false,
         statusText: '',
         menuOpen: false,
         confirmDeleteId: '',
         error: '',
+        qualityWarning: '',
         reopenPickerAfterClose: false,
         pendingAppend: false,
       };
@@ -9525,9 +9536,42 @@ export function createPosApp() {
     onReceiptImgLoad(event) {
       const img = event?.target;
       if (!img) return;
-      this.receiptViewerDlg.natW = img.naturalWidth || 0;
-      this.receiptViewerDlg.natH = img.naturalHeight || 0;
+      const natW = img.naturalWidth || 0;
+      const natH = img.naturalHeight || 0;
+      this.receiptViewerDlg.natW = natW;
+      this.receiptViewerDlg.natH = natH;
+      this.receiptViewerDlg.qualityWarning = this._evaluateReceiptPhotoQuality(img, natW, natH);
       this._measureReceiptStage();
+    },
+
+    _evaluateReceiptPhotoQuality(img, natW, natH) {
+      if (natW > 0 && natH > 0 && Math.min(natW, natH) < 800) {
+        return 'Resolusi foto rendah (<800px) — pastikan teks nota terbaca.';
+      }
+      try {
+        const canvas = document.createElement('canvas');
+        const size = 160;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return '';
+        ctx.drawImage(img, 0, 0, size, size);
+        const data = ctx.getImageData(0, 0, size, size).data;
+        let sum = 0;
+        let clipped = 0;
+        const total = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          sum += lum;
+          if (lum > 248) clipped += 1;
+        }
+        const avg = sum / total;
+        if (avg < 45) return 'Foto terlalu gelap — coba nyalakan lampu atau pindah ke tempat terang.';
+        if (avg > 235 || clipped / total > 0.45) return 'Foto terlalu silau — hindari pantulan cahaya langsung.';
+      } catch {
+        // Non-blocking: ignore tainted canvas / cross-origin image errors
+      }
+      return '';
     },
 
     selectReceiptPhoto(index) {
@@ -9541,6 +9585,7 @@ export function createPosApp() {
       this.receiptViewerDlg.panY = 0;
       this.receiptViewerDlg.confirmDeleteId = '';
       this.receiptViewerDlg.error = '';
+      this.receiptViewerDlg.qualityWarning = '';
     },
 
     resetReceiptZoom() {
@@ -9684,6 +9729,9 @@ export function createPosApp() {
         this.receiptViewerDlg.affectStock = Boolean(patch.affect_stock);
         this.receiptStickyAffectStock = Boolean(patch.affect_stock);
       }
+      if (patch.supplier_id !== undefined) {
+        this.receiptViewerDlg.supplierId = patch.supplier_id || '';
+      }
 
       if (this.receiptViewerDlg.mode === 'existing' && this.receiptViewerDlg.purchaseId && this.dataSource === 'api') {
         this.receiptViewerDlg.statusText = 'Menyimpan...';
@@ -9777,13 +9825,13 @@ export function createPosApp() {
           const localId = this.receiptViewerDlg.purchaseId || `local-pur-${Date.now()}`;
           const localPurchase = {
             id: localId,
-            supplier_id: null,
+            supplier_id: this.receiptViewerDlg.supplierId || null,
             invoice_no: '',
             purchase_date: this.receiptViewerDlg.purchaseDate || toLocalDateKey(new Date()),
             payment_status: this.receiptViewerDlg.paymentStatus || 'UNKNOWN',
             expense_category: this.receiptViewerDlg.expenseCategory || 'UNSET',
             affect_stock: this.receiptViewerDlg.affectStock !== false,
-            status: 'NEEDS_SUPPLIER',
+            status: this.receiptViewerDlg.supplierId ? 'COMPLETED' : 'NEEDS_SUPPLIER',
             receipt_photo_url: this.receiptViewerDlg.photos[0]?.photo_url || '',
             photos: this.receiptViewerDlg.photos.map((ph, idx) => ({
               id: ph.id || `local-ph-${Date.now()}-${idx}`,
@@ -9808,6 +9856,7 @@ export function createPosApp() {
         if (!purchaseId) {
           this.receiptViewerDlg.statusText = 'Membuat nota...';
           const created = await apiClient.createPurchase({
+            supplier_id: this.receiptViewerDlg.supplierId || null,
             invoice_no: '',
             purchase_date: this.receiptViewerDlg.purchaseDate || toLocalDateKey(new Date()),
             payment_status: this.receiptViewerDlg.paymentStatus || 'UNKNOWN',
