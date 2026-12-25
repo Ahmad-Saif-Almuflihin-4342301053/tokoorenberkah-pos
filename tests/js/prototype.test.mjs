@@ -3056,3 +3056,78 @@ test('Layar 4 compressReceiptImageToWebp starts at 2400px/0.86 and steps down wh
   ]);
   assert.equal(res.blob.size, 1_500_000);
 });
+
+test('submitPurchase allows header edit on photo-only purchase (items: []) and blocks new empty purchase', async () => {
+  const toasts = [];
+  const app = createPosApp();
+  app.dataSource = 'demo';
+  app.pushToast = (msg) => toasts.push(msg);
+  app.closePurchaseDialog = () => {};
+  app.suppliers = [{ id: 'sup-1', name: 'Toko Maju' }];
+  app.purchases = [
+    {
+      id: 'pur-foto-1',
+      supplier_id: '',
+      invoice_no: 'STRUK-OLD',
+      purchase_date: '2026-12-20',
+      total_amount: 0,
+      payment_status: 'UNPAID',
+      status: 'NEEDS_SUPPLIER',
+      receipt_photo_url: '/uploads/nota.webp',
+      notes: '',
+      items: [],
+    },
+  ];
+
+  // New purchase with empty items must still be blocked
+  app.purchaseForm = {
+    id: '',
+    supplier_id: 'sup-1',
+    invoice_no: 'STRUK-NEW',
+    purchase_date: '2026-12-25',
+    payment_status: 'PAID',
+    notes: '',
+    items: [],
+  };
+  await app.submitPurchase();
+  assert.equal(toasts.at(-1), 'Tambahkan minimal 1 item barang sebelum menyimpan faktur.');
+  assert.equal(app.purchases.length, 1);
+
+  // Editing header on existing photo-only purchase must succeed
+  app.purchaseForm = {
+    id: 'pur-foto-1',
+    supplier_id: 'sup-1',
+    defer_supplier: false,
+    invoice_no: 'INV-UPDATED',
+    purchase_date: '2026-12-24',
+    payment_status: 'PAID',
+    notes: 'Nota foto saja',
+    items: [],
+  };
+  await app.submitPurchase();
+  assert.equal(toasts.at(-1), 'Faktur kulakan diperbarui.');
+  assert.equal(app.purchases[0].supplier_id, 'sup-1');
+  assert.equal(app.purchases[0].invoice_no, 'INV-UPDATED');
+  assert.equal(app.purchases[0].purchase_date, '2026-12-24');
+  assert.deepEqual(app.purchases[0].items, []);
+});
+
+test('_prepareReceiptUploadBlob skips re-compression for WebP <= MAX_RECEIPT_BYTES and rejects fallback > MAX_RECEIPT_BYTES', async () => {
+  const app = createPosApp();
+  const webpFile = { name: 'nota-kamera.webp', type: 'image/webp', size: 1_200_000 };
+  const direct = await app._prepareReceiptUploadBlob(webpFile);
+  assert.equal(direct.blob, webpFile);
+  assert.equal(direct.filename, 'nota-kamera.webp');
+
+  const webpByExt = { name: 'nota-ext.WEBP', type: '', size: 2 * 1024 * 1024 };
+  const directExt = await app._prepareReceiptUploadBlob(webpByExt);
+  assert.equal(directExt.blob, webpByExt);
+  assert.equal(directExt.filename, 'nota-ext.WEBP');
+
+  // Oversized non-WebP fails compression in Node (no canvas/Image) and hits MAX_RECEIPT_BYTES fallback guard
+  const oversized = { name: 'nota-besar.jpg', type: 'image/jpeg', size: 3 * 1024 * 1024 };
+  await assert.rejects(
+    () => app._prepareReceiptUploadBlob(oversized),
+    /Ukuran gambar melebihi batas maksimal 2 MB\./,
+  );
+});

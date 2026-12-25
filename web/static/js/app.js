@@ -9123,7 +9123,10 @@ export function createPosApp() {
       const selected = (this.receiptPickerDlg.items || [])
         .filter((it) => it.selected)
         .sort((a, b) => (a.order || 0) - (b.order || 0));
-      if (selected.length === 0) return;
+      if (selected.length === 0) {
+        this.receiptPickerDlg._handingOff = false;
+        return;
+      }
 
       const mapped = selected.map((it, idx) => ({
         id: '',
@@ -9140,7 +9143,12 @@ export function createPosApp() {
 
       this.receiptPickerDlg._handingOff = true;
       const mode = this.receiptPickerDlg.mode;
-      this.closeReceiptPicker();
+      try {
+        this.closeReceiptPicker();
+      } catch (err) {
+        this.receiptPickerDlg._handingOff = false;
+        throw err;
+      }
 
       if (mode === 'append' && this.receiptViewerDlg.open) {
         const startIdx = this.receiptViewerDlg.photos.length;
@@ -9705,6 +9713,11 @@ export function createPosApp() {
     },
 
     async _prepareReceiptUploadBlob(file) {
+      const isWebp = String(file?.type || '').toLowerCase() === 'image/webp'
+        || /\.webp$/i.test(String(file?.name || ''));
+      if (file && isWebp && file.size > 0 && file.size <= MAX_RECEIPT_BYTES) {
+        return { blob: file, filename: file.name || 'nota.webp' };
+      }
       try {
         const compressed = await compressReceiptImageToWebp(file);
         if (compressed?.blob) {
@@ -9713,10 +9726,10 @@ export function createPosApp() {
         const res = await fetch(compressed.dataUrl);
         return { blob: await res.blob(), filename: compressed.label || 'nota.webp' };
       } catch {
-        if (file && file.size <= 4 * 1024 * 1024) {
+        if (file && file.size <= MAX_RECEIPT_BYTES) {
           return { blob: file, filename: file.name || 'nota.jpg' };
         }
-        throw new Error('Ukuran gambar terlalu besar untuk disimpan.');
+        throw new Error('Ukuran gambar melebihi batas maksimal 2 MB.');
       }
     },
 
@@ -9816,14 +9829,23 @@ export function createPosApp() {
 
         const updated = this.purchases.find((p) => p.id === purchaseId);
         if (updated) {
-          updated.photos = this.receiptViewerDlg.photos.map((ph) => ({
-            id: ph.id,
-            photo_url: ph.photo_url,
-            doc_type: ph.doc_type || 'AUTO',
-            doc_type_custom: ph.doc_type_custom || '',
-            note: ph.note || '',
-            rotation_deg: normalizeRotationDeg(ph.rotation_deg || 0),
-          }));
+          const prevById = new Map(
+            (Array.isArray(updated.photos) ? updated.photos : [])
+              .filter((prev) => prev && prev.id)
+              .map((prev) => [prev.id, prev]),
+          );
+          updated.photos = this.receiptViewerDlg.photos.map((ph) => {
+            const prev = ph.id ? prevById.get(ph.id) : null;
+            return {
+              ...prev,
+              id: ph.id,
+              photo_url: ph.photo_url,
+              doc_type: ph.doc_type || 'AUTO',
+              doc_type_custom: ph.doc_type_custom || '',
+              note: ph.note || '',
+              rotation_deg: normalizeRotationDeg(ph.rotation_deg || 0),
+            };
+          });
           if (!updated.receipt_photo_url && updated.photos[0]?.photo_url) {
             updated.receipt_photo_url = updated.photos[0].photo_url;
           }
@@ -10065,12 +10087,11 @@ export function createPosApp() {
       if (this.purchaseSubmitting) return;
       const form = this.purchaseForm || createEmptyPurchaseForm();
       const items = Array.isArray(form.items) ? form.items : [];
-      if (items.length === 0) {
+      const isEdit = Boolean(form.id);
+      if (!isEdit && items.length === 0) {
         this.pushToast('Tambahkan minimal 1 item barang sebelum menyimpan faktur.');
         return;
       }
-
-      const isEdit = Boolean(form.id);
       const defer = Boolean(form.defer_supplier) || !String(form.supplier_id || '').trim();
       const status = defer ? 'NEEDS_SUPPLIER' : 'COMPLETED';
       const supplierId = defer ? '' : String(form.supplier_id).trim();
