@@ -83,6 +83,23 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	customerSvc := customers.NewService(pool)
 	orderSvc := orders.NewService(pool, cfg.FeatureGates)
 	purchasesSvc := purchases.NewService(pool, mediaStore)
+	if cfg.NotaAIEnabled && cfg.DahonoAPIKey != "" {
+		extractClient, err := purchases.NewDahonoClient(purchases.DahonoClientConfig{
+			APIURL:        cfg.DahonoAPIURL,
+			APIKey:        cfg.DahonoAPIKey,
+			PrimaryModel:  cfg.NotaAIPrimaryModel,
+			FallbackModel: cfg.NotaAIFallbackModel,
+			Timeout:       time.Duration(cfg.NotaAITimeoutSec) * time.Second,
+		})
+		if err != nil {
+			logger.Warn("nota ai extractor disabled due to invalid config", "err", err)
+		} else {
+			purchasesSvc.SetExtractor(purchases.NewExtractorRuntime(ctx, extractClient, true))
+		}
+	}
+	if err := purchasesSvc.RecoverStaleExtractions(ctx); err != nil {
+		logger.Warn("recover stale purchase extractions failed", "err", err)
+	}
 	opnameSvc := opname.NewService(pool)
 	shiftSvc := shifts.NewService(pool)
 	reportSvc := reports.NewService(pool)
@@ -127,7 +144,9 @@ func runServe(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		err := srv.Shutdown(shutdownCtx)
+		purchasesSvc.WaitExtractions(shutdownCtx)
+		return err
 	}
 }
 

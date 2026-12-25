@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -85,6 +86,41 @@ func (s *LocalStore) PublicURL(key string) string {
 // FileServer returns an HTTP handler serving files rooted at baseDir under "/media/".
 func (s *LocalStore) FileServer() http.Handler {
 	return http.StripPrefix("/media/", http.FileServer(http.Dir(s.baseDir)))
+}
+
+// Get reads a validated object key from baseDir with path-traversal and size guards.
+func (s *LocalStore) Get(_ context.Context, key string) ([]byte, string, error) {
+	clean, ok := CleanObjectKey(key)
+	if !ok {
+		return nil, "", errors.New("invalid object key")
+	}
+	baseAbs, err := filepath.Abs(s.baseDir)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve base dir: %w", err)
+	}
+	targetAbs, err := filepath.Abs(filepath.Join(baseAbs, filepath.FromSlash(clean)))
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve object path: %w", err)
+	}
+	rel, err := filepath.Rel(baseAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, "", errors.New("invalid object path")
+	}
+	f, err := os.Open(targetAbs)
+	if err != nil {
+		return nil, "", fmt.Errorf("open media file: %w", err)
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, MaxMediaBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("read media file: %w", err)
+	}
+	if len(data) > MaxMediaBytes {
+		return nil, "", ErrMediaTooLarge
+	}
+	ct := http.DetectContentType(data)
+	return data, ct, nil
 }
 
 func resolveImageExt(contentType, filename string, data []byte) (string, bool) {

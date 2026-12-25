@@ -165,8 +165,9 @@ type UpdatePurchaseInput struct {
 // Queries mirror internal/db/queries/purchases.sql 1-to-1 and use pgx directly
 // so this package compiles cleanly before sqlc code generation runs centrally.
 type Service struct {
-	pool  *pgxpool.Pool
-	store storage.Store
+	pool      *pgxpool.Pool
+	store     storage.Store
+	extractor *ExtractorRuntime
 }
 
 // NewService creates a purchases Service.

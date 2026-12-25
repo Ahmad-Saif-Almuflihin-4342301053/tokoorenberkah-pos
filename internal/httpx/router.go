@@ -1042,6 +1042,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 					})
 
 					registerPurchasePhotoRoutes(pr, deps.Purchases)
+					registerPurchaseExtractRoutes(pr, deps.Purchases)
 				})
 			}
 
