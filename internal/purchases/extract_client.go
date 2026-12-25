@@ -22,7 +22,7 @@ const ExtractPromptVersion = "v2_guarded"
 const (
 	defaultPrimaryTimeout  = 90 * time.Second
 	defaultFallbackTimeout = 180 * time.Second
-	defaultExtractMaxToks  = 8192
+	defaultExtractMaxToks  = 16384
 	maxRetriesPerModel     = 2
 	maxUserNoteHintRunes   = 500
 )
