@@ -578,9 +578,10 @@ export function createReceiptCaptureMethods(deps) {
       this.receiptViewerDlg.supplierCreating = true;
       this.receiptViewerDlg.error = '';
       try {
-        const created = this.dataSource === 'api'
+        const res = this.dataSource === 'api'
           ? await apiClient.createSupplier({ name })
           : { id: `local-sup-${Date.now()}`, name, is_active: true };
+        const created = res?.supplier || res;
         if (created && created.id) {
           if (!this.suppliers.some((s) => s && s.id === created.id)) {
             this.suppliers = [created, ...this.suppliers];

@@ -307,6 +307,16 @@ export const apiClient = {
         method: 'DELETE',
       }
     ),
+  createSupplier: (payload) =>
+    requestJson('/api/v1/suppliers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: payload?.name || '',
+        phone: payload?.phone || '',
+        address: payload?.address || '',
+        notes: payload?.notes || '',
+      }),
+    }),
   splitPurchasePhoto: (purchaseId, photoId) =>
     requestJson(
       `/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos/${encodeURIComponent(photoId)}/split`,
