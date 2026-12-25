@@ -2952,9 +2952,15 @@
                       </button>
                       <button
                         type="button"
-                        @click="openReceiptPicker('draft')"
+                        @click="triggerDirectReceiptCamera('draft')"
                         class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
-                        + Input Nota
+                        + Foto Nota
+                      </button>
+                      <button
+                        type="button"
+                        @click="triggerDirectReceiptGallery('draft')"
+                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        Galeri
                       </button>
                       <button
                         type="button"
@@ -3047,7 +3053,7 @@
                   <template x-if="(!purchasesLoading || purchasesLoaded) && purchasePartyGroups.length === 0">
                     <div class="border-y border-[var(--border-subtle)] py-12 text-center">
                       <p class="text-sm font-bold text-[var(--text-primary)]">Belum ada nota pengeluaran yang cocok.</p>
-                      <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Coba ubah pencarian/filter atau klik + Input Nota untuk mencatat nota baru.</p>
+                      <p class="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">Coba ubah pencarian/filter atau klik + Foto Nota / Galeri untuk mencatat nota baru.</p>
                     </div>
                   </template>
 
@@ -3102,9 +3108,15 @@
                     <div class="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
-                        @click="openReceiptPicker('draft')"
+                        @click="triggerDirectReceiptCamera('draft')"
                         class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
-                        + Input Nota
+                        + Foto Nota
+                      </button>
+                      <button
+                        type="button"
+                        @click="triggerDirectReceiptGallery('draft')"
+                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
+                        Galeri
                       </button>
                       <button
                         type="button"
@@ -6688,270 +6700,17 @@
       tabindex="-1">
 
     <!-- =========================================================== -->
-    <!-- LAYAR 3: SHEET PILIH FOTO NOTA (3-Kolom Ala Telegram)       -->
-    <!-- =========================================================== -->
-    <dialog
-      x-ref="receiptPickerDialog"
-      closedby="any"
-      @cancel.prevent="closeReceiptPicker()"
-      @close="onReceiptPickerClose()"
-      aria-label="Pilih foto nota"
-      class="receipt-picker-dialog">
-      <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
-        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Pilih Foto Nota</h2>
-        <button
-          type="button"
-          @click="closeReceiptPicker()"
-          aria-label="Tutup"
-          class="flex h-8 w-8 items-center justify-center rounded-full text-lg text-[var(--text-muted)] transition hover:bg-black/5 hover:text-[var(--text-primary)]">
-          ×
-        </button>
-      </div>
-
-      <template x-if="receiptPickerDlg.cameraError">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-amber-50/70 px-4 py-2 text-xs text-amber-900">
-          <span x-text="receiptPickerDlg.cameraError"></span>
-          <div class="flex items-center gap-3 font-semibold">
-            <button type="button" @click="triggerReceiptPickerFileInput()" class="underline">Pilih File</button>
-            <button type="button" @click="triggerReceiptNativeCameraInput()" class="underline">Kamera HP</button>
-          </div>
-        </div>
-      </template>
-
-      <div class="flex-1 overflow-y-auto p-1">
-        <div class="grid grid-cols-3 gap-1">
-          <!-- Kotak 1: Pratinjau Kamera Langsung -->
-          <button
-            type="button"
-            @click="openReceiptCamera()"
-            aria-label="Buka kamera"
-            class="relative aspect-square w-full overflow-hidden bg-slate-900 text-white focus:outline-none focus:ring-2 focus:ring-[#9FE870]">
-            <video
-              x-ref="receiptPickerVideo"
-              autoplay
-              playsinline
-              muted
-              data-clarity-mask="true"
-              class="h-full w-full object-cover"
-              :class="receiptPickerDlg.cameraPreviewActive ? 'opacity-100' : 'opacity-0'"></video>
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/25">
-              <svg class="h-7 w-7 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                <circle cx="12" cy="13" r="4"></circle>
-              </svg>
-              <span x-show="!receiptPickerDlg.cameraPreviewActive" class="text-[11px] font-medium text-white/95">Buka Kamera</span>
-            </div>
-          </button>
-
-          <!-- Kotak berikutnya: Foto terpilih/diambil -->
-          <template x-for="item in receiptPickerDlg.items" :key="item.uid">
-            <button
-              type="button"
-              @click="toggleReceiptPickerItem(item.uid)"
-              :aria-label="item.selected ? 'Batal pilih foto ' + item.order : 'Pilih foto'"
-              class="relative aspect-square w-full overflow-hidden bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#9FE870]">
-              <img
-                :src="item.previewUrl"
-                alt="Pratinjau foto nota"
-                data-clarity-mask="true"
-                class="h-full w-full object-cover transition"
-                :class="item.selected ? 'opacity-100' : 'opacity-65'">
-              <span
-                class="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold tabular-nums transition"
-                :class="item.selected ? 'bg-[#9FE870] text-[#163300] shadow-sm' : 'border border-white bg-black/35 text-transparent'"
-                x-text="item.selected ? item.order : ''"></span>
-            </button>
-          </template>
-        </div>
-      </div>
-
-      <div class="sticky bottom-0 flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface,#fff)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div class="flex min-w-0 items-center gap-1.5">
-          <button
-            type="button"
-            @click="triggerReceiptPickerFileInput()"
-            class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-black/5">
-            Pilih File
-          </button>
-          <button
-            type="button"
-            @click="triggerReceiptNativeCameraInput()"
-            class="inline-flex min-h-[40px] items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-black/5">
-            Kamera HP
-          </button>
-        </div>
-        <button
-          type="button"
-          @click="confirmReceiptPickerSelection()"
-          :disabled="receiptPickerSelectedCount === 0"
-          class="inline-flex min-h-[40px] shrink-0 items-center rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-40 disabled:pointer-events-none">
-          <span x-text="'Lanjut (' + receiptPickerSelectedCount + ')'"></span>
-        </button>
-      </div>
-    </dialog>
-
-    <!-- =========================================================== -->
-    <!-- LAYAR 4: KAMERA LAYAR PENUH ALA TELEGRAM                    -->
-    <!-- =========================================================== -->
-    <dialog
-      x-ref="receiptCameraDialog"
-      closedby="any"
-      @cancel.prevent="closeReceiptCamera()"
-      @close="onReceiptCameraClose()"
-      aria-label="Kamera foto nota"
-      class="receipt-fullscreen-dialog">
-      <!-- Bar atas melayang -->
-      <div class="absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent px-3 pt-[env(safe-area-inset-top)]">
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            @click="closeReceiptCamera()"
-            aria-label="Kembali"
-            class="flex h-10 w-10 items-center justify-center rounded-full text-xl text-white transition hover:bg-white/15">
-            ←
-          </button>
-          <span
-            x-show="receiptPickerSelectedCount > 0"
-            class="text-xs font-semibold text-white/95 tabular-nums"
-            x-text="receiptPickerSelectedCount + ' foto'"></span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            x-show="receiptCameraDlg.backCameras.length > 1"
-            @click="switchReceiptCameraLens()"
-            class="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25">
-            Lensa
-          </button>
-          <button
-            type="button"
-            x-show="receiptCameraDlg.torchSupported"
-            @click="toggleReceiptCameraTorch()"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold transition"
-            :class="receiptCameraDlg.torchOn ? 'bg-[#9FE870] text-[#163300]' : 'bg-white/15 text-white hover:bg-white/25'">
-            Lampu
-          </button>
-          <button
-            type="button"
-            @click="toggleReceiptCameraGrid()"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold transition"
-            :class="receiptCameraDlg.gridOn ? 'bg-white/30 text-white' : 'bg-white/10 text-white/80 hover:bg-white/20'">
-            Garis
-          </button>
-          <button
-            type="button"
-            @click="openNativeReceiptCamera()"
-            class="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25">
-            Kamera HP
-          </button>
-          <button
-            type="button"
-            x-show="receiptPickerSelectedCount > 0"
-            @click="finishReceiptCameraToViewer()"
-            class="rounded-full bg-[#9FE870] px-3.5 py-1.5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E]">
-            <span x-text="'Selesai (' + receiptPickerSelectedCount + ')'"></span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Area tengah: viewfinder penuh -->
-      <div class="relative flex-1 overflow-hidden bg-black">
-        <video
-          x-ref="receiptCameraVideo"
-          autoplay
-          playsinline
-          muted
-          data-clarity-mask="true"
-          class="h-full w-full object-contain bg-black"></video>
-        <div
-          x-show="receiptCameraDlg.gridOn && !receiptCameraDlg.error"
-          class="receipt-camera-grid pointer-events-none absolute inset-0"></div>
-        <div
-          x-show="receiptCameraDlg.flashPulse"
-          class="pointer-events-none absolute inset-0 bg-white/60 transition-opacity"></div>
-
-        <template x-if="receiptCameraDlg.error">
-          <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/90 px-6 text-center text-white">
-            <p class="max-w-xs text-sm text-white/90" x-text="receiptCameraDlg.error"></p>
-            <div class="flex items-center gap-3">
-              <button
-                type="button"
-                @click="triggerReceiptPickerFileInput()"
-                class="rounded-full bg-white/15 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/25">
-                Pilih File
-              </button>
-              <button
-                type="button"
-                @click="triggerReceiptNativeCameraInput()"
-                class="rounded-full bg-[#9FE870] px-4 py-2 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E]">
-                Kamera HP
-              </button>
-            </div>
-          </div>
-        </template>
-      </div>
-
-      <!-- Bar bawah melayang: File · Jepret · Balik -->
-      <div class="absolute inset-x-0 bottom-0 z-20 flex items-center justify-around bg-gradient-to-t from-black/80 to-transparent px-6 pt-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <button
-          type="button"
-          @click="triggerReceiptPickerFileInput()"
-          class="flex flex-col items-center gap-1 text-white/95 transition hover:text-white">
-          <template x-if="receiptPickerLastPreviewUrl">
-            <img
-              :src="receiptPickerLastPreviewUrl"
-              alt="Foto terakhir"
-              data-clarity-mask="true"
-              class="h-11 w-11 rounded-lg border border-white/50 object-cover">
-          </template>
-          <template x-if="!receiptPickerLastPreviewUrl">
-            <span class="flex h-11 w-11 items-center justify-center rounded-lg border border-white/35 bg-white/10">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                <polyline points="21 15 16 10 5 21"></polyline>
-              </svg>
-            </span>
-          </template>
-          <span class="text-[11px] font-medium">File</span>
-        </button>
-
-        <button
-          type="button"
-          @click="captureReceiptCameraPhoto()"
-          :disabled="receiptCameraDlg.capturing || Boolean(receiptCameraDlg.error)"
-          aria-label="Ambil foto"
-          class="flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-white/80 p-1 transition active:scale-95 disabled:opacity-40">
-          <span class="h-full w-full rounded-full bg-white"></span>
-        </button>
-
-        <button
-          type="button"
-          @click="toggleReceiptCameraFacing()"
-          class="flex flex-col items-center gap-1 text-white/95 transition hover:text-white">
-          <span class="flex h-11 w-11 items-center justify-center rounded-full bg-white/15">
-            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
-              <path d="M21 3v5h-5"></path>
-            </svg>
-          </span>
-          <span class="text-[11px] font-medium">Balik</span>
-        </button>
-      </div>
-    </dialog>
-
-    <!-- =========================================================== -->
-    <!-- LAYAR 5: VIEWER GELAP NOTA PENGELUARAN (Zoom & Putar 90°)   -->
+    <!-- LAYAR 5: VIEWER GELAP NOTA PENGELUARAN (Staging-Commit V2)  -->
     <!-- =========================================================== -->
     <dialog
       x-ref="receiptViewerDialog"
       closedby="any"
       @cancel.prevent="closeReceiptViewer()"
       @close="onReceiptViewerClose()"
-      @keydown.escape.window="if (receiptViewerDlg.open && receiptViewerDlg.menuOpen) { receiptViewerDlg.menuOpen = false; }"
+      @keydown.escape.window="if (receiptViewerDlg.open) { if (receiptViewerDlg.supplierPickerOpen) { closeViewerSupplierPicker(); } else if (receiptViewerDlg.menuOpen) { receiptViewerDlg.menuOpen = false; } }"
       aria-label="Lihat foto nota pengeluaran"
       class="receipt-fullscreen-dialog">
-      <!-- Top floating bar -->
+      <!-- Top Bar (56px, bersih) -->
       <div class="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 bg-[#0b0d0a]/90 px-3 backdrop-blur-sm">
         <div class="flex min-w-0 items-center gap-2">
           <button
@@ -6963,20 +6722,10 @@
           </button>
           <span
             class="shrink-0 text-sm font-semibold text-[#f8fafc] tabular-nums"
-            x-text="(receiptViewerDlg.activeIndex + 1) + ' / ' + Math.max(1, receiptViewerDlg.photos.length)"></span>
+            x-text="receiptViewerDlg.photos.length ? ((receiptViewerDlg.activeIndex + 1) + ' / ' + receiptViewerDlg.photos.length) : '0 / 0'"></span>
           <span
             x-show="!receiptViewerDlg.affectStock"
-            class="shrink-0 text-[11px] font-medium text-white/70">· Arsip lama</span>
-          <select
-            aria-label="Pihak atau PT (opsional)"
-            :value="receiptViewerDlg.supplierId || ''"
-            @change="updateViewerPurchaseMeta({ supplier_id: $event.target.value || null })"
-            class="min-h-[32px] min-w-0 max-w-[130px] rounded-full border border-white/15 bg-white/5 px-2.5 text-[11px] text-[#f8fafc] focus:border-[#9FE870] focus:outline-none">
-            <option value="" class="bg-[#151814] text-white">PT: Otomatis</option>
-            <template x-for="sup in suppliers" :key="sup.id">
-              <option :value="sup.id" x-text="sup.name" class="bg-[#151814] text-white"></option>
-            </template>
-          </select>
+            class="shrink-0 text-[11px] font-medium text-white/70">· Arsip</span>
         </div>
 
         <div class="flex items-center gap-1.5">
@@ -6995,7 +6744,7 @@
           <div class="relative" @click.outside="receiptViewerDlg.menuOpen = false">
             <button
               type="button"
-              @click="receiptViewerDlg.menuOpen = !receiptViewerDlg.menuOpen; receiptViewerDlg.confirmDeleteId = ''"
+              @click="receiptViewerDlg.menuOpen = !receiptViewerDlg.menuOpen"
               aria-label="Menu opsi nota"
               class="flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold text-[#f8fafc] transition hover:bg-white/10">
               ⋮
@@ -7004,6 +6753,28 @@
               x-show="receiptViewerDlg.menuOpen"
               x-transition
               class="absolute right-0 mt-1 w-64 rounded-xl border border-white/15 bg-[#151814] p-2 text-xs text-[#f8fafc] shadow-2xl">
+              <div class="px-2 py-1.5">
+                <label class="mb-1 block text-[11px] font-medium text-white/60">Jenis dokumen</label>
+                <select
+                  aria-label="Jenis dokumen"
+                  :value="activeReceiptPhoto ? activeReceiptPhoto.doc_type : 'AUTO'"
+                  @change="updateActivePhotoMeta({ doc_type: $event.target.value })"
+                  class="w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc]">
+                  <template x-for="opt in receiptDocTypeChoices" :key="opt.value">
+                    <option :value="opt.value" x-text="opt.label"></option>
+                  </template>
+                </select>
+                <template x-if="activeReceiptPhoto && activeReceiptPhoto.doc_type === 'LAINNYA'">
+                  <input
+                    type="text"
+                    data-clarity-mask="true"
+                    placeholder="Sebutkan jenis nota..."
+                    :value="activeReceiptPhoto.doc_type_custom || ''"
+                    @input="if (activeReceiptPhoto) { activeReceiptPhoto.doc_type_custom = $event.target.value; if (activeReceiptPhoto.id) activeReceiptPhoto._dirtyMeta = true; receiptViewerDlg.dirty = true; }"
+                    class="mt-1.5 w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none"
+                  >
+                </template>
+              </div>
               <div class="px-2 py-1.5">
                 <label class="mb-1 block text-[11px] font-medium text-white/60">Keperluan</label>
                 <select
@@ -7027,66 +6798,23 @@
                   <option value="PAID">Lunas</option>
                 </select>
               </div>
-              <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-2 hover:bg-white/5">
-                <span>Arsip lama (tidak ubah stok)</span>
-                <input
-                  type="checkbox"
-                  :checked="!receiptViewerDlg.affectStock"
-                  @change="updateViewerPurchaseMeta({ affect_stock: !$event.target.checked })"
-                  class="h-4 w-4 accent-[#9FE870]"
-                >
-              </label>
-              <div class="my-1 border-t border-white/10"></div>
-              <button
-                type="button"
-                x-show="receiptViewerDlg.mode === 'draft'"
-                @click="saveDraftReceiptSession(true)"
-                :disabled="receiptViewerDlg.saving"
-                class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10 disabled:opacity-50">
-                Simpan &amp; nota baru
-              </button>
-              <button
-                type="button"
-                x-show="receiptViewerDlg.mode === 'existing' && receiptViewerDlg.photos.length > 1"
-                @click="splitActiveReceiptPhoto()"
-                :disabled="receiptViewerDlg.saving"
-                class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10 disabled:opacity-50">
-                Pisahkan ke nota baru
-              </button>
-              <button
-                type="button"
-                x-show="receiptViewerDlg.mode === 'existing'"
-                @click="openPurchaseDetailsFromViewer()"
-                class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
-                Rincian &amp; isi barang
-              </button>
-              <div class="my-1 border-t border-white/10"></div>
-              <template x-if="activeReceiptPhoto && receiptViewerDlg.confirmDeleteId !== (activeReceiptPhoto.id || activeReceiptPhoto._localId)">
-                <button
-                  type="button"
-                  @click="receiptViewerDlg.confirmDeleteId = activeReceiptPhoto.id || activeReceiptPhoto._localId"
-                  class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium text-rose-400 hover:bg-rose-500/10">
-                  Hapus foto ini
-                </button>
-              </template>
-              <template x-if="activeReceiptPhoto && receiptViewerDlg.confirmDeleteId === (activeReceiptPhoto.id || activeReceiptPhoto._localId)">
-                <div class="flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 px-2 py-2">
-                  <span class="text-rose-300">Yakin hapus?</span>
-                  <div class="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      @click="receiptViewerDlg.confirmDeleteId = ''"
-                      class="rounded px-2 py-1 text-white/80 hover:bg-white/10">
-                      Batal
-                    </button>
-                    <button
-                      type="button"
-                      @click="deleteActiveReceiptPhoto()"
-                      :disabled="receiptViewerDlg.saving"
-                      class="rounded bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-500 disabled:opacity-50">
-                      Hapus
-                    </button>
-                  </div>
+              <template x-if="receiptViewerDlg.mode === 'existing'">
+                <div>
+                  <div class="my-1 border-t border-white/10"></div>
+                  <button
+                    type="button"
+                    x-show="receiptViewerDlg.photos.length > 1"
+                    @click="splitActiveReceiptPhoto()"
+                    :disabled="receiptViewerDlg.saving"
+                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10 disabled:opacity-50">
+                    Pisahkan ke nota baru
+                  </button>
+                  <button
+                    type="button"
+                    @click="openPurchaseDetailsFromViewer()"
+                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
+                    Rincian &amp; isi barang
+                  </button>
                 </div>
               </template>
             </div>
@@ -7094,11 +6822,20 @@
         </div>
       </div>
 
-      <!-- Inline error banner -->
+      <!-- Inline error banner + retry -->
       <div
         x-show="receiptViewerDlg.error"
-        class="shrink-0 bg-rose-950/90 px-4 py-1.5 text-center text-xs text-rose-200"
-        x-text="receiptViewerDlg.error"></div>
+        class="flex shrink-0 items-center justify-center gap-3 bg-rose-950/90 px-4 py-1.5 text-xs text-rose-200">
+        <span x-text="receiptViewerDlg.error"></span>
+        <button
+          type="button"
+          x-show="hasFailedReceiptUploads"
+          @click="saveReceiptViewerChanges()"
+          :disabled="receiptViewerDlg.saving"
+          class="rounded-full bg-rose-500 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-400 disabled:opacity-50">
+          Ulangi
+        </button>
+      </div>
       <div
         x-show="receiptViewerDlg.qualityWarning"
         class="shrink-0 border-b border-white/10 bg-[#151814] px-4 py-1 text-center text-[11px] text-amber-200/90"
@@ -7127,102 +6864,146 @@
         </template>
       </div>
 
-      <!-- Thumbnail strip -->
+      <!-- Thumbnail strip (hidden while typing in composer) -->
       <div
-        x-show="receiptViewerDlg.photos.length >= 1"
+        x-show="!receiptViewerDlg.composerFocused"
         class="flex shrink-0 items-center gap-2 overflow-x-auto bg-[#0b0d0a]/95 px-3 py-2">
         <template x-for="(ph, idx) in receiptViewerDlg.photos" :key="ph._localId || ph.id || idx">
-          <button
-            type="button"
-            @click="selectReceiptPhoto(idx)"
-            :class="idx === receiptViewerDlg.activeIndex ? 'ring-2 ring-[#9FE870]' : 'opacity-70 hover:opacity-100'"
-            class="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-white/10 transition">
-            <img
-              :src="ph.photo_url"
-              :alt="'Halaman ' + (idx + 1)"
-              data-clarity-mask="true"
-              class="h-full w-full object-cover"
-              :style="ph.rotation_deg ? ('transform: rotate(' + ph.rotation_deg + 'deg)') : ''"
-            >
-            <span
-              class="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 text-[10px] font-semibold text-white tabular-nums"
-              x-text="idx + 1"></span>
-          </button>
+          <div class="relative h-12 w-12 shrink-0">
+            <button
+              type="button"
+              @click="selectReceiptPhoto(idx)"
+              :class="[
+                ph._uploadFailed ? 'ring-2 ring-rose-500' : (idx === receiptViewerDlg.activeIndex ? 'ring-2 ring-[#9FE870]' : 'opacity-70 hover:opacity-100')
+              ]"
+              class="relative h-full w-full overflow-hidden rounded-md bg-white/10 transition">
+              <img
+                :src="ph.photo_url"
+                :alt="'Halaman ' + (idx + 1)"
+                data-clarity-mask="true"
+                class="h-full w-full object-cover"
+                :style="ph.rotation_deg ? ('transform: rotate(' + ph.rotation_deg + 'deg)') : ''"
+              >
+              <span
+                x-show="ph._uploadFailed"
+                class="absolute inset-0 flex items-center justify-center bg-rose-950/60 text-sm font-black text-rose-300">!</span>
+              <span
+                class="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 text-[10px] font-semibold text-white tabular-nums"
+                x-text="idx + 1"></span>
+            </button>
+            <button
+              type="button"
+              @click.stop="removeReceiptPhotoLocal(idx)"
+              aria-label="Hapus foto dari daftar"
+              class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/85 text-[11px] font-bold text-white ring-1 ring-white/30 hover:bg-rose-600">
+              ×
+            </button>
+          </div>
         </template>
         <button
           type="button"
-          @click="openReceiptPicker('append')"
-          aria-label="Tambah halaman foto"
-          class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-dashed border-white/30 text-lg text-white/80 transition hover:border-[#9FE870] hover:text-[#9FE870]">
-          +
+          @click="triggerDirectReceiptCamera('append')"
+          class="flex h-12 shrink-0 items-center justify-center rounded-md border border-dashed border-white/30 px-2.5 text-[11px] font-semibold text-white/85 transition hover:border-[#9FE870] hover:text-[#9FE870]">
+          + Foto
+        </button>
+        <button
+          type="button"
+          @click="triggerDirectReceiptGallery('append')"
+          class="flex h-12 shrink-0 items-center justify-center rounded-md border border-dashed border-white/25 px-2.5 text-[11px] font-medium text-white/75 transition hover:border-[#9FE870] hover:text-[#9FE870]">
+          Galeri
         </button>
       </div>
 
-      <!-- Telegram-style bottom caption bar -->
-      <div class="flex shrink-0 flex-col gap-2 border-t border-white/10 bg-[#0b0d0a] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-        <template x-if="activeReceiptPhoto && activeReceiptPhoto.doc_type === 'LAINNYA'">
-          <input
-            type="text"
-            data-clarity-mask="true"
-            placeholder="Sebutkan jenis nota..."
-            :value="activeReceiptPhoto.doc_type_custom || ''"
-            @input="if (receiptViewerDlg.mode === 'draft' && activeReceiptPhoto) activeReceiptPhoto.doc_type_custom = $event.target.value"
-            @change="if (receiptViewerDlg.mode === 'existing') updateActivePhotoMeta({ doc_type_custom: $event.target.value })"
-            class="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none"
-          >
-        </template>
-        <div class="flex items-center gap-2">
-          <select
-            aria-label="Jenis dokumen"
-            :value="activeReceiptPhoto ? activeReceiptPhoto.doc_type : 'AUTO'"
-            @change="updateActivePhotoMeta({ doc_type: $event.target.value })"
-            class="min-h-[40px] max-w-[130px] shrink-0 rounded-xl border border-white/15 bg-[#151814] px-2.5 text-xs font-medium text-[#f8fafc] focus:border-[#9FE870] focus:outline-none">
-            <template x-for="opt in receiptDocTypeChoices" :key="opt.value">
-              <option :value="opt.value" x-text="opt.label"></option>
-            </template>
-          </select>
-          <input
-            type="text"
-            data-clarity-mask="true"
-            placeholder="Catatan singkat..."
-            :value="activeReceiptPhoto ? (activeReceiptPhoto.note || '') : ''"
-            @input="if (receiptViewerDlg.mode === 'draft' && activeReceiptPhoto) activeReceiptPhoto.note = $event.target.value"
-            @change="if (receiptViewerDlg.mode === 'existing') updateActivePhotoMeta({ note: $event.target.value })"
-            class="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-[#f8fafc] placeholder:text-white/45 focus:border-[#9FE870] focus:outline-none"
-          >
-          <template x-if="receiptViewerDlg.mode === 'existing'">
-            <span
-              class="shrink-0 px-1 text-[11px] font-medium text-white/60"
-              x-text="receiptViewerDlg.statusText || 'Tersimpan'"></span>
-          </template>
-        </div>
-        <template x-if="receiptViewerDlg.mode === 'draft'">
-          <div class="flex items-center justify-between gap-2">
-            <label class="flex min-w-0 cursor-pointer items-center gap-2 text-xs text-white/80">
+      <!-- Bottom 2-layer Composer (WhatsApp + CapCut) -->
+      <div class="relative flex shrink-0 flex-col gap-2 border-t border-white/10 bg-[#0b0d0a] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+        <!-- Layer 1: auto-grow note textarea -->
+        <textarea
+          rows="1"
+          data-clarity-mask="true"
+          placeholder="Catatan foto (opsional)..."
+          :value="activeReceiptPhoto ? (activeReceiptPhoto.note || '') : ''"
+          @focus="receiptViewerDlg.composerFocused = true"
+          @blur="receiptViewerDlg.composerFocused = false"
+          @input="if (activeReceiptPhoto) { activeReceiptPhoto.note = $event.target.value; if (activeReceiptPhoto.id) activeReceiptPhoto._dirtyMeta = true; receiptViewerDlg.dirty = true; } autoGrowReceiptNote($event.target)"
+          class="max-h-[120px] min-h-[38px] w-full resize-none rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs leading-relaxed text-[#f8fafc] placeholder:text-white/45 focus:border-[#9FE870] focus:outline-none"></textarea>
+
+        <!-- Layer 2: PT Picker + Arsip + Simpan -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              @click="openViewerSupplierPicker()"
+              class="inline-flex min-h-[38px] max-w-[180px] items-center gap-1 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-[#f8fafc] transition hover:bg-white/10">
+              <span class="truncate" x-text="viewerSupplierName || 'Pilih PT'"></span>
+              <span class="shrink-0 text-[10px] text-white/60">▾</span>
+            </button>
+            <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-white/80">
               <input
                 type="checkbox"
                 :checked="!receiptViewerDlg.affectStock"
                 @change="updateViewerPurchaseMeta({ affect_stock: !$event.target.checked })"
                 class="h-4 w-4 shrink-0 accent-[#9FE870]"
               >
-              <span class="truncate">Arsip lama</span>
+              <span>Arsip</span>
             </label>
-            <div class="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                @click="saveDraftReceiptSession(false)"
-                :disabled="receiptViewerDlg.saving"
-                class="min-h-[40px] rounded-full border border-white/20 px-3.5 text-xs font-semibold text-[#f8fafc] transition hover:bg-white/10 disabled:opacity-50"
-                x-text="receiptViewerDlg.saving ? 'Menyimpan...' : 'Simpan'"></button>
-              <button
-                type="button"
-                @click="saveDraftReceiptSession(true)"
-                :disabled="receiptViewerDlg.saving"
-                class="min-h-[40px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:opacity-50"
-                x-text="receiptViewerDlg.saving ? 'Menyimpan...' : 'Simpan &amp; Baru'"></button>
-            </div>
           </div>
-        </template>
+
+          <button
+            type="button"
+            @click="saveReceiptViewerChanges()"
+            :disabled="receiptViewerDlg.saving"
+            class="min-h-[40px] shrink-0 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50"
+            x-text="receiptViewerDlg.saving ? (receiptViewerDlg.statusText || 'Menyimpan...') : 'Simpan'"></button>
+        </div>
+
+        <!-- Sheet / Popover Pemilih PT (Searchable + Quick-Create) -->
+        <div
+          x-show="receiptViewerDlg.supplierPickerOpen"
+          x-transition
+          @click.outside="closeViewerSupplierPicker()"
+          class="absolute right-3 bottom-full left-3 z-30 mb-2 flex max-h-[55dvh] flex-col rounded-2xl border border-white/15 bg-[#151814] p-3 text-xs text-[#f8fafc] shadow-2xl sm:left-3 sm:right-auto sm:w-80">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="font-semibold text-white">Pilih PT / Supplier</span>
+            <button
+              type="button"
+              @click="closeViewerSupplierPicker()"
+              aria-label="Tutup pemilih PT"
+              class="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10">
+              ×
+            </button>
+          </div>
+          <input
+            type="text"
+            x-ref="viewerSupplierSearchInput"
+            :value="receiptViewerDlg.supplierQuery"
+            @input="receiptViewerDlg.supplierQuery = $event.target.value"
+            placeholder="Cari atau ketik nama PT baru..."
+            class="mb-2 w-full rounded-xl border border-white/15 bg-[#0b0d0a] px-3 py-2 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none">
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <button
+              type="button"
+              @click="selectViewerSupplier(null)"
+              class="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-white/70 hover:bg-white/10">
+              <span>Kosongkan</span>
+            </button>
+            <template x-for="sup in filteredViewerSuppliers" :key="sup.id">
+              <button
+                type="button"
+                @click="selectViewerSupplier(sup)"
+                :class="receiptViewerDlg.supplierId === sup.id ? 'bg-[#9FE870]/15 text-[#9FE870]' : 'text-[#f8fafc] hover:bg-white/10'"
+                class="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left">
+                <span class="truncate" x-text="sup.name"></span>
+              </button>
+            </template>
+            <button
+              type="button"
+              x-show="receiptViewerDlg.supplierQuery.trim() && !viewerSupplierExactMatch"
+              @click="createViewerSupplierFromQuery()"
+              :disabled="receiptViewerDlg.supplierCreating"
+              class="mt-1 flex w-full items-center rounded-lg bg-[#9FE870]/15 px-2.5 py-2 text-left font-semibold text-[#9FE870] hover:bg-[#9FE870]/25 disabled:opacity-50"
+              x-text="'+ Buat "' + receiptViewerDlg.supplierQuery.trim() + '"'"></button>
+          </div>
+        </div>
       </div>
     </dialog>
 

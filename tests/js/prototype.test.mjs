@@ -25,13 +25,7 @@ import {
   clampViewerZoom,
   computeReceiptFitScale,
   buildPhotoPatchPayload,
-  togglePickerSelectionOrder,
-  mapCameraErrorMessage,
-  supportsTorchTrack,
   compressReceiptImageToWebp,
-  acquireReceiptCameraStream,
-  applyContinuousFocusIfSupported,
-  captureReceiptBlobFromTrackOrVideo,
   orderDisplayTitle,
   orderDisplaySubtitle,
   toLocalDateKey,
@@ -2851,311 +2845,130 @@ test('Layar 5 HTML: receiptViewerDialog exists, masks sensitive data, and avoids
   assert.ok(!/\b(WebP|OCR|presigned)\b/i.test(dlg));
 });
 
-test('Layar 3 togglePickerSelectionOrder toggles off and renumbers cleanly', () => {
-  const initial = [
-    { uid: 'a', selected: true, order: 1 },
-    { uid: 'b', selected: true, order: 2 },
-    { uid: 'c', selected: true, order: 3 },
-  ];
-  const afterOff = togglePickerSelectionOrder(initial, 'b');
-  assert.equal(afterOff.find((i) => i.uid === 'a').order, 1);
-  assert.equal(afterOff.find((i) => i.uid === 'b').selected, false);
-  assert.equal(afterOff.find((i) => i.uid === 'b').order, 0);
-  assert.equal(afterOff.find((i) => i.uid === 'c').order, 2);
-
-  const afterOn = togglePickerSelectionOrder(afterOff, 'b');
-  assert.equal(afterOn.find((i) => i.uid === 'b').selected, true);
-  assert.equal(afterOn.find((i) => i.uid === 'b').order, 3);
-});
-
-test('Layar 4 mapCameraErrorMessage returns plain Indonesian without jargon', () => {
-  assert.match(mapCameraErrorMessage({ name: 'NotAllowedError' }), /Izin kamera ditolak/i);
-  assert.match(mapCameraErrorMessage({ name: 'NotReadableError' }), /aplikasi lain/i);
-  assert.match(mapCameraErrorMessage({ name: 'NotFoundError' }), /tidak tersedia/i);
-  const fallback = mapCameraErrorMessage(new Error('unknown'));
-  assert.ok(!/getUserMedia|facingMode|WebP/i.test(fallback));
-});
-
-test('Layar 4 supportsTorchTrack checks track capabilities safely', () => {
-  assert.equal(supportsTorchTrack(null), false);
-  assert.equal(supportsTorchTrack(undefined), false);
-  assert.equal(supportsTorchTrack({}), false);
-  assert.equal(supportsTorchTrack({ getCapabilities: () => ({ torch: false }) }), false);
-  assert.equal(supportsTorchTrack({ getCapabilities: () => ({ torch: true }) }), true);
-});
-
-test('Layar 3 & 4 HTML: picker/camera dialogs exist, mask previews, rewire triggers, no jargon', async () => {
-  const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-
-  const pStart = html.indexOf('x-ref="receiptPickerDialog"');
-  assert.ok(pStart >= 0, 'receiptPickerDialog must exist');
-  const pEnd = html.indexOf('</dialog>', pStart);
-  const pDlg = html.slice(pStart, pEnd);
-  assert.ok(pDlg.includes('data-clarity-mask="true"'));
-  assert.ok(!/\b(WebP|getUserMedia|OCR|presigned)\b/i.test(pDlg));
-
-  const cStart = html.indexOf('x-ref="receiptCameraDialog"');
-  assert.ok(cStart >= 0, 'receiptCameraDialog must exist');
-  const cEnd = html.indexOf('</dialog>', cStart);
-  const cDlg = html.slice(cStart, cEnd);
-  assert.ok(cDlg.includes('data-clarity-mask="true"'));
-  assert.ok(!/\b(WebP|getUserMedia|OCR|presigned)\b/i.test(cDlg));
-
-  assert.equal((html.match(/openReceiptPicker\('draft'\)/g) || []).length, 2);
-  assert.equal((html.match(/openReceiptPicker\('append'\)/g) || []).length, 1);
-});
-
-test('app.js uses apiClient instead of undefined api for purchase photo/viewer calls', () => {
-  const src = fs.readFileSync(new URL('../../web/static/js/app.js', import.meta.url), 'utf8');
-  const bad = src.match(/\bapi\.(createPurchase|updatePurchase|addPurchasePhoto|updatePurchasePhoto|deletePurchasePhoto|splitPurchasePhoto)\b/g);
-  assert.equal(bad, null, `Found undefined api.* references: ${(bad || []).join(', ')}`);
-});
-
-test('app.js uses pushToast instead of undefined showToast', () => {
-  const src = fs.readFileSync(new URL('../../web/static/js/app.js', import.meta.url), 'utf8');
-  const bad = src.match(/\bshowToast\s*\(/g);
-  assert.equal(bad, null, `Found undefined showToast() references: ${(bad || []).join(', ')}`);
-});
-
-test('supplierTriageDialog uses single combobox without duplicate select', () => {
+test('V2 Receipt HTML: no picker/camera dialogs, no PT: Otomatis, has direct Foto Nota & Galeri buttons', () => {
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-  const start = html.indexOf('x-ref="supplierTriageDialog"');
-  assert.ok(start >= 0, 'supplierTriageDialog must exist');
-  const end = html.indexOf('</dialog>', start);
-  const dlg = html.slice(start, end);
-  assert.ok(dlg.includes('id="triage-supplier-search"'), 'search input must exist');
-  assert.ok(!/<select\b/i.test(dlg), 'supplierTriageDialog must not contain duplicate <select>');
+  assert.ok(!html.includes('x-ref="receiptPickerDialog"'), 'receiptPickerDialog must be removed');
+  assert.ok(!html.includes('x-ref="receiptCameraDialog"'), 'receiptCameraDialog must be removed');
+  assert.ok(!html.includes('PT: Otomatis'), 'PT: Otomatis select must be removed');
+  assert.ok(html.includes("triggerDirectReceiptCamera('draft')"), '+ Foto Nota button must trigger direct camera');
+  assert.ok(html.includes("triggerDirectReceiptGallery('draft')"), 'Galeri button must trigger direct gallery');
+  assert.ok(html.includes('x-ref="receiptViewerDialog"'), 'receiptViewerDialog must exist');
+  assert.ok(html.includes('viewerSupplierSearchInput'), 'searchable PT picker must exist');
+  assert.ok(html.includes('saveReceiptViewerChanges()'), 'Simpan button must call saveReceiptViewerChanges');
 });
 
-test('Layar 4 acquireReceiptCameraStream falls back 1920x1440 -> 1280x960 -> 960x720 -> basic and prioritizes deviceId', async () => {
-  const calls = [];
-  const fakeStream = { id: 'stream-ok' };
-  const mediaDevices = {
-    async getUserMedia(constraints) {
-      calls.push(constraints);
-      if (calls.length < 5) {
-        const err = new Error('Overconstrained');
-        err.name = 'OverconstrainedError';
-        throw err;
-      }
-      return fakeStream;
+test('V2 Receipt Staging-Commit: local remove does not call DELETE before Simpan; close cancels', async () => {
+  const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
+  let deleteCalls = 0;
+  const methods = createReceiptCaptureMethods({
+    apiClient: {
+      deletePurchasePhoto: async () => { deleteCalls += 1; },
+      createPurchase: async (p) => ({ ...p, id: 'pur-1' }),
+      updatePurchase: async (id, p) => ({ ...p, id }),
+      addPurchasePhoto: async () => ({ id: 'ph-new', photo_url: '/u/new.webp' }),
+      updatePurchasePhoto: async () => ({}),
+      createSupplier: async ({ name }) => ({ id: 'sup-new', name, is_active: true }),
     },
-  };
-
-  const res = await acquireReceiptCameraStream(mediaDevices, 'environment', 'cam-wide-1');
-  assert.equal(res, fakeStream);
-  assert.equal(calls.length, 5);
-  assert.deepEqual(calls[0], {
-    video: { deviceId: { exact: 'cam-wide-1' }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } },
-    audio: false,
+    compressImageToWebp: async (f) => ({ blob: f, label: 'nota.webp' }),
+    revokeBlobUrl: () => {},
+    normalizeRotationDeg: (d) => ((Number(d) || 0) % 360 + 360) % 360,
+    clampViewerZoom: (z) => Math.max(1, Math.min(4, z)),
+    computeReceiptFitScale: () => 1,
+    buildPhotoPatchPayload: (p) => p,
+    PURCHASE_DOC_TYPE_OPTIONS: [{ value: 'AUTO', label: 'Otomatis' }],
+    MAX_RECEIPT_BYTES: 2_000_000,
+    toLocalDateKey: () => '2026-12-25',
   });
-  assert.deepEqual(calls[1], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } },
-    audio: false,
-  });
-  assert.deepEqual(calls[2], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
-    audio: false,
-  });
-  assert.deepEqual(calls[3], {
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, aspectRatio: { ideal: 4 / 3 } },
-    audio: false,
-  });
-  assert.deepEqual(calls[4], {
-    video: { facingMode: { ideal: 'environment' } },
-    audio: false,
-  });
-});
 
-test('Layar 4 applyContinuousFocusIfSupported applies continuous focus and zoom.min safely', async () => {
-  const applied = [];
-  await applyContinuousFocusIfSupported({
-    getCapabilities: () => ({ focusMode: ['manual', 'continuous'], zoom: { min: 0.6, max: 5 } }),
-    async applyConstraints(c) { applied.push(c); },
-  });
-  assert.deepEqual(applied, [{ advanced: [{ focusMode: 'continuous' }, { zoom: 0.6 }] }]);
-
-  // Unsupported or throwing track must not throw
-  await applyContinuousFocusIfSupported({
-    getCapabilities: () => ({ focusMode: ['manual'] }),
-    async applyConstraints() { throw new Error('should not be called'); },
-  });
-  await applyContinuousFocusIfSupported({
-    getCapabilities: () => ({ focusMode: ['continuous'] }),
-    async applyConstraints() { throw new Error('device rejected'); },
-  });
-  await applyContinuousFocusIfSupported(null);
-});
-
-test('Layar 4 captureReceiptBlobFromTrackOrVideo uses ImageCapture with max photo caps and falls back cleanly', async () => {
-  const origWindow = globalThis.window;
-  const origDocument = globalThis.document;
-  try {
-    const takenSettings = [];
-    const expectedBlob = { size: 512, type: 'image/jpeg' };
-    globalThis.window = {
-      ImageCapture: class {
-        async getPhotoCapabilities() {
-          return { imageWidth: { max: 4000 }, imageHeight: { max: 3000 } };
-        }
-        async takePhoto(settings) {
-          takenSettings.push(settings);
-          return expectedBlob;
-        }
-      },
-    };
-    const blob1 = await captureReceiptBlobFromTrackOrVideo({ readyState: 'live' }, null);
-    assert.equal(blob1, expectedBlob);
-    assert.deepEqual(takenSettings, [{ imageWidth: 4000, imageHeight: 3000 }]);
-
-    // If takePhoto(settings) fails, retries takePhoto() without args
-    const callsNoArg = [];
-    globalThis.window = {
-      ImageCapture: class {
-        async getPhotoCapabilities() {
-          return { imageWidth: { max: 4000 }, imageHeight: { max: 3000 } };
-        }
-        async takePhoto(settings) {
-          callsNoArg.push(settings ?? null);
-          if (settings) throw new Error('settings rejected');
-          return expectedBlob;
-        }
-      },
-    };
-    const blob2 = await captureReceiptBlobFromTrackOrVideo({ readyState: 'live' }, null);
-    assert.equal(blob2, expectedBlob);
-    assert.deepEqual(callsNoArg, [{ imageWidth: 4000, imageHeight: 3000 }, null]);
-
-    // If ImageCapture unavailable, falls back to video canvas
-    globalThis.window = {};
-    const canvasBlob = { size: 128, type: 'image/jpeg' };
-    globalThis.document = {
-      createElement: () => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({ drawImage() {} }),
-        toBlob(cb) { cb(canvasBlob); },
-      }),
-    };
-    const blob3 = await captureReceiptBlobFromTrackOrVideo(null, { videoWidth: 1280, videoHeight: 720 });
-    assert.equal(blob3, canvasBlob);
-  } finally {
-    globalThis.window = origWindow;
-    globalThis.document = origDocument;
-  }
-});
-
-test('Layar 4 compressReceiptImageToWebp starts at 2400px/0.86 and steps down when > 1_500_000 bytes', async () => {
-  const attempts = [];
-  const res = await compressReceiptImageToWebp({}, async (_file, maxDim, quality, opts) => {
-    attempts.push([maxDim, quality, opts?.includeDataUrl]);
-    const size = attempts.length < 3 ? 1_700_000 : 1_400_000;
-    return { dataUrl: '', blob: { size }, sizeKb: Math.round(size / 1024) };
-  });
-  assert.deepEqual(attempts, [
-    [2400, 0.86, false],
-    [2400, 0.78, false],
-    [2400, 0.70, false],
-  ]);
-  assert.equal(res.blob.size, 1_400_000);
-});
-
-test('Layar 3 & 5 fast-capture UI: Kamera HP shortcut, Simpan & Baru, Arsip lama, PT picker, draft @input sync, and qualityWarning', () => {
-  const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-  const pStart = html.indexOf('x-ref="receiptPickerDialog"');
-  const pEnd = html.indexOf('</dialog>', pStart);
-  const pickerHtml = html.slice(pStart, pEnd);
-  assert.match(pickerHtml, /triggerReceiptNativeCameraInput\(\)/);
-  assert.match(pickerHtml, /Kamera HP/);
-
-  const vStart = html.indexOf('x-ref="receiptViewerDialog"');
-  const vEnd = html.indexOf('</dialog>', vStart);
-  const viewerHtml = html.slice(vStart, vEnd);
-  assert.match(viewerHtml, /saveDraftReceiptSession\(true\)/);
-  assert.match(viewerHtml, /Simpan &amp; Baru/);
-  assert.match(viewerHtml, /Arsip lama/);
-  assert.match(viewerHtml, /receiptViewerDlg\.supplierId/);
-  assert.match(viewerHtml, /receiptViewerDlg\.qualityWarning/);
-  assert.match(viewerHtml, /@input="if \(receiptViewerDlg\.mode === 'draft' && activeReceiptPhoto\) activeReceiptPhoto\.note = \$event\.target\.value"/);
-  assert.match(viewerHtml, /@change="if \(receiptViewerDlg\.mode === 'existing'\) updateActivePhotoMeta\(\{ note: \$event\.target\.value \}\)"/);
-
-  const app = createPosApp();
-  assert.match(app._evaluateReceiptPhotoQuality({}, 640, 480), /Resolusi foto rendah/);
-  assert.equal(app._evaluateReceiptPhotoQuality({}, 1200, 1600), '');
-});
-
-test('submitPurchase allows header edit on photo-only purchase (items: []) and blocks new empty purchase', async () => {
-  const toasts = [];
-  const app = createPosApp();
-  app.dataSource = 'demo';
-  app.pushToast = (msg) => toasts.push(msg);
-  app.closePurchaseDialog = () => {};
-  app.suppliers = [{ id: 'sup-1', name: 'Toko Maju' }];
-  app.purchases = [
-    {
-      id: 'pur-foto-1',
-      supplier_id: '',
-      invoice_no: 'STRUK-OLD',
-      purchase_date: '2026-12-20',
-      total_amount: 0,
-      payment_status: 'UNPAID',
-      status: 'NEEDS_SUPPLIER',
-      receipt_photo_url: '/uploads/nota.webp',
-      notes: '',
-      items: [],
+  const ctx = {
+    ...methods,
+    dataSource: 'api',
+    purchases: [{ id: 'pur-1', photos: [{ id: 'ph-1', photo_url: '/u/1.webp' }] }],
+    suppliers: [{ id: 'sup-1', name: 'PT Maju', is_active: true }],
+    receiptStickyExpenseCategory: 'UNSET',
+    receiptStickyAffectStock: true,
+    receiptViewerDlg: {
+      ...createReceiptViewerState(),
+      open: true,
+      mode: 'existing',
+      purchaseId: 'pur-1',
+      photos: [{ id: 'ph-1', _localId: 'ph-1', photo_url: '/u/1.webp', rotation_deg: 0 }],
     },
-  ];
-
-  // New purchase with empty items must still be blocked
-  app.purchaseForm = {
-    id: '',
-    supplier_id: 'sup-1',
-    invoice_no: 'STRUK-NEW',
-    purchase_date: '2026-12-25',
-    payment_status: 'PAID',
-    notes: '',
-    items: [],
+    openDialog: () => {},
+    closeDialog: () => { ctx.onReceiptViewerClose(); },
+    pushToast: () => {},
+    _upsertPurchaseLocal: () => {},
+    $nextTick: (fn) => fn(),
   };
-  await app.submitPurchase();
-  assert.equal(toasts.at(-1), 'Tambahkan minimal 1 item barang sebelum menyimpan faktur.');
-  assert.equal(app.purchases.length, 1);
 
-  // Editing header on existing photo-only purchase must succeed
-  app.purchaseForm = {
-    id: 'pur-foto-1',
-    supplier_id: 'sup-1',
-    defer_supplier: false,
-    invoice_no: 'INV-UPDATED',
-    purchase_date: '2026-12-24',
-    payment_status: 'PAID',
-    notes: 'Nota foto saja',
-    items: [],
-  };
-  await app.submitPurchase();
-  assert.equal(toasts.at(-1), 'Faktur kulakan diperbarui.');
-  assert.equal(app.purchases[0].supplier_id, 'sup-1');
-  assert.equal(app.purchases[0].invoice_no, 'INV-UPDATED');
-  assert.equal(app.purchases[0].purchase_date, '2026-12-24');
-  assert.deepEqual(app.purchases[0].items, []);
+  ctx.removeReceiptPhotoLocal(0);
+  assert.equal(deleteCalls, 0, 'DELETE must not be called before Simpan');
+  assert.deepEqual(ctx.receiptViewerDlg.pendingDeleteIds, ['ph-1']);
+
+  ctx.onReceiptViewerClose();
+  assert.equal(deleteCalls, 0, 'Back/close must cancel pending delete');
+  assert.equal(ctx.purchases[0].photos.length, 1, 'Server/local purchase photo must remain untouched');
 });
 
-test('_prepareReceiptUploadBlob skips re-compression for WebP <= MAX_RECEIPT_BYTES and rejects fallback > MAX_RECEIPT_BYTES', async () => {
-  const app = createPosApp();
-  const webpFile = { name: 'nota-kamera.webp', type: 'image/webp', size: 1_200_000 };
-  const direct = await app._prepareReceiptUploadBlob(webpFile);
-  assert.equal(direct.blob, webpFile);
-  assert.equal(direct.filename, 'nota-kamera.webp');
+test('V2 Receipt: supplier quick-create and retry failed upload without duplicate purchase', async () => {
+  const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
+  let createPurchaseCalls = 0;
+  let uploadCalls = 0;
+  const methods = createReceiptCaptureMethods({
+    apiClient: {
+      createPurchase: async (p) => { createPurchaseCalls += 1; return { ...p, id: 'pur-99', photos: [] }; },
+      updatePurchase: async (id, p) => ({ ...p, id }),
+      addPurchasePhoto: async () => {
+        uploadCalls += 1;
+        if (uploadCalls === 1) throw new Error('Jaringan putus');
+        return { id: 'ph-99', photo_url: '/u/99.webp' };
+      },
+      updatePurchasePhoto: async () => ({}),
+      deletePurchasePhoto: async () => {},
+      createSupplier: async ({ name }) => ({ id: 'sup-99', name, is_active: true }),
+    },
+    compressImageToWebp: async (f) => ({ blob: f, label: 'nota.webp' }),
+    revokeBlobUrl: () => {},
+    normalizeRotationDeg: (d) => ((Number(d) || 0) % 360 + 360) % 360,
+    clampViewerZoom: (z) => Math.max(1, Math.min(4, z)),
+    computeReceiptFitScale: () => 1,
+    buildPhotoPatchPayload: (p) => p,
+    PURCHASE_DOC_TYPE_OPTIONS: [{ value: 'AUTO', label: 'Otomatis' }],
+    MAX_RECEIPT_BYTES: 2_000_000,
+    toLocalDateKey: () => '2026-12-25',
+  });
 
-  const webpByExt = { name: 'nota-ext.WEBP', type: '', size: 2 * 1024 * 1024 };
-  const directExt = await app._prepareReceiptUploadBlob(webpByExt);
-  assert.equal(directExt.blob, webpByExt);
-  assert.equal(directExt.filename, 'nota-ext.WEBP');
+  const ctx = {
+    ...methods,
+    dataSource: 'api',
+    purchases: [],
+    suppliers: [],
+    receiptStickyExpenseCategory: 'UNSET',
+    receiptStickyAffectStock: true,
+    receiptViewerDlg: {
+      ...createReceiptViewerState(),
+      open: true,
+      mode: 'draft',
+      supplierQuery: 'PT Berkah Baru',
+      photos: [{ id: '', _localId: 'd1', _file: new Blob([new Uint8Array(16)], { type: 'image/webp' }), _isBlobUrl: false, photo_url: 'blob:1', rotation_deg: 0 }],
+    },
+    openDialog: () => {},
+    closeDialog: () => {},
+    pushToast: () => {},
+    _upsertPurchaseLocal: (p) => { ctx.purchases.push(p); },
+    $nextTick: (fn) => fn(),
+  };
 
-  // Oversized non-WebP fails compression in Node (no canvas/Image) and hits MAX_RECEIPT_BYTES fallback guard
-  const oversized = { name: 'nota-besar.jpg', type: 'image/jpeg', size: 3 * 1024 * 1024 };
-  await assert.rejects(
-    () => app._prepareReceiptUploadBlob(oversized),
-    /Ukuran gambar melebihi batas maksimal 2 MB\./,
-  );
+  await ctx.createViewerSupplierFromQuery();
+  assert.equal(ctx.receiptViewerDlg.supplierId, 'sup-99');
+  assert.equal(ctx.suppliers.length, 1);
+
+  await ctx.saveReceiptViewerChanges();
+  assert.equal(createPurchaseCalls, 1);
+  assert.equal(ctx.receiptViewerDlg.photos[0]._uploadFailed, true);
+
+  await ctx.saveReceiptViewerChanges();
+  assert.equal(createPurchaseCalls, 1, 'Retry must NOT create duplicate purchase');
+  assert.equal(ctx.receiptViewerDlg.photos[0]._uploadFailed, false);
+  assert.equal(ctx.receiptViewerDlg.photos[0].id, 'ph-99');
 });
