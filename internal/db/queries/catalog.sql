@@ -11,7 +11,21 @@ SELECT
     (SELECT COUNT(*)::bigint FROM product_units pu WHERE pu.tenant_id = $1) AS unit_count,
     (SELECT COALESCE(SUM(pu.retail_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_price_sum,
     (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count,
-    (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum
+    (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum,
+    (SELECT COUNT(*)::bigint
+     FROM purchase_items pi
+     JOIN purchases pu ON pu.id = pi.purchase_id AND pu.tenant_id = pi.tenant_id
+     WHERE pi.tenant_id = $1
+       AND pi.product_id IS NOT NULL
+       AND pu.status = 'COMPLETED'
+       AND pu.expense_category <> 'OPERASIONAL') AS receipt_item_count,
+    (SELECT COALESCE(MAX(pu.updated_at), TIMESTAMPTZ 'epoch')
+     FROM purchase_items pi
+     JOIN purchases pu ON pu.id = pi.purchase_id AND pu.tenant_id = pi.tenant_id
+     WHERE pi.tenant_id = $1
+       AND pi.product_id IS NOT NULL
+       AND pu.status = 'COMPLETED'
+       AND pu.expense_category <> 'OPERASIONAL') AS receipt_max_updated_at
 FROM products
 WHERE tenant_id = $1;
 
@@ -174,6 +188,53 @@ LEFT JOIN suppliers s
    AND s.tenant_id = pb.tenant_id
 WHERE pb.tenant_id = $1
   AND pb.product_id = $2;
+
+-- name: ListProductReceiptMetaByTenant :many
+SELECT DISTINCT ON (pi.product_id)
+    pi.product_id,
+    pu.id AS last_purchase_id,
+    pu.purchase_date AS last_purchase_date,
+    COALESCE(s.id::text, '')::text AS last_supplier_id,
+    COALESCE(s.name, '')::text AS last_supplier_name,
+    pi.unit_name AS last_receipt_unit,
+    pi.unit_cost AS last_receipt_unit_cost,
+    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+FROM purchase_items pi
+JOIN purchases pu
+    ON pu.id = pi.purchase_id
+   AND pu.tenant_id = pi.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = pu.supplier_id
+   AND s.tenant_id = pu.tenant_id
+WHERE pi.tenant_id = $1
+  AND pi.product_id IS NOT NULL
+  AND pu.status = 'COMPLETED'
+  AND pu.expense_category <> 'OPERASIONAL'
+ORDER BY pi.product_id, pu.purchase_date DESC, pu.created_at DESC, pi.id DESC;
+
+-- name: GetProductReceiptMetaByProduct :one
+SELECT
+    pi.product_id,
+    pu.id AS last_purchase_id,
+    pu.purchase_date AS last_purchase_date,
+    COALESCE(s.id::text, '')::text AS last_supplier_id,
+    COALESCE(s.name, '')::text AS last_supplier_name,
+    pi.unit_name AS last_receipt_unit,
+    pi.unit_cost AS last_receipt_unit_cost,
+    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+FROM purchase_items pi
+JOIN purchases pu
+    ON pu.id = pi.purchase_id
+   AND pu.tenant_id = pi.tenant_id
+LEFT JOIN suppliers s
+    ON s.id = pu.supplier_id
+   AND s.tenant_id = pu.tenant_id
+WHERE pi.tenant_id = $1
+  AND pi.product_id = $2
+  AND pu.status = 'COMPLETED'
+  AND pu.expense_category <> 'OPERASIONAL'
+ORDER BY pu.purchase_date DESC, pu.created_at DESC, pi.id DESC
+LIMIT 1;
 
 -- name: UpsertProductBatch :one
 INSERT INTO product_batches (

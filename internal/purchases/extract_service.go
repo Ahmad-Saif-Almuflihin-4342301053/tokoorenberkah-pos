@@ -280,6 +280,150 @@ func (s *Service) TriggerPurchaseExtraction(
 	return job, nil
 }
 
+// BackfillCandidate describes a purchase with photos eligible for CLI backfill extraction.
+type BackfillCandidate struct {
+	TenantID        pgtype.UUID
+	PurchaseID      pgtype.UUID
+	PhotoCount      int
+	LatestStatus    string
+	PurchaseDate    string
+	ExpenseCategory string
+}
+
+// ListBackfillCandidates lists purchases that have at least one uploaded photo.
+// When onlyUnextracted is true, purchases with an active or completed extraction
+// (QUEUED, PROCESSING, READY_REVIEW, APPLIED) are excluded.
+func (s *Service) ListBackfillCandidates(
+	ctx context.Context,
+	limit int,
+	onlyUnextracted bool,
+) ([]BackfillCandidate, error) {
+	query := `
+		SELECT
+			p.tenant_id,
+			p.id,
+			COUNT(pp.id)::int AS photo_count,
+			COALESCE((
+				SELECT pe.status
+				FROM purchase_extractions pe
+				WHERE pe.tenant_id = p.tenant_id AND pe.purchase_id = p.id
+				ORDER BY pe.created_at DESC, pe.id DESC
+				LIMIT 1
+			), '') AS latest_status,
+			TO_CHAR(p.purchase_date, 'YYYY-MM-DD') AS purchase_date,
+			p.expense_category
+		FROM purchases p
+		JOIN purchase_photos pp
+		  ON pp.purchase_id = p.id AND pp.tenant_id = p.tenant_id
+		WHERE ($1::boolean = FALSE OR NOT EXISTS (
+			SELECT 1
+			FROM purchase_extractions pe
+			WHERE pe.tenant_id = p.tenant_id
+			  AND pe.purchase_id = p.id
+			  AND pe.status IN ('QUEUED', 'PROCESSING', 'READY_REVIEW', 'APPLIED')
+		))
+		GROUP BY p.tenant_id, p.id, p.purchase_date, p.expense_category, p.created_at
+		ORDER BY p.created_at ASC, p.id ASC
+	`
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if limit > 0 {
+		rows, err = s.pool.Query(ctx, query+" LIMIT $2", onlyUnextracted, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, query, onlyUnextracted)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list backfill candidates: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]BackfillCandidate, 0)
+	for rows.Next() {
+		var c BackfillCandidate
+		if err := rows.Scan(
+			&c.TenantID,
+			&c.PurchaseID,
+			&c.PhotoCount,
+			&c.LatestStatus,
+			&c.PurchaseDate,
+			&c.ExpenseCategory,
+		); err != nil {
+			return nil, fmt.Errorf("scan backfill candidate: %w", err)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate backfill candidates: %w", err)
+	}
+	return out, nil
+}
+
+// RunExtractionSync queues, claims, and executes a single purchase extraction synchronously.
+// Intended for controlled CLI backfill without spawning background web worker goroutines.
+func (s *Service) RunExtractionSync(
+	ctx context.Context,
+	tenantID, purchaseID pgtype.UUID,
+) (PurchaseExtractionDTO, error) {
+	if s.extractor == nil || s.extractor.client == nil {
+		return PurchaseExtractionDTO{}, ErrExtractionDisabled
+	}
+	reader, ok := s.store.(storage.Reader)
+	if !ok || reader == nil {
+		return PurchaseExtractionDTO{}, ErrStorageUnavailable
+	}
+	if _, err := s.loadPurchaseForExtract(ctx, tenantID, purchaseID); err != nil {
+		return PurchaseExtractionDTO{}, err
+	}
+	photoMetas, err := s.loadPhotoMetas(ctx, tenantID, purchaseID)
+	if err != nil {
+		return PurchaseExtractionDTO{}, err
+	}
+	if len(photoMetas) == 0 {
+		return PurchaseExtractionDTO{}, ErrNoPurchasePhotos
+	}
+	if len(photoMetas) > maxExtractionPages {
+		return PurchaseExtractionDTO{}, fmt.Errorf("jumlah foto melebihi batas maksimal %d halaman", maxExtractionPages)
+	}
+	fingerprint := computePhotosFingerprint(photoMetas)
+
+	if err := s.expireStaleForPurchase(ctx, tenantID, purchaseID); err != nil {
+		slog.Warn("expire stale extraction failed", "purchase_id", purchaseID.String(), "err", err)
+	}
+
+	queued, _, err := s.insertQueuedExtraction(ctx, tenantID, purchaseID, pgtype.UUID{}, fingerprint)
+	if err != nil {
+		return PurchaseExtractionDTO{}, err
+	}
+
+	var jobID pgtype.UUID
+	if err := jobID.Scan(queued.ID); err != nil {
+		return PurchaseExtractionDTO{}, fmt.Errorf("parse queued job id: %w", err)
+	}
+	var pagesJSON []byte
+	err = s.pool.QueryRow(ctx, `
+		UPDATE purchase_extractions
+		SET status = 'PROCESSING',
+		    lease_expires_at = NOW() + INTERVAL '5 minutes',
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'QUEUED'
+		RETURNING pages_json
+	`, jobID).Scan(&pagesJSON)
+	if err != nil {
+		return PurchaseExtractionDTO{}, fmt.Errorf("claim backfill job: %w", err)
+	}
+
+	s.processClaimedJob(ctx, reader, claimedExtractionJob{
+		ID:         jobID,
+		TenantID:   tenantID,
+		PurchaseID: purchaseID,
+		PagesJSON:  pagesJSON,
+	})
+
+	return s.GetLatestPurchaseExtraction(ctx, tenantID, purchaseID)
+}
+
 // GetLatestPurchaseExtraction returns the newest extraction job for a purchase.
 // includeRaw defaults to false unless explicitly requested via ?include_raw=1.
 func (s *Service) GetLatestPurchaseExtraction(
