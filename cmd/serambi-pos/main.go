@@ -69,8 +69,14 @@ func main() {
 			os.Exit(1)
 		}
 
+	case "extract-recheck":
+		if err := runExtractRecheck(ctx, cfg, logger, os.Args[2:]); err != nil {
+			logger.Error("extract-recheck failed", "err", err)
+			os.Exit(1)
+		}
+
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (expected: serve | migrate | seed-demo | extract-backfill)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (expected: serve | migrate | seed-demo | extract-backfill | extract-recheck)\n", cmd)
 		os.Exit(2)
 	}
 }
@@ -332,6 +338,38 @@ feedLoop:
 		"failed", failed.Load(),
 	)
 	return ctx.Err()
+}
+
+func runExtractRecheck(ctx context.Context, cfg config.Config, logger *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("extract-recheck", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", true, "print diffs without modifying database")
+	apply := fs.Bool("apply", false, "write recalculated tax_mode and totals to purchase_extractions")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	doApply := *apply
+	purchasesSvc := purchases.NewService(pool, nil)
+	diffs, scanned, err := purchasesSvc.RecheckReadyReviewExtractions(ctx, doApply)
+	if err != nil {
+		return err
+	}
+	for _, d := range diffs {
+		fmt.Println(purchases.FormatRecheckDiff(d))
+	}
+	logger.Info("extract-recheck completed",
+		"scanned", scanned,
+		"changed", len(diffs),
+		"dry_run", *dryRun && !doApply,
+		"applied", doApply,
+	)
+	return nil
 }
 
 func initMediaStorage(cfg config.Config) (storage.Store, http.Handler, storage.Presigner, time.Duration, error) {
