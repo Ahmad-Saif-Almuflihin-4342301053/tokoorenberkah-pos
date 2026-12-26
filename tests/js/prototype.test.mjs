@@ -2271,8 +2271,12 @@ test('Kulakan & Supplier: triage queue flow and local supplier CRUD', async () =
   const initialNeeds = app.needsSupplierCount;
   assert.ok(initialNeeds >= 2);
 
-  // Open triage queue
+  // Open triage queue (F3b: openSupplierTriage redirects to Olah Nota; legacy queue stays testable)
+  let redirectedPurchase = null;
+  app.openAiReviewForPurchase = (p) => { redirectedPurchase = p; };
   app.openSupplierTriage();
+  assert.ok(redirectedPurchase && redirectedPurchase.status === 'NEEDS_SUPPLIER', 'openSupplierTriage harus mengarahkan ke Olah Nota');
+  app._legacyOpenSupplierTriageUnused();
   assert.equal(app.triageQueue.length, initialNeeds);
   assert.equal(app.triageIndex, 0);
   const firstId = app.currentTriagePurchase.id;
@@ -2391,21 +2395,9 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   const qcTag = html.match(/<dialog x-ref="quickCheckDialog"[^>]*>/);
   assert.ok(qcTag && qcTag[0].includes("@close=\"closeComboMenu('qc-unit'); closeComboMenu('qc-rack'); resetQuickCheckState()\""));
 
-  // 6. purchaseDialog uses activeProducts, formatMoneyInput on pdi-cost, @close reset, and locks items when editing
-  const pDlg = html.match(/<dialog x-ref="purchaseDialog"[\s\S]*?<\/dialog>/);
-  assert.ok(pDlg, 'purchaseDialog must exist');
-  assert.ok(pDlg[0].includes('@close="closePurchaseDialog()"'));
-  assert.ok(pDlg[0].includes('x-for="prod in activeProducts"'));
-  assert.ok(!pDlg[0].includes('x-for="prod in products"'));
-  const pdiCost = pDlg[0].match(/<input[\s\S]*?id="pdi-cost"[\s\S]*?>/);
-  assert.ok(pdiCost, 'pdi-cost input must exist');
-  assert.ok(pdiCost[0].includes('type="text"'));
-  assert.ok(pdiCost[0].includes("formatMoneyInput(purchaseDraftItem, 'unit_cost', $event)"));
-  assert.ok(pDlg[0].includes('x-show="!purchaseForm.id"'));
-
-  // 7. supplierTriageDialog also has @close cleanup
-  const triageTag = html.match(/<dialog x-ref="supplierTriageDialog"[^>]*>/);
-  assert.ok(triageTag && triageTag[0].includes('@close="closeSupplierTriage()"'));
+  // 6 & 7. Sesi F3b: purchaseDialog & supplierTriageDialog dipensiunkan ke Olah Nota (aiReviewDialog)
+  assert.ok(!html.includes('x-ref="purchaseDialog"'), 'purchaseDialog harus dipensiunkan ke Olah Nota');
+  assert.ok(!html.includes('x-ref="supplierTriageDialog"'), 'supplierTriageDialog harus dipensiunkan ke Olah Nota');
 
   // 8. Pelanggan & Harga places Harga Khusus Barang Tertentu before collapsible Aturan Harga Massal
   const custTab = html.match(/<template x-if="can\('can_edit_prices'\) && activeTab === 'pelanggan'">[\s\S]*?<\/section>\s*<\/template>/);
@@ -2433,12 +2425,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   app.selectEditCustomer('c-sppg');
   assert.equal(app.customerMassRuleOpen, true);
 
-  // 10. Batch 1 polish: searchable+creatable supplier combobox in purchaseDialog, default qty='1' in stockIn, and Edit Barang sets is_audited=true
-  assert.ok(pDlg[0].includes('id="pf-supplier"'));
-  assert.ok(pDlg[0].includes('purchaseSupplierQuery'));
-  assert.ok(pDlg[0].includes('createPurchaseSupplierFromQuery()'));
-  assert.ok(!pDlg[0].includes('<select\n                      id="pf-supplier"'));
-
+  // 10. Batch 1 polish: default qty='1' in stockIn and Edit Barang sets is_audited=true
   await app.loadPurchasesModule();
   app.openPurchaseDialog();
   app.purchaseSupplierQuery = 'Toko Baru Uji';
@@ -2462,8 +2449,6 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
   // 11. P0 avatar drawer fix + redundant buttons removed + inline new unit in stockIn
   const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'web/static/js/app.js'), 'utf8');
   assert.ok(!appSrc.includes('attachDialogFallbacks('), 'Dead attachDialogFallbacks call must be removed');
-  assert.ok(!pDlg[0].includes('>Tutup</button>'), 'purchaseDialog should not have redundant Tutup button');
-  assert.ok(!pDlg[0].includes('>Batal</button>'), 'purchaseDialog should not have redundant Batal button');
   assert.ok(!supplierTab[0].includes('>Menu</button>'), 'supplier tab should not have redundant Menu button');
   assert.ok(!supplierTab[0].includes('>Batal</button>'), 'supplier tab should not have redundant Batal button');
 
@@ -3086,7 +3071,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227d') && html.includes('app.js?v=20261227d'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3177,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227d') && html.includes('app.js?v=20261227d'));
+  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3202,7 +3187,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227d');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227e');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3295,7 +3280,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227d') && html.includes('app.js?v=20261227d'));
+  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3304,7 +3289,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
   assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
 
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227d');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227e');
   const app = createPosApp();
   app.role = 'OWNER';
   app.dataSource = 'api';
@@ -3457,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227d') && html.includes('app.js?v=20261227d'));
+  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3472,4 +3457,116 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.ok(!aiHtml.includes('clearAiReviewSupplier()'), 'Teks merah Hapus × melayang harus dihapus');
   assert.equal((aiHtml.match(/splitAiReviewDocuments\(\)/g) || []).length, 1, 'Hanya boleh ada 1 tombol Pisah Jadi N Nota');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Foto & Info Nota harus di-mask untuk Clarity');
+});
+
+test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, error 409, estafet Simpan & Lanjut, pensiun dialog kembar', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const {
+    buildAiCommitPayload,
+    formatAiCommitErrorMessage,
+    createAiReviewState,
+    createReceiptCaptureMethods,
+  } = await import('../../web/static/js/receiptCapture.js');
+
+  // (e) Pensiun dialog kembar & keutuhan Olah Nota
+  assert.ok(!html.includes('x-ref="purchaseDialog"'), 'purchaseDialog harus sudah dihapus');
+  assert.ok(!html.includes('x-ref="supplierTriageDialog"'), 'supplierTriageDialog harus sudah dihapus');
+  const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(aiMatch, 'aiReviewDialog harus ada');
+  const aiHtml = aiMatch[0];
+  assert.ok(!aiHtml.includes('createAiProductFromRow'), 'Tombol + Baru non-atomik harus dihapus dari Olah Nota');
+  assert.ok(!aiHtml.includes('row.match_suggestions'), 'Pil saran barang harus dihapus dari Olah Nota');
+  assert.ok(aiHtml.includes('Nama Barang di Toko'), 'Combobox Nama Barang di Toko harus ada');
+  assert.ok(aiHtml.includes('Simpan &amp; Lanjut Nota '), 'Tombol estafet Simpan & Lanjut Nota X/N harus ada');
+  assert.ok(aiHtml.includes('use_line_total_for_hpp'), 'Opsi hitung HPP dari Total Bayar Baris harus ada');
+  assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
+  assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
+  assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
+  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
+
+  // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
+  const draft = {
+    ...createAiReviewState(),
+    purchaseId: 'pur-b2',
+    intentMode: 'NEW',
+    affectStock: true,
+    header: { supplier_id: 'sup-1', invoice_no: 'INV-1', purchase_date: '2026-12-27' },
+    items: [
+      {
+        _key: 'i1',
+        raw_name: 'TEPUNG TERIGU BAL',
+        product_id: '',
+        product_query: 'Tepung Terigu Curah',
+        base_unit: 'BAL',
+        unit_name: 'BAL',
+        rack_location: 'RAK C2',
+        qty: 1,
+        effective_hpp: 10210.3333,
+        use_line_total_for_hpp: true,
+        line_total: 10210,
+        units: [
+          { unit: 'BAL', conversion: '1', retail_price: '0' },
+          { unit: 'KG', conversion: '0,25', retail_price: '3.500', wholesale_min_qty: '4', wholesale_price: '3.250' },
+        ],
+      },
+    ],
+  };
+  const payload = buildAiCommitPayload(draft, '2026-12-27');
+  assert.equal(payload.items[0].product_name, 'Tepung Terigu Curah');
+  assert.equal(payload.items[0].base_unit, 'BAL');
+  assert.equal(payload.items[0].rack_location, 'RAK C2');
+  assert.equal(payload.items[0].unit_cost, 10210.3333);
+  assert.equal(payload.items[0].use_line_total_for_hpp, true);
+  assert.equal(payload.items[0].subtotal, 10210);
+  assert.equal(payload.items[0].units[0].retail_price, 0, 'retail_price=0 diizinkan (Q1)');
+  assert.equal(payload.items[0].units[1].conversion, 0.25);
+  assert.equal(payload.items[0].units[1].wholesale_min_qty, 4);
+  assert.equal(payload.items[0].units[1].wholesale_price, 3250);
+
+  // (c) Error 409/403 Bahasa Indonesia
+  assert.match(formatAiCommitErrorMessage({ status: 409, code: 'purchase_already_committed' }), /sudah disimpan/i);
+  assert.match(formatAiCommitErrorMessage({ status: 409, code: 'unit_has_customer_prices' }), /harga kontrak pelanggan/i);
+  assert.match(formatAiCommitErrorMessage({ status: 409, code: 'product_in_active_opname' }), /opname aktif/i);
+  assert.match(formatAiCommitErrorMessage({ status: 403 }), /Owner atau Manager/i);
+
+  // (d) Simpan & Lanjut Nota X/N + refresh katalog
+  let catalogRefreshed = false;
+  let openedNextId = '';
+  const methods = createReceiptCaptureMethods({
+    apiClient: {
+      commitPurchase: async () => ({ purchase: { id: 'pur-1', status: 'COMPLETED' } }),
+    },
+    normalizeRotationDeg: (d) => d,
+    compressImageFile: async () => ({}),
+    toLocalDateKey: () => '2026-12-27',
+  });
+  const ctx = {
+    dataSource: 'api',
+    purchases: [{ id: 'pur-1', status: 'DRAFT' }],
+    aiExtractionsByPurchaseId: {},
+    _productsEtag: 'old-etag',
+    aiReviewDlg: {
+      ...draft,
+      purchaseId: 'pur-1',
+      siblings: [
+        { id: 'pur-1', index: 1, total: 2, supplier_name: 'PT A' },
+        { id: 'pur-2', index: 2, total: 2, supplier_name: 'PT B' },
+      ],
+    },
+    _upsertPurchaseLocal() {},
+    async syncApiCatalogAndCustomers() { catalogRefreshed = true; },
+    async openAiReviewForPurchase(id) { openedNextId = id; },
+    closeAiReview() {},
+    pushToast() {},
+  };
+  Object.defineProperty(ctx, 'olahNotaNextSibling', {
+    get: Object.getOwnPropertyDescriptor(methods, 'olahNotaNextSibling').get,
+  });
+  ctx.validateAiReview = methods.validateAiReview.bind(ctx);
+  ctx.submitAiReviewCommit = methods.submitAiReviewCommit.bind(ctx);
+  await ctx.submitAiReviewCommit({ continueNext: true });
+  assert.equal(catalogRefreshed, true, 'Katalog harus di-refresh setelah commit sukses');
+  assert.equal(ctx._productsEtag, '');
+  assert.equal(openedNextId, 'pur-2', 'Simpan & Lanjut harus membuka sibling berikutnya');
 });

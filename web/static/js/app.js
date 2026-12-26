@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227d';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227e';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261227d';
+} from './receiptCapture.js?v=20261227e';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -8971,6 +8971,13 @@ export function createPosApp() {
     },
 
     openPurchaseDialog(purchase = null) {
+      if (purchase && purchase.id) {
+        return this.openAiReviewForPurchase(purchase);
+      }
+      return this.openManualOlahNota();
+    },
+
+    _legacyOpenPurchaseDialogUnused(purchase = null) {
       revokeBlobUrl(this.purchaseForm?.receipt_preview_url);
       if (purchase && purchase.id) {
         const items = Array.isArray(purchase.items)
@@ -9290,6 +9297,15 @@ export function createPosApp() {
     },
 
     openSupplierTriage() {
+      const first = (this.purchases || []).find((p) => p && (p.status === 'NEEDS_SUPPLIER' || !p.supplier_id));
+      if (!first) {
+        this.pushToast('Semua faktur sudah memiliki supplier.');
+        return;
+      }
+      return this.openAiReviewForPurchase(first);
+    },
+
+    _legacyOpenSupplierTriageUnused() {
       const queue = (this.purchases || []).filter((p) => p && p.status === 'NEEDS_SUPPLIER');
       if (queue.length === 0) {
         this.pushToast('Semua faktur sudah memiliki supplier.');
