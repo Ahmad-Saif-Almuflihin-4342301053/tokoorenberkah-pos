@@ -473,14 +473,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						}
 						updated, err := deps.Catalog.UpdateProduct(r.Context(), p.TenantID, p.UserID, prodID, p.Role, body)
 						if err != nil {
-							switch {
-							case errors.Is(err, catalog.ErrProductNotFound):
-								writeError(w, http.StatusNotFound, "product_not_found", err.Error())
-							case errors.Is(err, catalog.ErrDuplicateSKU):
-								writeError(w, http.StatusConflict, "duplicate_sku", err.Error())
-							default:
-								writeError(w, http.StatusBadRequest, "update_product_failed", err.Error())
-							}
+							writeCatalogError(w, "update_product_failed", err)
 							return
 						}
 						writeJSON(w, http.StatusOK, updated)
@@ -542,18 +535,14 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 							return
 						}
 						var body catalog.QuickEditInput
-						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+						if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil {
 							writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
 							return
 						}
 						source := strings.TrimSpace(r.URL.Query().Get("source"))
 						updated, err := deps.Catalog.QuickEditProduct(r.Context(), p.TenantID, p.UserID, prodID, body, source)
 						if err != nil {
-							if errors.Is(err, catalog.ErrProductNotFound) {
-								writeError(w, http.StatusNotFound, "product_not_found", err.Error())
-								return
-							}
-							writeError(w, http.StatusBadRequest, "quick_edit_failed", err.Error())
+							writeCatalogError(w, "quick_edit_failed", err)
 							return
 						}
 						writeJSON(w, http.StatusOK, updated)
@@ -1251,4 +1240,19 @@ func etagMatches(ifNoneMatch, etag string) bool {
 		}
 	}
 	return false
+}
+
+func writeCatalogError(w http.ResponseWriter, defaultCode string, err error) {
+	switch {
+	case errors.Is(err, catalog.ErrProductNotFound):
+		writeError(w, http.StatusNotFound, "product_not_found", err.Error())
+	case errors.Is(err, catalog.ErrDuplicateSKU):
+		writeError(w, http.StatusConflict, "duplicate_sku", err.Error())
+	case errors.Is(err, catalog.ErrUnitHasCustomerPrices):
+		writeError(w, http.StatusConflict, "unit_has_customer_prices", err.Error())
+	case errors.Is(err, catalog.ErrProductInActiveOpname):
+		writeError(w, http.StatusConflict, "product_in_active_opname", err.Error())
+	default:
+		writeError(w, http.StatusBadRequest, defaultCode, err.Error())
+	}
 }

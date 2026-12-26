@@ -30,6 +30,8 @@ var (
 	ErrBatchChangeReason       = errors.New("alasan perubahan batch wajib diisi")
 	ErrBatchRemoveBlocked      = errors.New("batch yang masih bersisa, terhubung faktur, atau pernah terjual tidak boleh dihapus")
 	ErrBatchCostZeroNeedsOwner = errors.New("HPP batch tidak boleh diubah menjadi nol tanpa izin owner")
+	ErrUnitHasCustomerPrices   = errors.New("satuan masih memiliki harga khusus pelanggan aktif dan tidak dapat dihapus")
+	ErrProductInActiveOpname   = errors.New("satuan dasar tidak dapat diubah karena barang sedang dalam sesi stok opname aktif")
 )
 
 // UnitPayload matches the frontend product unit JSON structure.
@@ -150,14 +152,19 @@ type ProductFieldChangeView struct {
 }
 
 // QuickEditInput is the payload for the "Cek Cepat Barang" quick edit:
-// perbaiki HPP/modal, harga jual (satuan terpilih), dan stok saat ini.
+// perbaiki HPP/modal, stok, rak, status aktif, serta multi-satuan penuh
+// (harga ecer/grosir dan perpindahan satuan dasar yang aman).
 type QuickEditInput struct {
-	UnitName    string  `json:"unit_name"`
-	CostPrice   float64 `json:"cost_price"`
-	RetailPrice int64   `json:"retail_price"`
-	Stock       float64 `json:"stock"`
-	Rack        string  `json:"rack"`
-	IsActive    *bool   `json:"is_active"`
+	UnitName                 string        `json:"unit_name"`
+	CostPrice                float64       `json:"cost_price"`
+	RetailPrice              int64         `json:"retail_price"`
+	Stock                    float64       `json:"stock"`
+	Rack                     string        `json:"rack"`
+	IsActive                 *bool         `json:"is_active"`
+	Name                     string        `json:"name,omitempty"`
+	BaseUnit                 string        `json:"base_unit,omitempty"`
+	BaseUnitConversionFactor float64       `json:"base_unit_conversion_factor,omitempty"`
+	Units                    []UnitPayload `json:"units,omitempty"`
 }
 
 // SaveProductInput covers both CreateProduct and UpdateProduct payloads.
@@ -362,9 +369,11 @@ func (s *Service) ProductsETag(ctx context.Context, tenantID pgtype.UUID, role s
 	if isManagementRole(role) {
 		prefix = "mgmt"
 	}
-	raw := fmt.Sprintf("v4|%s|%d|%d|%s|%d|%s|%d|%s|%d|%d",
+	raw := fmt.Sprintf("v5|%s|%d|%d|%s|%d|%s|%s|%s|%s|%d|%s|%d|%d",
 		prefix, fp.ProductCount, fingerprintUnixNano(fp.MaxUpdatedAt),
 		formatNum(fp.StockSum, 3), fp.UnitCount, formatNum(fp.UnitPriceSum, 0),
+		formatNum(fp.UnitWholesalePriceSum, 0), formatNum(fp.UnitWholesaleMinQtySum, 3),
+		formatNum(fp.UnitConversionSum, 3),
 		fp.BatchCount, formatNum(fp.BatchQtySum, 3),
 		fp.ReceiptItemCount, fingerprintUnixNano(fp.ReceiptMaxUpdatedAt))
 	sum := sha256.Sum256([]byte(raw))
@@ -548,8 +557,7 @@ func (s *Service) UpdateProduct(ctx context.Context, tenantID, actorID, productI
 	costPrice := in.CostPrice
 	var convertedBatches []sqlc.ProductBatch
 	if isBaseConversion {
-		stock, costPrice = applyBaseUnitConversionToProduct(existing, convFactor)
-		convertedBatches, stock, err = convertExistingBatches(ctx, q, tenantID, productID, convFactor, stock)
+		convertedBatches, stock, costPrice, err = convertProductBaseUnitTx(ctx, q, tenantID, productID, existing, convFactor)
 		if err != nil {
 			return ProductOwnerView{}, err
 		}
@@ -707,220 +715,6 @@ func recordProductFieldChanges(
 
 func formatNum(n pgtype.Numeric, prec int) string {
 	return strconv.FormatFloat(db.FloatFromNumeric(n), 'f', prec, 64)
-}
-
-// quickEditSources maps the allowed source_context values of Cek Cepat Barang.
-var quickEditSources = map[string]bool{
-	"pos_quick_edit":          true,
-	"qr_order_quick_edit":     true,
-	"gacha_quick_edit":        true,
-	"stock_in_quick_edit":     true,
-	"product_edit_quick_edit": true,
-	"pos_cart_quick_edit":     true,
-}
-
-// QuickEditProduct runs the "Cek Cepat Barang" flow in one atomic transaction:
-// updates HPP/modal, harga jual (satuan terpilih), dan stok saat ini; logs the
-// diff of each changed field to product_field_changes with actor_id and
-// source_context; records an ADJUSTMENT stock movement when the stock changes;
-// and marks the product is_audited=true, audited_at=NOW(), audited_by=actor.
-func (s *Service) QuickEditProduct(
-	ctx context.Context,
-	tenantID, actorID, productID pgtype.UUID,
-	in QuickEditInput,
-	sourceContext string,
-) (ProductOwnerView, error) {
-	source := strings.TrimSpace(sourceContext)
-	if !quickEditSources[source] {
-		source = "pos_quick_edit"
-	}
-	if in.CostPrice < 0 {
-		return ProductOwnerView{}, errors.New("HPP/modal tidak boleh negatif")
-	}
-	stock := math.Max(0, roundQty3(in.Stock))
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return ProductOwnerView{}, fmt.Errorf("begin quick edit: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	q := s.queries.WithTx(tx)
-
-	existing, err := q.LockProductByID(ctx, sqlc.LockProductByIDParams{
-		ID:       productID,
-		TenantID: tenantID,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ProductOwnerView{}, ErrProductNotFound
-		}
-		return ProductOwnerView{}, fmt.Errorf("lock product: %w", err)
-	}
-
-	units, err := q.ListProductUnitsByProduct(ctx, sqlc.ListProductUnitsByProductParams{
-		TenantID:  tenantID,
-		ProductID: productID,
-	})
-	if err != nil {
-		return ProductOwnerView{}, fmt.Errorf("list product units: %w", err)
-	}
-
-	// Harga jual diterapkan pada satuan yang diminta (default: satuan dasar).
-	unitIdx, err := resolveQuickEditUnit(units, in.UnitName)
-	if err != nil {
-		return ProductOwnerView{}, err
-	}
-
-	newCost := roundCost4(in.CostPrice)
-	if _, err := q.UpdateProductStockAndCost(ctx, sqlc.UpdateProductStockAndCostParams{
-		ID:           productID,
-		TenantID:     tenantID,
-		CurrentStock: db.NumericFromFloat(stock, 3),
-		CostPrice:    db.NumericFromFloat(newCost, 4),
-	}); err != nil {
-		return ProductOwnerView{}, fmt.Errorf("update stock & cost: %w", err)
-	}
-
-	logProductFieldChange(ctx, q, tenantID, productID, actorID, "cost_price",
-		formatNum(existing.CostPrice, 4), formatNum(db.NumericFromFloat(newCost, 4), 4), source)
-	logProductFieldChange(ctx, q, tenantID, productID, actorID, "current_stock",
-		formatNum(existing.CurrentStock, 3), formatNum(db.NumericFromFloat(stock, 3), 3), source)
-
-	if err := applyQuickEditRetailPrice(ctx, q, tenantID, actorID, productID, units, unitIdx, in.RetailPrice, source); err != nil {
-		return ProductOwnerView{}, err
-	}
-
-	if oldStock := db.FloatFromNumeric(existing.CurrentStock); math.Abs(stock-oldStock) > 0.0001 {
-		if _, err := q.InsertStockMovement(ctx, sqlc.InsertStockMovementParams{
-			TenantID:     tenantID,
-			ProductID:    productID,
-			MovementType: "ADJUSTMENT",
-			QtyDelta:     db.NumericFromFloat(roundQty3(stock-oldStock), 3),
-			UnitCost:     db.NumericFromFloat(newCost, 4),
-			Reason:       "Cek Cepat Barang (" + source + ")",
-			CreatedBy:    actorID,
-		}); err != nil {
-			return ProductOwnerView{}, fmt.Errorf("insert stock movement: %w", err)
-		}
-	}
-
-	batchRows, err := q.ListProductBatchesByProduct(ctx, sqlc.ListProductBatchesByProductParams{
-		TenantID:  tenantID,
-		ProductID: productID,
-	})
-	if err != nil {
-		return ProductOwnerView{}, fmt.Errorf("list batches: %w", err)
-	}
-	if existing.TrackExpiry || len(batchRows) > 0 {
-		if err := reconcileBatchesToStock(ctx, q, tenantID, productID, batchRows, stock, newCost); err != nil {
-			return ProductOwnerView{}, err
-		}
-	}
-
-	if err := applyQuickEditMeta(ctx, q, tenantID, actorID, productID, existing, in, source); err != nil {
-		return ProductOwnerView{}, err
-	}
-
-	if _, err := q.MarkProductAudited(ctx, sqlc.MarkProductAuditedParams{
-		ID:        productID,
-		TenantID:  tenantID,
-		IsAudited: true,
-		AuditedBy: actorID,
-	}); err != nil {
-		return ProductOwnerView{}, fmt.Errorf("mark audited: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return ProductOwnerView{}, fmt.Errorf("commit quick edit: %w", err)
-	}
-	return s.findOwnerProduct(ctx, tenantID, productID)
-}
-
-// resolveQuickEditUnit returns the index of the selling unit targeted by Cek
-// Cepat Barang; -1 means the product has no unit rows. A requested unit that is
-// not registered is rejected so the retail price never lands on another unit.
-func resolveQuickEditUnit(units []sqlc.ProductUnit, requestedRaw string) (int, error) {
-	requested := normalizeUnitName(requestedRaw)
-	if requested == "" {
-		if len(units) > 0 {
-			return 0, nil
-		}
-		return -1, nil
-	}
-	// Produk lama tanpa baris satuan: cek HPP/stok tetap jalan, harga jual dilewati.
-	if len(units) == 0 {
-		return -1, nil
-	}
-	for i := range units {
-		if normalizeUnitName(units[i].UnitName) == requested {
-			return i, nil
-		}
-	}
-	return -1, fmt.Errorf("satuan %q belum terdaftar untuk barang ini", requestedRaw)
-}
-
-// applyQuickEditRetailPrice updates the retail price of the targeted unit and
-// logs the change to product_field_changes.
-func applyQuickEditRetailPrice(
-	ctx context.Context,
-	q *sqlc.Queries,
-	tenantID, actorID, productID pgtype.UUID,
-	units []sqlc.ProductUnit,
-	unitIdx int,
-	retailPrice int64,
-	source string,
-) error {
-	if unitIdx < 0 || retailPrice <= 0 || retailPrice == units[unitIdx].RetailPrice {
-		return nil
-	}
-	if err := q.UpdateProductUnitRetailPrice(ctx, sqlc.UpdateProductUnitRetailPriceParams{
-		ID:          units[unitIdx].ID,
-		TenantID:    tenantID,
-		ProductID:   productID,
-		RetailPrice: retailPrice,
-	}); err != nil {
-		return fmt.Errorf("update unit retail price: %w", err)
-	}
-	logProductFieldChange(ctx, q, tenantID, productID, actorID,
-		"retail_price:"+normalizeUnitName(units[unitIdx].UnitName),
-		strconv.FormatInt(units[unitIdx].RetailPrice, 10), strconv.FormatInt(retailPrice, 10), source)
-	return nil
-}
-
-// applyQuickEditMeta persists the optional rak & status arsip from Cek Cepat
-// Barang and logs each changed field to product_field_changes.
-func applyQuickEditMeta(
-	ctx context.Context,
-	q *sqlc.Queries,
-	tenantID, actorID, productID pgtype.UUID,
-	existing sqlc.Product,
-	in QuickEditInput,
-	source string,
-) error {
-	if rack := strings.TrimSpace(in.Rack); rack != "" && rack != existing.RackLocation {
-		if err := q.UpdateProductRack(ctx, sqlc.UpdateProductRackParams{
-			ID:           productID,
-			TenantID:     tenantID,
-			RackLocation: rack,
-		}); err != nil {
-			return fmt.Errorf("update rack: %w", err)
-		}
-		logProductFieldChange(ctx, q, tenantID, productID, actorID,
-			"rack_location", existing.RackLocation, rack, source)
-	}
-
-	if in.IsActive != nil && *in.IsActive != existing.IsActive {
-		if err := q.SetProductActive(ctx, sqlc.SetProductActiveParams{
-			ID:       productID,
-			TenantID: tenantID,
-			IsActive: *in.IsActive,
-		}); err != nil {
-			return fmt.Errorf("set product active: %w", err)
-		}
-		logProductFieldChange(ctx, q, tenantID, productID, actorID,
-			"is_active", strconv.FormatBool(existing.IsActive), strconv.FormatBool(*in.IsActive), source)
-	}
-	return nil
 }
 
 // ListProductFieldChanges returns the field-change history of one product
@@ -1577,6 +1371,31 @@ func (s *Service) toBatchOwnerView(b sqlc.ProductBatch, meta batchOwnerMeta) Bat
 	return view
 }
 
+func validateUnitWholesale(u UnitPayload) error {
+	if u.WholesalePrice != nil && *u.WholesalePrice < 0 {
+		return fmt.Errorf("harga grosir satuan %s tidak boleh negatif", u.Unit)
+	}
+	if u.WholesaleMinQty != nil && *u.WholesaleMinQty < 0 {
+		return fmt.Errorf("minimal qty grosir satuan %s tidak boleh negatif", u.Unit)
+	}
+	if u.WholesalePrice != nil && *u.WholesalePrice > 0 && (u.WholesaleMinQty == nil || *u.WholesaleMinQty <= 0) {
+		return fmt.Errorf("minimal qty grosir satuan %s harus > 0 bila harga grosir diisi", u.Unit)
+	}
+	return nil
+}
+
+func validateSingleUnit(u UnitPayload) (UnitPayload, error) {
+	name := strings.ToUpper(strings.TrimSpace(u.Unit))
+	if name == "" || u.Conversion <= 0 || u.RetailPrice < 0 {
+		return UnitPayload{}, errors.New("nama satuan, konversi > 0, dan harga jual valid wajib diisi")
+	}
+	u.Unit = name
+	if err := validateUnitWholesale(u); err != nil {
+		return UnitPayload{}, err
+	}
+	return u, nil
+}
+
 func validateUnits(units []UnitPayload) (string, []UnitPayload, error) {
 	if len(units) == 0 {
 		return "", nil, errors.New("minimal harus ada 1 satuan jual")
@@ -1584,22 +1403,21 @@ func validateUnits(units []UnitPayload) (string, []UnitPayload, error) {
 	seen := make(map[string]struct{}, len(units))
 	cleaned := make([]UnitPayload, 0, len(units))
 	baseUnit := ""
-	for _, u := range units {
-		name := strings.ToUpper(strings.TrimSpace(u.Unit))
-		if name == "" || u.Conversion <= 0 || u.RetailPrice < 0 {
-			return "", nil, errors.New("nama satuan, konversi > 0, dan harga jual valid wajib diisi")
+	for _, raw := range units {
+		u, err := validateSingleUnit(raw)
+		if err != nil {
+			return "", nil, err
 		}
-		if _, dup := seen[name]; dup {
-			return "", nil, fmt.Errorf("satuan %s duplikat", name)
+		if _, dup := seen[u.Unit]; dup {
+			return "", nil, fmt.Errorf("satuan %s duplikat", u.Unit)
 		}
-		seen[name] = struct{}{}
-		u.Unit = name
+		seen[u.Unit] = struct{}{}
 		cleaned = append(cleaned, u)
 		if math.Abs(u.Conversion-1.0) < 0.0001 {
 			if baseUnit != "" {
 				return "", nil, errors.New("hanya boleh ada 1 satuan dengan konversi 1 (satuan dasar)")
 			}
-			baseUnit = name
+			baseUnit = u.Unit
 		}
 	}
 	if baseUnit == "" {
@@ -1608,32 +1426,56 @@ func validateUnits(units []UnitPayload) (string, []UnitPayload, error) {
 	return baseUnit, cleaned, nil
 }
 
+func buildUpsertUnitParams(tenantID, productID pgtype.UUID, u UnitPayload) sqlc.UpsertProductUnitParams {
+	var bar pgtype.Text
+	if u.Barcode != nil && strings.TrimSpace(*u.Barcode) != "" {
+		bar = pgtype.Text{String: strings.TrimSpace(*u.Barcode), Valid: true}
+	}
+	var wsMin pgtype.Numeric
+	if u.WholesaleMinQty != nil && *u.WholesaleMinQty > 0 {
+		wsMin = db.NumericFromFloat(*u.WholesaleMinQty, 3)
+	}
+	var wsPrice pgtype.Int8
+	if u.WholesalePrice != nil && *u.WholesalePrice >= 0 {
+		wsPrice = pgtype.Int8{Int64: *u.WholesalePrice, Valid: true}
+	}
+	return sqlc.UpsertProductUnitParams{
+		TenantID:        tenantID,
+		ProductID:       productID,
+		UnitName:        u.Unit,
+		ConversionQty:   db.NumericFromFloat(u.Conversion, 3),
+		Barcode:         bar,
+		RetailPrice:     u.RetailPrice,
+		WholesaleMinQty: wsMin,
+		WholesalePrice:  wsPrice,
+	}
+}
+
+func guardRemovedUnitsCustomerPrices(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, keptNames []string) error {
+	blockedUnit, err := q.FindRemovedProductUnitWithCustomerPrices(ctx, sqlc.FindRemovedProductUnitWithCustomerPricesParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+		Column3:   keptNames,
+	})
+	if err == nil {
+		return fmt.Errorf("%w: satuan %s masih digunakan pada harga kontrak pelanggan", ErrUnitHasCustomerPrices, blockedUnit)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("check customer prices before delete units: %w", err)
+	}
+	return nil
+}
+
 func syncUnits(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, units []UnitPayload) error {
 	names := make([]string, 0, len(units))
 	for _, u := range units {
 		names = append(names, u.Unit)
-		var bar pgtype.Text
-		if u.Barcode != nil && strings.TrimSpace(*u.Barcode) != "" {
-			bar = pgtype.Text{String: strings.TrimSpace(*u.Barcode), Valid: true}
-		}
-		var wsMin pgtype.Numeric
-		if u.WholesaleMinQty != nil && *u.WholesaleMinQty > 0 {
-			wsMin = db.NumericFromFloat(*u.WholesaleMinQty, 3)
-		}
-		var wsPrice pgtype.Int8
-		if u.WholesalePrice != nil && *u.WholesalePrice >= 0 {
-			wsPrice = pgtype.Int8{Int64: *u.WholesalePrice, Valid: true}
-		}
-		if _, err := q.UpsertProductUnit(ctx, sqlc.UpsertProductUnitParams{
-			TenantID:        tenantID,
-			ProductID:       productID,
-			UnitName:        u.Unit,
-			ConversionQty:   db.NumericFromFloat(u.Conversion, 3),
-			Barcode:         bar,
-			RetailPrice:     u.RetailPrice,
-			WholesaleMinQty: wsMin,
-			WholesalePrice:  wsPrice,
-		}); err != nil {
+	}
+	if err := guardRemovedUnitsCustomerPrices(ctx, q, tenantID, productID, names); err != nil {
+		return err
+	}
+	for _, u := range units {
+		if _, err := q.UpsertProductUnit(ctx, buildUpsertUnitParams(tenantID, productID, u)); err != nil {
 			return fmt.Errorf("upsert unit %s: %w", u.Unit, err)
 		}
 	}
@@ -1738,6 +1580,38 @@ func sumBatchRemaining(batches []BatchInput) float64 {
 		total += math.Max(0, roundQty3(b.RemainingQty))
 	}
 	return roundQty3(total)
+}
+
+func guardBaseUnitChangeAgainstOpname(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID) error {
+	active, err := q.HasActiveOpnameForProduct(ctx, sqlc.HasActiveOpnameForProductParams{
+		TenantID:  tenantID,
+		ProductID: productID,
+	})
+	if err != nil {
+		return fmt.Errorf("check active opname: %w", err)
+	}
+	if active {
+		return ErrProductInActiveOpname
+	}
+	return nil
+}
+
+func convertProductBaseUnitTx(
+	ctx context.Context,
+	q *sqlc.Queries,
+	tenantID, productID pgtype.UUID,
+	existing sqlc.Product,
+	convFactor float64,
+) ([]sqlc.ProductBatch, float64, float64, error) {
+	if err := guardBaseUnitChangeAgainstOpname(ctx, q, tenantID, productID); err != nil {
+		return nil, 0, 0, err
+	}
+	stock, costPrice := applyBaseUnitConversionToProduct(existing, convFactor)
+	convertedBatches, stock, err := convertExistingBatches(ctx, q, tenantID, productID, convFactor, stock)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return convertedBatches, stock, costPrice, nil
 }
 
 func convertExistingBatches(ctx context.Context, q *sqlc.Queries, tenantID, productID pgtype.UUID, k, fallbackStock float64) ([]sqlc.ProductBatch, float64, error) {

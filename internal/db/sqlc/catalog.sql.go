@@ -192,6 +192,31 @@ func (q *Queries) DeleteUnusedProductBatchByCode(ctx context.Context, arg Delete
 	return result.RowsAffected(), nil
 }
 
+const findRemovedProductUnitWithCustomerPrices = `-- name: FindRemovedProductUnitWithCustomerPrices :one
+SELECT pu.unit_name
+FROM product_units pu
+JOIN customer_prices cp
+  ON cp.product_unit_id = pu.id
+ AND cp.tenant_id = pu.tenant_id
+WHERE pu.tenant_id = $1
+  AND pu.product_id = $2
+  AND NOT (pu.unit_name = ANY($3::text[]))
+LIMIT 1
+`
+
+type FindRemovedProductUnitWithCustomerPricesParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ProductID pgtype.UUID `json:"product_id"`
+	Column3   []string    `json:"column_3"`
+}
+
+func (q *Queries) FindRemovedProductUnitWithCustomerPrices(ctx context.Context, arg FindRemovedProductUnitWithCustomerPricesParams) (string, error) {
+	row := q.db.QueryRow(ctx, findRemovedProductUnitWithCustomerPrices, arg.TenantID, arg.ProductID, arg.Column3)
+	var unit_name string
+	err := row.Scan(&unit_name)
+	return unit_name, err
+}
+
 const getCatalogFingerprintByTenant = `-- name: GetCatalogFingerprintByTenant :one
 SELECT
     COUNT(*)::bigint AS product_count,
@@ -199,6 +224,9 @@ SELECT
     COALESCE(SUM(current_stock), 0)::numeric AS stock_sum,
     (SELECT COUNT(*)::bigint FROM product_units pu WHERE pu.tenant_id = $1) AS unit_count,
     (SELECT COALESCE(SUM(pu.retail_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_price_sum,
+    (SELECT COALESCE(SUM(pu.wholesale_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_wholesale_price_sum,
+    (SELECT COALESCE(SUM(pu.wholesale_min_qty), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_wholesale_min_qty_sum,
+    (SELECT COALESCE(SUM(pu.conversion_qty), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_conversion_sum,
     (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count,
     (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum,
     (SELECT COUNT(*)::bigint
@@ -220,15 +248,18 @@ WHERE tenant_id = $1
 `
 
 type GetCatalogFingerprintByTenantRow struct {
-	ProductCount        int64          `json:"product_count"`
-	MaxUpdatedAt        interface{}    `json:"max_updated_at"`
-	StockSum            pgtype.Numeric `json:"stock_sum"`
-	UnitCount           int64          `json:"unit_count"`
-	UnitPriceSum        pgtype.Numeric `json:"unit_price_sum"`
-	BatchCount          int64          `json:"batch_count"`
-	BatchQtySum         pgtype.Numeric `json:"batch_qty_sum"`
-	ReceiptItemCount    int64          `json:"receipt_item_count"`
-	ReceiptMaxUpdatedAt interface{}    `json:"receipt_max_updated_at"`
+	ProductCount           int64          `json:"product_count"`
+	MaxUpdatedAt           interface{}    `json:"max_updated_at"`
+	StockSum               pgtype.Numeric `json:"stock_sum"`
+	UnitCount              int64          `json:"unit_count"`
+	UnitPriceSum           pgtype.Numeric `json:"unit_price_sum"`
+	UnitWholesalePriceSum  pgtype.Numeric `json:"unit_wholesale_price_sum"`
+	UnitWholesaleMinQtySum pgtype.Numeric `json:"unit_wholesale_min_qty_sum"`
+	UnitConversionSum      pgtype.Numeric `json:"unit_conversion_sum"`
+	BatchCount             int64          `json:"batch_count"`
+	BatchQtySum            pgtype.Numeric `json:"batch_qty_sum"`
+	ReceiptItemCount       int64          `json:"receipt_item_count"`
+	ReceiptMaxUpdatedAt    interface{}    `json:"receipt_max_updated_at"`
 }
 
 func (q *Queries) GetCatalogFingerprintByTenant(ctx context.Context, tenantID pgtype.UUID) (GetCatalogFingerprintByTenantRow, error) {
@@ -240,6 +271,9 @@ func (q *Queries) GetCatalogFingerprintByTenant(ctx context.Context, tenantID pg
 		&i.StockSum,
 		&i.UnitCount,
 		&i.UnitPriceSum,
+		&i.UnitWholesalePriceSum,
+		&i.UnitWholesaleMinQtySum,
+		&i.UnitConversionSum,
 		&i.BatchCount,
 		&i.BatchQtySum,
 		&i.ReceiptItemCount,
@@ -295,7 +329,16 @@ SELECT
     COALESCE(s.name, '')::text AS last_supplier_name,
     pi.unit_name AS last_receipt_unit,
     pi.unit_cost AS last_receipt_unit_cost,
-    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+    COALESCE(
+        NULLIF(BTRIM(pu.receipt_photo_url), ''),
+        (SELECT COALESCE(NULLIF(BTRIM(pp.photo_url), ''), NULLIF(BTRIM(pp.photo_key), ''))
+         FROM purchase_photos pp
+         WHERE pp.tenant_id = pu.tenant_id
+           AND pp.purchase_id = pu.id
+         ORDER BY pp.page_order ASC, pp.created_at ASC
+         LIMIT 1),
+        ''
+    )::text AS last_receipt_photo_url
 FROM purchase_items pi
 JOIN purchases pu
     ON pu.id = pi.purchase_id
@@ -342,6 +385,31 @@ func (q *Queries) GetProductReceiptMetaByProduct(ctx context.Context, arg GetPro
 		&i.LastReceiptPhotoUrl,
 	)
 	return i, err
+}
+
+const hasActiveOpnameForProduct = `-- name: HasActiveOpnameForProduct :one
+SELECT EXISTS (
+    SELECT 1
+    FROM opname_items oi
+    JOIN opname_sessions os
+      ON os.id = oi.session_id
+     AND os.tenant_id = oi.tenant_id
+    WHERE oi.tenant_id = $1
+      AND oi.product_id = $2
+      AND os.status <> 'APPROVED'
+) AS has_active_opname
+`
+
+type HasActiveOpnameForProductParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ProductID pgtype.UUID `json:"product_id"`
+}
+
+func (q *Queries) HasActiveOpnameForProduct(ctx context.Context, arg HasActiveOpnameForProductParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasActiveOpnameForProduct, arg.TenantID, arg.ProductID)
+	var has_active_opname bool
+	err := row.Scan(&has_active_opname)
+	return has_active_opname, err
 }
 
 const insertPriceAlert = `-- name: InsertPriceAlert :one
@@ -860,7 +928,16 @@ SELECT DISTINCT ON (pi.product_id)
     COALESCE(s.name, '')::text AS last_supplier_name,
     pi.unit_name AS last_receipt_unit,
     pi.unit_cost AS last_receipt_unit_cost,
-    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+    COALESCE(
+        NULLIF(BTRIM(pu.receipt_photo_url), ''),
+        (SELECT COALESCE(NULLIF(BTRIM(pp.photo_url), ''), NULLIF(BTRIM(pp.photo_key), ''))
+         FROM purchase_photos pp
+         WHERE pp.tenant_id = pu.tenant_id
+           AND pp.purchase_id = pu.id
+         ORDER BY pp.page_order ASC, pp.created_at ASC
+         LIMIT 1),
+        ''
+    )::text AS last_receipt_photo_url
 FROM purchase_items pi
 JOIN purchases pu
     ON pu.id = pi.purchase_id
