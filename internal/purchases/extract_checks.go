@@ -113,6 +113,10 @@ var (
 	reBuyerLeak    = regexp.MustCompile(`(?i)\b(oren|orent|onen|aren|oren\s*berkah|gren\s*berkah)\b`)
 )
 
+func isFinite(f float64) bool {
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
 // ParseAmount parses IDR formatted strings, json.Number, or floats without silent repair.
 // For json.Number (native JSON numbers), dots are always decimal points per RFC 8259.
 func ParseAmount(v any) (float64, bool) {
@@ -121,20 +125,17 @@ func ParseAmount(v any) (float64, bool) {
 	}
 	switch n := v.(type) {
 	case float64:
-		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
+		return n, isFinite(n)
 	case float32:
 		f := float64(n)
-		return f, !math.IsNaN(f) && !math.IsInf(f, 0)
+		return f, isFinite(f)
 	case int:
 		return float64(n), true
 	case int64:
 		return float64(n), true
 	case json.Number:
 		f, err := strconv.ParseFloat(strings.TrimSpace(n.String()), 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-			return 0, false
-		}
-		return f, true
+		return f, err == nil && isFinite(f)
 	case string:
 		return parseAmountString(n)
 	default:
@@ -196,19 +197,22 @@ func normalizeNumericSeparators(s string) string {
 		return strings.ReplaceAll(s, ",", "")
 	}
 	if dots == 1 {
-		parts := strings.Split(s, ".")
-		// Never treat "0.500" as thousands separator; only treat non-zero integer part + 3 digits as IDR thousands.
-		if len(parts[1]) == 3 && parts[0] != "" && parts[0] != "0" {
-			return parts[0] + parts[1]
-		}
-		return s
+		return normalizeSingleSeparator(s, ".", false)
 	}
 	if commas == 1 {
-		parts := strings.Split(s, ",")
-		if len(parts[1]) == 3 && parts[0] != "" && parts[0] != "0" {
-			return parts[0] + parts[1]
-		}
-		return strings.ReplaceAll(s, ",", ".")
+		return normalizeSingleSeparator(s, ",", true)
+	}
+	return s
+}
+
+func normalizeSingleSeparator(s, sep string, replaceWithDot bool) string {
+	parts := strings.Split(s, sep)
+	// Never treat "0.500" as thousands separator; only treat non-zero integer part + 3 digits as IDR thousands.
+	if len(parts[1]) == 3 && parts[0] != "" && parts[0] != "0" {
+		return parts[0] + parts[1]
+	}
+	if replaceWithDot {
+		return strings.ReplaceAll(s, sep, ".")
 	}
 	return s
 }
@@ -243,6 +247,42 @@ func ValidateExtraction(r ExtractedReceipt) CheckResult {
 		GrandTotal:    parseOptAmount(r.GrandTotal),
 	}
 
+	docType, stopEarly := validateHeaderFlags(r, &res)
+	if stopEarly {
+		return res
+	}
+
+	sumLines, hasLines, lineFlags := validateLineItems(r.Items, docType)
+	res.HardFlags = appendUniqueFlags(res.HardFlags, lineFlags)
+
+	extraSum := sumExtraCharges(r.ExtraCharges)
+	res.HardFlags = appendUniqueFlags(res.HardFlags, reconcileTaxMode(&res, sumLines, hasLines, extraSum))
+	res.HardFlags = appendUniqueFlags(res.HardFlags, validateSummaryMath(res, sumLines, hasLines, extraSum))
+	return res
+}
+
+func validateHeaderFlags(r ExtractedReceipt, res *CheckResult) (string, bool) {
+	validateMetadataFlags(r, res)
+
+	docType := strings.ToUpper(strings.TrimSpace(r.DocType))
+	if isNonStandardDocType(docType) {
+		res.HardFlags = appendUniqueFlag(res.HardFlags, "dokumen_non_standar:"+docType)
+		hasPrices := floatOrZero(res.GrandTotal) > 0 || anyItemHasPrice(r.Items)
+		if docType != "UNKNOWN" && !hasPrices {
+			return docType, true
+		}
+	}
+
+	if len(r.Items) == 0 {
+		res.HardFlags = appendUniqueFlag(res.HardFlags, "item_kosong")
+	}
+	if isNotaBeli(docType) && res.GrandTotal == nil {
+		res.HardFlags = appendUniqueFlag(res.HardFlags, "grand_total_kosong")
+	}
+	return docType, false
+}
+
+func validateMetadataFlags(r ExtractedReceipt, res *CheckResult) {
 	if r.MultiReceiptDetected || len(r.Documents) > 1 {
 		res.HardFlags = appendUniqueFlag(res.HardFlags, "multi_receipt_detected")
 	}
@@ -252,34 +292,26 @@ func ValidateExtraction(r ExtractedReceipt) CheckResult {
 	if isTwoDigitYear(r.PurchaseDate) {
 		res.HardFlags = appendUniqueFlag(res.HardFlags, "tahun_2_digit")
 	}
+}
 
-	docType := strings.ToUpper(strings.TrimSpace(r.DocType))
-	hasPrices := floatOrZero(res.GrandTotal) > 0 || anyItemHasPrice(r.Items)
+func isNonStandardDocType(docType string) bool {
 	switch docType {
 	case "SURAT_JALAN", "KONSINYASI", "PELUNASAN", "RETUR", "BIAYA", "OPERASIONAL", "LAINNYA", "UNKNOWN":
-		res.HardFlags = appendUniqueFlag(res.HardFlags, "dokumen_non_standar:"+docType)
-		if docType != "UNKNOWN" && !hasPrices {
-			return res
-		}
+		return true
+	default:
+		return false
 	}
+}
 
-	if len(r.Items) == 0 {
-		res.HardFlags = appendUniqueFlag(res.HardFlags, "item_kosong")
-	}
-	if (docType == "" || docType == "NOTA_BELI") && res.GrandTotal == nil {
-		res.HardFlags = appendUniqueFlag(res.HardFlags, "grand_total_kosong")
-	}
+func isNotaBeli(docType string) bool {
+	return docType == "" || docType == "NOTA_BELI"
+}
 
-	sumLines, hasLines, lineFlags := validateLineItems(r.Items, docType)
-	for _, f := range lineFlags {
-		res.HardFlags = appendUniqueFlag(res.HardFlags, f)
+func appendUniqueFlags(dst, src []string) []string {
+	for _, f := range src {
+		dst = appendUniqueFlag(dst, f)
 	}
-
-	extraSum := sumExtraCharges(r.ExtraCharges)
-	for _, f := range validateSummaryMath(res, sumLines, hasLines, extraSum) {
-		res.HardFlags = appendUniqueFlag(res.HardFlags, f)
-	}
-	return res
+	return dst
 }
 
 func anyItemHasPrice(items []ExtractedLineItem) bool {
@@ -317,23 +349,70 @@ func validateLineItems(items []ExtractedLineItem, docType string) (float64, bool
 		if hasSub {
 			sum += sub
 			hasSubtotals = true
-		} else {
-			allHaveSubtotals = false
-			if docType == "" || docType == "NOTA_BELI" {
-				flags = appendUniqueFlag(flags, "baris_subtotal_kosong")
-			}
-		}
-		qty, hasQty := ParseAmount(it.Qty)
-		price, hasPrice := ParseAmount(it.UnitPrice)
-		if hasQty && hasPrice && hasSub {
-			disc, _ := ParseAmount(it.LineDiscount)
-			expected := qty*price - math.Abs(disc)
-			if math.Abs(expected-sub) > AmountTolerance {
+			if !lineArithmeticMatches(it, sub) {
 				flags = appendUniqueFlag(flags, "aritmatika_baris_tidak_cocok")
 			}
+			continue
+		}
+		allHaveSubtotals = false
+		if isNotaBeli(docType) {
+			flags = appendUniqueFlag(flags, "baris_subtotal_kosong")
 		}
 	}
 	return sum, hasSubtotals && allHaveSubtotals, flags
+}
+
+func lineArithmeticMatches(it ExtractedLineItem, sub float64) bool {
+	qty, hasQty := ParseAmount(it.Qty)
+	price, hasPrice := ParseAmount(it.UnitPrice)
+	if !hasQty || !hasPrice {
+		return true
+	}
+	disc, _ := ParseAmount(it.LineDiscount)
+	expected := qty*price - math.Abs(disc)
+	return math.Abs(expected-sub) <= AmountTolerance
+}
+
+func reconcileTaxMode(res *CheckResult, sumLines float64, hasLines bool, extraSum float64) []string {
+	ppn := floatOrZero(res.PPNAmount)
+	if ppn <= 0 || res.GrandTotal == nil {
+		return nil
+	}
+	disc := math.Abs(floatOrZero(res.DiscountTotal))
+	netAdj := sumLines - disc + floatOrZero(res.Rounding) + extraSum
+	gt := *res.GrandTotal
+
+	switch res.TaxMode {
+	case "EXCLUDED":
+		if hasLines && closeAmount(netAdj, gt) {
+			res.TaxMode = "INCLUDED"
+			return []string{"konflik_pajak_excluded_vs_included"}
+		}
+	case "NONE", "UNKNOWN":
+		if matchesExcludedMath(res, sumLines, disc, netAdj, ppn, hasLines) {
+			res.TaxMode = "EXCLUDED"
+		}
+	case "INCLUDED":
+		if isIncludedActuallyExcluded(hasLines, netAdj, ppn, gt) {
+			res.TaxMode = "EXCLUDED"
+			return []string{"konflik_pajak_included_vs_excluded"}
+		}
+	}
+	return nil
+}
+
+func isIncludedActuallyExcluded(hasLines bool, netAdj, ppn, gt float64) bool {
+	return hasLines && closeAmount(netAdj+ppn, gt) && !closeAmount(netAdj, gt)
+}
+
+func matchesExcludedMath(res *CheckResult, sumLines, disc, netAdj, ppn float64, hasLines bool) bool {
+	if hasLines && closeAmount(netAdj+ppn, *res.GrandTotal) {
+		return true
+	}
+	if res.SubtotalDPP == nil || !closeAmount(*res.SubtotalDPP+ppn, *res.GrandTotal) {
+		return false
+	}
+	return !hasLines || closeAmount(sumLines, *res.SubtotalDPP) || closeAmount(sumLines-disc, *res.SubtotalDPP)
 }
 
 func validateSummaryMath(res CheckResult, sumLines float64, hasLines bool, extraSum float64) []string {
@@ -348,56 +427,61 @@ func validateSummaryMath(res CheckResult, sumLines float64, hasLines bool, extra
 	if res.TaxMode == "EXCLUDED" && res.PPNAmount == nil {
 		flags = appendUniqueFlag(flags, "tax_excluded_ppn_amount_kosong")
 	}
-
-	if hasLines && res.SubtotalDPP != nil {
-		okSub := closeAmount(sumLines, *res.SubtotalDPP) ||
-			closeAmount(sumLines-disc, *res.SubtotalDPP) ||
-			(res.TaxMode == "INCLUDED" && closeAmount(sumLines, *res.SubtotalDPP+ppn))
-		if !okSub {
-			flags = appendUniqueFlag(flags, "items_beda_subtotal")
-		}
+	if !subtotalMatchesLines(res, sumLines, hasLines, disc, ppn) {
+		flags = appendUniqueFlag(flags, "items_beda_subtotal")
 	}
-
-	if ppn > 0 && hasLines && res.GrandTotal != nil {
-		netAdj := sumLines - disc + rnd + extraSum
-		if res.TaxMode == "EXCLUDED" && closeAmount(netAdj, *res.GrandTotal) {
-			flags = appendUniqueFlag(flags, "konflik_pajak_excluded_vs_included")
-		} else if res.TaxMode == "INCLUDED" && closeAmount(netAdj+ppn, *res.GrandTotal) {
-			flags = appendUniqueFlag(flags, "konflik_pajak_included_vs_excluded")
-		}
-	}
-
-	if res.SubtotalDPP != nil && res.GrandTotal != nil {
-		base := *res.SubtotalDPP - disc + rnd + extraSum
-		baseNoDisc := *res.SubtotalDPP + rnd + extraSum
-		var okTot bool
-		switch res.TaxMode {
-		case "EXCLUDED":
-			okTot = closeAmount(base+ppn, *res.GrandTotal) || closeAmount(baseNoDisc+ppn, *res.GrandTotal)
-		case "INCLUDED":
-			okTot = closeAmount(base, *res.GrandTotal) || closeAmount(baseNoDisc, *res.GrandTotal) ||
-				(ppn > 0 && (closeAmount(base+ppn, *res.GrandTotal) || closeAmount(baseNoDisc+ppn, *res.GrandTotal)))
-		default:
-			okTot = closeAmount(base, *res.GrandTotal) || closeAmount(base+ppn, *res.GrandTotal) ||
-				closeAmount(baseNoDisc, *res.GrandTotal) || closeAmount(baseNoDisc+ppn, *res.GrandTotal)
-		}
-		if !okTot {
-			flags = appendUniqueFlag(flags, "aritmatika_total_tidak_cocok")
-		}
-	} else if res.SubtotalDPP == nil && hasLines && res.GrandTotal != nil {
-		base := sumLines - disc + rnd + extraSum
-		var okTot bool
-		if res.TaxMode == "EXCLUDED" {
-			okTot = closeAmount(base+ppn, *res.GrandTotal)
-		} else {
-			okTot = closeAmount(base, *res.GrandTotal) ||
-				(res.TaxMode == "UNKNOWN" && closeAmount(base+ppn, *res.GrandTotal))
-		}
-		if !okTot {
-			flags = appendUniqueFlag(flags, "aritmatika_total_tidak_cocok")
-		}
+	if !grandTotalMatchesSummary(res, sumLines, hasLines, disc, rnd, extraSum, ppn) {
+		flags = appendUniqueFlag(flags, "aritmatika_total_tidak_cocok")
 	}
 	return flags
+}
+
+func subtotalMatchesLines(res CheckResult, sumLines float64, hasLines bool, disc, ppn float64) bool {
+	if !hasLines || res.SubtotalDPP == nil {
+		return true
+	}
+	dpp := *res.SubtotalDPP
+	if closeAmount(sumLines, dpp) || closeAmount(sumLines-disc, dpp) {
+		return true
+	}
+	return res.TaxMode == "INCLUDED" && closeAmount(sumLines, dpp+ppn)
+}
+
+func grandTotalMatchesSummary(res CheckResult, sumLines float64, hasLines bool, disc, rnd, extraSum, ppn float64) bool {
+	if res.GrandTotal == nil {
+		return true
+	}
+	gt := *res.GrandTotal
+	if res.SubtotalDPP != nil {
+		base := *res.SubtotalDPP - disc + rnd + extraSum
+		baseNoDisc := *res.SubtotalDPP + rnd + extraSum
+		return matchesTotalWithDPP(res.TaxMode, base, baseNoDisc, ppn, gt)
+	}
+	if !hasLines {
+		return true
+	}
+	base := sumLines - disc + rnd + extraSum
+	return matchesTotalWithoutDPP(res.TaxMode, base, ppn, gt)
+}
+
+func matchesTotalWithDPP(taxMode string, base, baseNoDisc, ppn, gt float64) bool {
+	matchBase := closeAmount(base, gt) || closeAmount(baseNoDisc, gt)
+	matchPlusPPN := closeAmount(base+ppn, gt) || closeAmount(baseNoDisc+ppn, gt)
+	switch taxMode {
+	case "EXCLUDED":
+		return matchPlusPPN
+	case "INCLUDED":
+		return matchBase || (ppn > 0 && matchPlusPPN)
+	default:
+		return matchBase || matchPlusPPN
+	}
+}
+
+func matchesTotalWithoutDPP(taxMode string, base, ppn, gt float64) bool {
+	if taxMode == "EXCLUDED" {
+		return closeAmount(base+ppn, gt)
+	}
+	return closeAmount(base, gt) || (taxMode == "UNKNOWN" && closeAmount(base+ppn, gt))
 }
 
 func closeAmount(a, b float64) bool {

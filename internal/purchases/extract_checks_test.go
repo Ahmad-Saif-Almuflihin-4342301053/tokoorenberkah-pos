@@ -217,3 +217,85 @@ func TestHybridScore_TypoShapeCodeAndPackagingCats(t *testing.T) {
 		t.Fatalf("expected same packaging cat (%v) > different cat (%v)", sameCat, diffCat)
 	}
 }
+
+func TestValidateExtraction_AutoCorrectTaxMode(t *testing.T) {
+	t.Run("Tipe A salah label NONE dikoreksi ke EXCLUDED", func(t *testing.T) {
+		r := ExtractedReceipt{
+			DocType:      "NOTA_BELI",
+			SupplierName: "PT Puji Surya Indah",
+			PurchaseDate: "2026-12-20",
+			TaxMode:      "NONE",
+			SubtotalDPP:  "1.000.000",
+			PPNAmount:    "110.000",
+			GrandTotal:   "1.110.000",
+			Items: []ExtractedLineItem{
+				{RawName: "Tepung Terigu", Qty: 10, UnitPrice: "100.000", LineSubtotal: "1.000.000"},
+			},
+		}
+		res := ValidateExtraction(r)
+		if res.TaxMode != "EXCLUDED" {
+			t.Fatalf("expected TaxMode=EXCLUDED, got %q", res.TaxMode)
+		}
+		if slices.Contains(res.HardFlags, "ppn_terdeteksi_tax_mode_belum_jelas") {
+			t.Fatalf("expected no ppn_terdeteksi_tax_mode_belum_jelas flag, got %v", res.HardFlags)
+		}
+	})
+
+	t.Run("Tipe C salah label EXCLUDED dikoreksi ke INCLUDED", func(t *testing.T) {
+		r := ExtractedReceipt{
+			DocType:      "NOTA_BELI",
+			SupplierName: "CV Jafas",
+			PurchaseDate: "2026-12-20",
+			TaxMode:      "EXCLUDED",
+			SubtotalDPP:  "900.901",
+			PPNAmount:    "99.099",
+			GrandTotal:   "1.000.000",
+			Items: []ExtractedLineItem{
+				{RawName: "Gula Pasir", Qty: 10, UnitPrice: "100.000", LineSubtotal: "1.000.000"},
+			},
+		}
+		res := ValidateExtraction(r)
+		if res.TaxMode != "INCLUDED" {
+			t.Fatalf("expected TaxMode=INCLUDED, got %q", res.TaxMode)
+		}
+		if !slices.Contains(res.HardFlags, "konflik_pajak_excluded_vs_included") {
+			t.Fatalf("expected konflik_pajak_excluded_vs_included flag, got %v", res.HardFlags)
+		}
+	})
+
+	t.Run("Tipe B PPN 12% DPP 11/12 tetap EXCLUDED dan HPP proporsional", func(t *testing.T) {
+		// Subtotal=1.200.000, DPP 11/12=1.100.000, PPN 12% dari DPP=132.000, GrandTotal=1.332.000
+		r := ExtractedReceipt{
+			DocType:      "NOTA_BELI",
+			SupplierName: "PT Bahan Kue Nusantara",
+			PurchaseDate: "2026-12-20",
+			TaxMode:      "EXCLUDED",
+			SubtotalDPP:  "1.200.000",
+			PPNAmount:    "132.000",
+			GrandTotal:   "1.332.000",
+			Items: []ExtractedLineItem{
+				{RawName: "Mentega", Qty: 10, UnitPrice: "80.000", LineSubtotal: "800.000"},
+				{RawName: "Cokelat", Qty: 4, UnitPrice: "100.000", LineSubtotal: "400.000"},
+			},
+		}
+		res := ValidateExtraction(r)
+		if res.TaxMode != "EXCLUDED" {
+			t.Fatalf("expected TaxMode=EXCLUDED, got %q", res.TaxMode)
+		}
+		if len(res.HardFlags) != 0 {
+			t.Fatalf("expected no hard flags, got %v", res.HardFlags)
+		}
+		eff := ComputeReceiptEffectiveHPP(r)
+		if len(eff) != 2 {
+			t.Fatalf("expected 2 effective items, got %d", len(eff))
+		}
+		// Item 1: 800.000 + (800/1200)*132.000 = 888.000 -> per unit 88.800
+		if math.Abs(eff[0].EffectiveLineTotal-888000) > 0.01 || eff[0].EffectiveUnitHPP == nil || math.Abs(*eff[0].EffectiveUnitHPP-88800) > 0.01 {
+			t.Fatalf("item 1 HPP mismatch: %+v", eff[0])
+		}
+		// Item 2: 400.000 + (400/1200)*132.000 = 444.000 -> per unit 111.000
+		if math.Abs(eff[1].EffectiveLineTotal-444000) > 0.01 || eff[1].EffectiveUnitHPP == nil || math.Abs(*eff[1].EffectiveUnitHPP-111000) > 0.01 {
+			t.Fatalf("item 2 HPP mismatch: %+v", eff[1])
+		}
+	})
+}
