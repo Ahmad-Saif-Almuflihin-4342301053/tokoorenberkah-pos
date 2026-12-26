@@ -12,18 +12,90 @@ export const AI_EXTRACTION_LABELS = {
   QUEUED: 'Antre',
   PROCESSING: 'Membaca...',
   READY_REVIEW: 'Siap Review',
+  SUCCEEDED: 'Siap Review',
   NEEDS_REVIEW: 'Perlu Cek',
   FAILED: 'Gagal',
   STALE: 'Basi',
   COMMITTED: 'Diterapkan',
 };
 
+export const AI_TAX_CONFLICT_FLAGS = new Set([
+  'tax_mode_conflict',
+  'ppn_mismatch',
+  'tax_mismatch',
+  'grand_total_mismatch',
+]);
+
+export function normalizeIsoDate(val) {
+  const s = String(val || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const dt = new Date(`${s}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return '';
+  return s;
+}
+
+export function isOlderThanCurrentMonth(isoDate, nowDate = new Date()) {
+  const norm = normalizeIsoDate(isoDate);
+  if (!norm) return false;
+  const ym = norm.slice(0, 7);
+  const curYm = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+  return ym < curYm;
+}
+
+export function computeDueDateFromTerm(purchaseDate, days) {
+  const norm = normalizeIsoDate(purchaseDate);
+  const base = norm ? new Date(`${norm}T00:00:00`) : new Date();
+  const n = Math.max(0, Math.floor(Number(days || 0)));
+  base.setDate(base.getDate() + n);
+  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+}
+
+export function parseAiNumericInput(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? '').trim().replace(/[^\d.,-]/g, '');
+  if (!s) return 0;
+  if (s.includes(',') && s.includes('.')) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (s.includes(',')) {
+    const parts = s.split(',');
+    s = parts.length === 2 && parts[1].length <= 2 ? `${parts[0]}.${parts[1]}` : s.replace(/,/g, '');
+  } else if (s.includes('.')) {
+    const parts = s.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
+      s = s.replace(/\./g, '');
+    }
+  }
+  const num = Number(s);
+  return Number.isFinite(num) ? num : 0;
+}
+
+export function formatAiNumericDisplay(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n === 0) return '';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+}
+
+export function normalizeTaxModeChoice(raw) {
+  const upper = String(raw || '').trim().toUpperCase();
+  if (upper === 'EXCLUDED' || upper === 'INCLUDED') return upper;
+  return 'NONE';
+}
+
 export function createAiReviewState() {
   return {
     open: false,
     loading: false,
     committing: false,
+    splitting: false,
+    dirty: false,
+    confirmDiscardOpen: false,
     error: '',
+    fieldErrors: {},
+    activeTab: 'items',
+    itemFilter: 'all',
+    activeItemKey: '',
+    headerMenuOpen: false,
+    photoZoom: 1,
     purchaseId: '',
     extractionId: '',
     status: '',
@@ -32,22 +104,34 @@ export function createAiReviewState() {
     documents: [],
     hardFlags: [],
     aiNotes: [],
+    intentMode: 'NEW',
+    taxMode: 'NONE',
+    taxConflict: false,
     affectStock: true,
     updateHppMaster: true,
     header: {
       supplier_id: '',
       supplier_name: '',
+      supplier_query: '',
+      supplier_picker_open: false,
+      supplier_highlight_idx: -1,
+      supplier_creating: false,
       invoice_no: '',
       purchase_date: '',
       sales_name: '',
+      payment_term: '',
       due_date: '',
       po_no: '',
       so_no: '',
       extra_metadata_pairs: [],
+      show_extra_meta: false,
+      tax_mode: 'NONE',
+      items_already_gross: false,
       ppn_amount: 0,
       discount_total: 0,
       rounding: 0,
       grand_total: 0,
+      subtotal_ref: 0,
     },
     items: [],
   };
@@ -58,7 +142,7 @@ export function getAiExtractionBadgeInfo(status) {
   const label = AI_EXTRACTION_LABELS[key] || '';
   if (!label) return null;
   let tone = 'neutral';
-  if (key === 'READY_REVIEW' || key === 'COMMITTED') tone = 'ok';
+  if (key === 'READY_REVIEW' || key === 'SUCCEEDED' || key === 'COMMITTED') tone = 'ok';
   else if (key === 'NEEDS_REVIEW' || key === 'STALE') tone = 'warn';
   else if (key === 'FAILED') tone = 'error';
   else if (key === 'QUEUED' || key === 'PROCESSING') tone = 'busy';
@@ -66,13 +150,19 @@ export function getAiExtractionBadgeInfo(status) {
 }
 
 export function computeAiRowEffectiveHpp(item, header = {}) {
+  if (!item?._hppDirty && item?.effective_unit_hpp_backend != null && Number.isFinite(Number(item.effective_unit_hpp_backend))) {
+    return Math.round(Number(item.effective_unit_hpp_backend) * 100) / 100;
+  }
   const qty = Number(item?.qty || 0);
   const price = Number(item?.unit_price || 0);
   const lineDisc = Math.abs(Number(item?.line_discount || 0));
   if (!(qty > 0)) return 0;
   const lineNet = Math.max(0, qty * price - lineDisc);
   const baseUnitNet = lineNet / qty;
-  const ppn = Number(header?.ppn_amount || 0);
+  const taxMode = normalizeTaxModeChoice(header?.tax_mode);
+  const ppn = taxMode === 'EXCLUDED' && !header?.items_already_gross
+    ? Math.max(0, Number(header?.ppn_amount || 0))
+    : 0;
   const sumRef = Number(header?.subtotal_ref || 0);
   const headerDisc = Math.abs(Number(header?.discount_total || 0));
   if (sumRef > 0 && (ppn > 0 || headerDisc > 0)) {
@@ -81,6 +171,57 @@ export function computeAiRowEffectiveHpp(item, header = {}) {
     return Math.round((allocatedNet / qty) * 100) / 100;
   }
   return Math.round(baseUnitNet * 100) / 100;
+}
+
+export function buildAiCommitPayload(d, nowDateKey = '') {
+  const mode = String(d?.intentMode || (d?.affectStock ? 'NEW' : 'ARCHIVE')).toUpperCase();
+  const isReference = mode === 'REFERENCE';
+  const isNew = mode === 'NEW';
+  const extraMetadata = {};
+  for (const pair of (d?.header?.extra_metadata_pairs || [])) {
+    const k = String(pair?.key || '').trim();
+    if (k) extraMetadata[k] = String(pair?.value || '').trim();
+  }
+  if (d?.header?.po_no) extraMetadata.po_no = String(d.header.po_no).trim();
+  if (d?.header?.so_no) extraMetadata.so_no = String(d.header.so_no).trim();
+  if (d?.header?.payment_term) extraMetadata.payment_term = String(d.header.payment_term).trim();
+
+  const dueDate = normalizeIsoDate(d?.header?.due_date);
+  const purchaseDate = normalizeIsoDate(d?.header?.purchase_date) || nowDateKey;
+
+  const payload = {
+    applied_extraction_id: d?.extractionId || undefined,
+    idempotency_key: `commit-${d?.purchaseId || ''}-${d?.extractionId || Date.now()}`,
+    supplier_id: d?.header?.supplier_id || undefined,
+    invoice_no: String(d?.header?.invoice_no || '').trim(),
+    purchase_date: purchaseDate,
+    sales_name: String(d?.header?.sales_name || '').trim(),
+    accounting_role: isReference ? 'REFERENCE_ONLY' : 'PRIMARY',
+    affect_stock: isNew,
+    update_hpp: isNew,
+    extra_metadata: extraMetadata,
+    items: (d?.items || []).map((it) => {
+      const convNum = parseAiNumericInput(it?.unit_conversion);
+      const itemPayload = {
+        raw_item_name: String(it?.raw_name || '').trim(),
+        product_id: it?.product_id || undefined,
+        unit_name: String(it?.unit_name || 'PCS').trim().toUpperCase(),
+        qty: Number(it?.qty || 0),
+        unit_cost: Number(it?.effective_hpp || it?.unit_price || 0),
+        save_alias: Boolean(it?.product_id && String(it?.raw_name || '').trim()),
+      };
+      if (it?.unit_conversion_required && convNum > 0) {
+        itemPayload.unit_conversion = convNum;
+      } else if (convNum > 0 && it?.unit_conversion_custom) {
+        itemPayload.unit_conversion = convNum;
+      }
+      return itemPayload;
+    }),
+  };
+  if (dueDate) {
+    payload.due_date = dueDate;
+  }
+  return payload;
 }
 
 export async function compressReceiptImageToWebp(file, compressor) {
@@ -973,7 +1114,7 @@ export function createReceiptCaptureMethods(deps) {
         : {};
       const ignoredMetaKeys = new Set([
         'sales_name', 'salesman', 'sales', 'penjual',
-        'due_date', 'jatuh_tempo', 'term', 'top',
+        'due_date', 'jatuh_tempo', 'term', 'top', 'payment_term',
         'po_no', 'nomor_po', 'so_no', 'nomor_so',
         'customer', 'pelanggan', 'alamat_customer', 'customer_address', 'delivery_address', 'halaman',
       ]);
@@ -988,6 +1129,7 @@ export function createReceiptCaptureMethods(deps) {
         }));
 
       const rawItems = Array.isArray(result?.items) ? result.items : [];
+      const backendEffectiveItems = Array.isArray(ext?.effective_items) ? ext.effective_items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
         const q = Number(it?.qty || 0);
         const pr = Number(it?.unit_price || 0);
@@ -1013,24 +1155,51 @@ export function createReceiptCaptureMethods(deps) {
         }
       }
 
+      const hardFlags = Array.isArray(ext?.hard_flags)
+        ? ext.hard_flags
+        : Array.isArray(result?.hard_flags)
+          ? result.hard_flags
+          : [];
+      const aiNotes = Array.isArray(ext?.ai_notes)
+        ? ext.ai_notes
+        : Array.isArray(result?.notes)
+          ? result.notes
+          : [];
+
+      const purchaseDate = normalizeIsoDate(result?.purchase_date || result?.date || purchase?.purchase_date) || toLocalDateKey(new Date());
+      const rawDue = String(result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || purchase?.due_date || '').trim();
+      const rawTerm = String(extraMetaObj.payment_term || extraMetaObj.term || extraMetaObj.top || (!normalizeIsoDate(rawDue) ? rawDue : '')).trim();
+      const dueDate = normalizeIsoDate(rawDue);
+      const taxMode = normalizeTaxModeChoice(ext?.tax_mode || result?.tax_mode);
+      const discountTotal = Math.abs(Number(ext?.discount_total ?? result?.discount_total ?? 0));
+      const rounding = Number(ext?.rounding ?? result?.rounding ?? 0);
+      const ppnAmount = Number(ext?.ppn_amount ?? result?.ppn_amount ?? 0);
+      const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0);
+      const itemsAlreadyGross = grandTotal > 0 && Math.abs(subtotalRef - discountTotal + rounding - grandTotal) <= 50;
+      const taxConflict = hardFlags.some((fl) => AI_TAX_CONFLICT_FLAGS.has(String(typeof fl === 'string' ? fl : fl?.code || '').toLowerCase()));
+
       const header = {
         supplier_id: resolvedSupplierId,
         supplier_name: detectedSupplierName,
         supplier_query: resolvedSupplierQuery,
         supplier_picker_open: false,
+        supplier_highlight_idx: -1,
         supplier_creating: false,
         invoice_no: result?.invoice_number || result?.invoice_no || purchase?.invoice_no || '',
-        purchase_date: result?.purchase_date || result?.date || purchase?.purchase_date || toLocalDateKey(new Date()),
+        purchase_date: purchaseDate,
         sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.penjual || extraMetaObj.sales || '',
-        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || extraMetaObj.term || extraMetaObj.top || '',
+        payment_term: rawTerm,
+        due_date: dueDate,
         po_no: result?.po_no || extraMetaObj.po_no || extraMetaObj.nomor_po || '',
         so_no: result?.so_no || extraMetaObj.so_no || extraMetaObj.nomor_so || '',
         extra_metadata_pairs: extraPairs,
         show_extra_meta: false,
-        ppn_amount: Number(result?.ppn_amount || 0),
-        discount_total: Math.abs(Number(result?.discount_total || 0)),
-        rounding: Number(result?.rounding || 0),
-        grand_total: Number(result?.grand_total || 0),
+        tax_mode: taxMode,
+        items_already_gross: itemsAlreadyGross,
+        ppn_amount: ppnAmount,
+        discount_total: discountTotal,
+        rounding,
+        grand_total: grandTotal,
         subtotal_ref: subtotalRef,
       };
 
@@ -1050,26 +1219,40 @@ export function createReceiptCaptureMethods(deps) {
           product_id: s.product_id || s.id || '',
           name: s.product_name || s.name || '',
           product_name: s.product_name || s.name || '',
-          is_alias: Boolean(s.is_alias || s.source === 'ALIAS'),
+          is_alias: Boolean(s.is_alias || String(s.source || '').toLowerCase() === 'alias'),
           score: Number(s.score || 0),
         })).filter((s) => s.id && s.name);
         const matchedProd = it?.product_id
           ? (this.products || []).find((p) => p && p.id === it.product_id)
           : null;
+        const unitOptions = matchedProd ? this._buildAiUnitOptions(matchedProd) : [];
+        const unitName = String(it?.unit_name || it?.unit || (matchedProd?.base_unit || 'PCS')).trim().toUpperCase();
+        const needsConv = Boolean(matchedProd && unitName && !unitOptions.some((u) => u.unit_name === unitName));
+        const beEff = backendEffectiveItems[idx]?.effective_unit_hpp;
+        const qty = Number(it?.qty || 0);
+        const unitPrice = Number(it?.unit_price || 0);
         const row = {
           _key: `ai-row-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          _hppDirty: false,
           raw_name: it?.raw_name || it?.name || '',
           product_id: matchedProd?.id || it?.product_id || '',
           product_query: matchedProd?.name || it?.matched_product_name || '',
           match_suggestions: suggestions,
-          unit_name: String(it?.unit_name || it?.unit || (matchedProd?.base_unit || 'PCS')).toUpperCase(),
-          unit_options: matchedProd ? this._buildAiUnitOptions(matchedProd) : [],
-          qty: Number(it?.qty || 0),
-          unit_price: Number(it?.unit_price || 0),
+          unit_name: unitName,
+          unit_options: unitOptions,
+          unit_conversion: '',
+          unit_conversion_required: needsConv,
+          unit_conversion_custom: false,
+          qty,
+          qty_display: formatAiNumericDisplay(qty),
+          unit_price: unitPrice,
+          unit_price_display: formatAiNumericDisplay(unitPrice),
           line_discount: Math.abs(Number(it?.line_discount || 0)),
+          effective_unit_hpp_backend: beEff != null ? Number(beEff) : null,
           effective_hpp: 0,
-          save_alias: Boolean(suggestions.length === 0 || !suggestions[0]?.is_alias),
+          save_alias: Boolean(matchedProd?.id || it?.product_id),
           pickerOpen: false,
+          productCreating: false,
           unreadable: Boolean(it?.unreadable),
           note: it?.note || '',
         };
@@ -1083,20 +1266,17 @@ export function createReceiptCaptureMethods(deps) {
           ? [{ id: '', photo_url: purchase.receipt_photo_url, rotation_deg: 0 }]
           : [];
 
-      const hardFlags = Array.isArray(ext?.hard_flags)
-        ? ext.hard_flags
-        : Array.isArray(result?.hard_flags)
-          ? result.hard_flags
-          : [];
-      const aiNotes = Array.isArray(ext?.ai_notes)
-        ? ext.ai_notes
-        : Array.isArray(result?.notes)
-          ? result.notes
-          : [];
+      let intentMode = 'NEW';
+      if (String(purchase?.accounting_role || '').toUpperCase() === 'REFERENCE_ONLY') {
+        intentMode = 'REFERENCE';
+      } else if (purchase?.affect_stock === false || isOlderThanCurrentMonth(purchaseDate)) {
+        intentMode = 'ARCHIVE';
+      }
 
       return {
         ...createAiReviewState(),
         open: true,
+        activeTab: 'items',
         purchaseId: purchase?.id || '',
         extractionId: ext?.id || '',
         status: ext?.status || 'READY_REVIEW',
@@ -1105,8 +1285,11 @@ export function createReceiptCaptureMethods(deps) {
         documents,
         hardFlags,
         aiNotes,
-        affectStock: purchase?.affect_stock !== false,
-        updateHppMaster: true,
+        intentMode,
+        taxMode,
+        taxConflict,
+        affectStock: intentMode === 'NEW',
+        updateHppMaster: intentMode === 'NEW',
         header,
         items,
       };
@@ -1146,7 +1329,27 @@ export function createReceiptCaptureMethods(deps) {
       }
     },
 
-    closeAiReview() {
+    markAiReviewDirty() {
+      if (this.aiReviewDlg) this.aiReviewDlg.dirty = true;
+    },
+
+    closeAiReview(force = false) {
+      if (!force && this.aiReviewDlg?.dirty && !this.aiReviewDlg?.committing) {
+        this.aiReviewDlg.confirmDiscardOpen = true;
+        return;
+      }
+      this.closeDialog('aiReviewDialog');
+    },
+
+    cancelDiscardAiReview() {
+      if (this.aiReviewDlg) this.aiReviewDlg.confirmDiscardOpen = false;
+    },
+
+    confirmDiscardAiReview() {
+      if (this.aiReviewDlg) {
+        this.aiReviewDlg.dirty = false;
+        this.aiReviewDlg.confirmDiscardOpen = false;
+      }
       this.closeDialog('aiReviewDialog');
     },
 
@@ -1154,22 +1357,146 @@ export function createReceiptCaptureMethods(deps) {
       this.aiReviewDlg = createAiReviewState();
     },
 
+    setAiIntentMode(mode) {
+      const m = ['NEW', 'ARCHIVE', 'REFERENCE'].includes(mode) ? mode : 'NEW';
+      this.aiReviewDlg.intentMode = m;
+      this.aiReviewDlg.affectStock = m === 'NEW';
+      this.aiReviewDlg.updateHppMaster = m === 'NEW';
+      this.markAiReviewDirty();
+    },
+
+    setAiTaxMode(mode) {
+      const norm = normalizeTaxModeChoice(mode);
+      this.aiReviewDlg.taxMode = norm;
+      this.aiReviewDlg.header.tax_mode = norm;
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    applyAiPaymentTerm(days, label) {
+      if (!this.aiReviewDlg?.header) return;
+      this.aiReviewDlg.header.payment_term = label;
+      this.aiReviewDlg.header.due_date = computeDueDateFromTerm(this.aiReviewDlg.header.purchase_date, days);
+      this.markAiReviewDirty();
+    },
+
     setAiDocumentRole(docIndex, role) {
       const docs = this.aiReviewDlg?.documents;
       if (!Array.isArray(docs) || !docs[docIndex]) return;
       docs[docIndex].role = role === 'REFERENCE_ONLY' ? 'REFERENCE_ONLY' : 'PRIMARY';
+      this.markAiReviewDirty();
+    },
+
+    async splitAiReviewDocuments() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || d.splitting) return;
+      d.splitting = true;
+      d.headerMenuOpen = false;
+      d.error = '';
+      try {
+        const res = await apiClient.splitPurchaseDocuments(d.purchaseId);
+        const created = Array.isArray(res?.created_purchases) ? res.created_purchases : [];
+        for (const cp of created) {
+          if (cp && cp.id) this._upsertPurchaseLocal(cp);
+        }
+        const extRes = await apiClient.getLatestPurchaseExtraction(d.purchaseId);
+        const ext = extRes?.extraction || extRes || {};
+        this.aiExtractionsByPurchaseId = {
+          ...(this.aiExtractionsByPurchaseId || {}),
+          [d.purchaseId]: ext,
+        };
+        const purchase = (this.purchases || []).find((p) => p && p.id === d.purchaseId);
+        this.aiReviewDlg = this._hydrateAiReviewFromExtraction(purchase || { id: d.purchaseId }, ext);
+        this.pushToast(`${created.length} nota tambahan dipisah jadi draft baru`);
+      } catch (err) {
+        d.error = err?.message || 'Gagal memisahkan multi-nota.';
+      } finally {
+        if (this.aiReviewDlg) this.aiReviewDlg.splitting = false;
+      }
+    },
+
+    aiReviewItemNeedsCheck(row) {
+      return Boolean(row?.unreadable || !row?.product_id || (row?.unit_conversion_required && !(parseAiNumericInput(row?.unit_conversion) > 0)));
+    },
+
+    aiReviewFilterCounts() {
+      const items = this.aiReviewDlg?.items || [];
+      let warn = 0;
+      let unlinked = 0;
+      for (const row of items) {
+        if (!row?.product_id) unlinked += 1;
+        if (this.aiReviewItemNeedsCheck(row)) warn += 1;
+      }
+      return { all: items.length, warn, unlinked };
+    },
+
+    filteredAiReviewItems() {
+      const items = this.aiReviewDlg?.items || [];
+      const f = this.aiReviewDlg?.itemFilter || 'all';
+      if (f === 'unlinked') return items.filter((r) => !r?.product_id);
+      if (f === 'warn') return items.filter((r) => this.aiReviewItemNeedsCheck(r));
+      return items;
+    },
+
+    toggleAiReviewItem(key) {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.activeItemKey = this.aiReviewDlg.activeItemKey === key ? '' : key;
+    },
+
+    addAiReviewItem() {
+      if (!this.aiReviewDlg) return;
+      const key = `ai-row-new-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const row = {
+        _key: key,
+        _hppDirty: true,
+        raw_name: '',
+        product_id: '',
+        product_query: '',
+        match_suggestions: [],
+        unit_name: 'PCS',
+        unit_options: [],
+        unit_conversion: '',
+        unit_conversion_required: false,
+        unit_conversion_custom: false,
+        qty: 1,
+        qty_display: '1',
+        unit_price: 0,
+        unit_price_display: '',
+        line_discount: 0,
+        effective_unit_hpp_backend: null,
+        effective_hpp: 0,
+        save_alias: false,
+        pickerOpen: false,
+        productCreating: false,
+        unreadable: false,
+        note: '',
+      };
+      this.aiReviewDlg.items.push(row);
+      this.aiReviewDlg.activeItemKey = key;
+      this.aiReviewDlg.itemFilter = 'all';
+      this.markAiReviewDirty();
+    },
+
+    removeAiReviewItem(key) {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.items = (this.aiReviewDlg.items || []).filter((r) => r._key !== key);
+      if (this.aiReviewDlg.activeItemKey === key) this.aiReviewDlg.activeItemKey = '';
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
     },
 
     formatAiHardFlagLabel(fl) {
       const raw = typeof fl === 'string' ? fl : (fl?.message || fl?.code || '');
       const map = {
-        multi_receipt_detected: 'Terdeteksi lebih dari 1 nota dalam sesi foto ini — periksa apakah perlu dipisah atau pilih nota utamanya.',
-        arithmetic_mismatch: 'Hitungan subtotal / total nota berbeda dengan jumlah barang — cek kembali angka.',
-        grand_total_mismatch: 'Total akhir nota tidak cocok dengan penjumlahan item — cek diskon/PPN.',
-        baris_tidak_terbaca: 'Ada baris tulisan yang kurang jelas terbaca AI — periksa foto nota.',
-        item_kosong: 'Belum ada baris barang yang terbaca dari foto ini.',
-        dokumen_non_standar: 'Jenis dokumen bukan faktur beli biasa (mis. surat jalan / kwitansi).',
-        item_asing_perlu_cek: 'Ada nama barang yang belum cocok dengan katalog toko.',
+        multi_receipt_detected: 'Terdeteksi lebih dari 1 nota — gunakan "Pisah Multi-Nota" di menu ▾.',
+        arithmetic_mismatch: 'Total nota berbeda dengan jumlah barang — periksa angka.',
+        grand_total_mismatch: 'Total akhir tidak cocok dengan item — cek diskon/PPN.',
+        tax_mode_conflict: 'Mode PPN bertentangan dengan total nota — cek pilihan Pajak.',
+        ppn_mismatch: 'Nominal PPN perlu diperiksa kembali.',
+        baris_tidak_terbaca: 'Ada baris yang kurang jelas — cek foto nota.',
+        item_kosong: 'Belum ada baris barang yang terbaca.',
+        dokumen_non_standar: 'Dokumen bukan faktur beli biasa.',
+        item_asing_perlu_cek: 'Ada barang yang belum tertaut ke katalog.',
       };
       return map[raw] || raw;
     },
@@ -1180,6 +1507,11 @@ export function createReceiptCaptureMethods(deps) {
       ph.rotation_deg = normalizeRotationDeg((ph.rotation_deg || 0) + 90);
     },
 
+    toggleAiPhotoZoom() {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.photoZoom = this.aiReviewDlg.photoZoom > 1 ? 1 : 2;
+    },
+
     filteredSuppliersForAiReview() {
       const q = String(this.aiReviewDlg?.header?.supplier_query || '').trim().toLowerCase();
       return (this.suppliers || [])
@@ -1187,11 +1519,39 @@ export function createReceiptCaptureMethods(deps) {
         .slice(0, 12);
     },
 
+    clearAiReviewSupplier() {
+      const h = this.aiReviewDlg?.header;
+      if (!h) return;
+      h.supplier_id = '';
+      h.supplier_query = '';
+      h.supplier_highlight_idx = -1;
+      h.supplier_picker_open = true;
+      this.markAiReviewDirty();
+    },
+
+    moveAiSupplierHighlight(delta) {
+      const h = this.aiReviewDlg?.header;
+      const list = this.filteredSuppliersForAiReview();
+      if (!h || list.length === 0) return;
+      h.supplier_picker_open = true;
+      const next = (Number(h.supplier_highlight_idx ?? -1) + delta + list.length) % list.length;
+      h.supplier_highlight_idx = next;
+    },
+
+    selectHighlightedAiSupplier() {
+      const h = this.aiReviewDlg?.header;
+      const list = this.filteredSuppliersForAiReview();
+      const idx = Number(h?.supplier_highlight_idx ?? -1);
+      if (idx >= 0 && list[idx]) this.selectAiReviewSupplier(list[idx]);
+    },
+
     selectAiReviewSupplier(sup) {
       if (!this.aiReviewDlg?.header) return;
       this.aiReviewDlg.header.supplier_id = sup?.id || '';
       this.aiReviewDlg.header.supplier_query = sup?.name || '';
+      this.aiReviewDlg.header.supplier_highlight_idx = -1;
       this.aiReviewDlg.header.supplier_picker_open = false;
+      this.markAiReviewDirty();
     },
 
     async createAiReviewSupplierFromQuery() {
@@ -1213,6 +1573,7 @@ export function createReceiptCaptureMethods(deps) {
           h.supplier_id = created.id;
           h.supplier_query = created.name;
           h.supplier_picker_open = false;
+          this.markAiReviewDirty();
           this.pushToast(`PT "${created.name}" ditambahkan & dipilih`);
         }
       } catch (err) {
@@ -1222,17 +1583,50 @@ export function createReceiptCaptureMethods(deps) {
       }
     },
 
-    recalcAiRowHpp(row) {
-      if (!row) return;
-      const items = this.aiReviewDlg?.items || [];
+    recalcAllAiRowsHpp(forceDirty = false) {
+      const d = this.aiReviewDlg;
+      if (!d) return;
+      const items = d.items || [];
       const subtotalRef = items.reduce((sum, it) => {
         const q = Number(it?.qty || 0);
         const pr = Number(it?.unit_price || 0);
-        const d = Math.abs(Number(it?.line_discount || 0));
-        return sum + Math.max(0, q * pr - d);
+        const disc = Math.abs(Number(it?.line_discount || 0));
+        return sum + Math.max(0, q * pr - disc);
       }, 0);
-      this.aiReviewDlg.header.subtotal_ref = subtotalRef;
-      row.effective_hpp = computeAiRowEffectiveHpp(row, this.aiReviewDlg.header);
+      d.header.subtotal_ref = subtotalRef;
+      for (const it of items) {
+        if (forceDirty) it._hppDirty = true;
+        it.effective_hpp = computeAiRowEffectiveHpp(it, d.header);
+      }
+    },
+
+    recalcAiRowHpp(row) {
+      if (!row) return;
+      row._hppDirty = true;
+      this.recalcAllAiRowsHpp(true);
+    },
+
+    onAiRowQtyInput(row, val) {
+      if (!row) return;
+      row.qty_display = val;
+      row.qty = parseAiNumericInput(val);
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    onAiRowPriceInput(row, val) {
+      if (!row) return;
+      row.unit_price_display = val;
+      row.unit_price = parseAiNumericInput(val);
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    onAiRowConvInput(row, val) {
+      if (!row) return;
+      row.unit_conversion = val;
+      row.unit_conversion_custom = parseAiNumericInput(val) > 0;
+      this.markAiReviewDirty();
     },
 
     filteredProductsForAiRow(row) {
@@ -1241,7 +1635,7 @@ export function createReceiptCaptureMethods(deps) {
         return row.match_suggestions.slice(0, 3).map((s) => ({
           id: s.product_id || s.id,
           name: s.product_name || s.name || '',
-          is_alias: Boolean(s.is_alias || s.source === 'ALIAS'),
+          is_alias: Boolean(s.is_alias || String(s.source || '').toLowerCase() === 'alias'),
           score: s.score,
           _raw: (this.products || []).find((p) => p && p.id === (s.product_id || s.id)) || null,
         }));
@@ -1261,62 +1655,134 @@ export function createReceiptCaptureMethods(deps) {
         }));
     },
 
+    clearAiRowProduct(row) {
+      if (!row) return;
+      row.product_id = '';
+      row.product_query = '';
+      row.unit_options = [];
+      row.unit_conversion_required = false;
+      row.unit_conversion = '';
+      row.save_alias = false;
+      row.pickerOpen = true;
+      this.markAiReviewDirty();
+    },
+
     selectAiRowProduct(row, option) {
       if (!row || !option) return;
       const prod = option._raw || (this.products || []).find((p) => p && p.id === option.id) || null;
       row.product_id = option.id || '';
       row.product_query = option.name || prod?.name || '';
+      row.save_alias = Boolean(row.product_id && row.raw_name);
       if (prod) {
         row.unit_options = this._buildAiUnitOptions(prod);
-        if (!row.unit_options.some((u) => u.unit_name === row.unit_name) && row.unit_options[0]) {
+        const curUnit = String(row.unit_name || '').trim().toUpperCase();
+        if (!curUnit && row.unit_options[0]) {
           row.unit_name = row.unit_options[0].unit_name;
+          row.unit_conversion_required = false;
+        } else {
+          // NEVER silently downgrade unit (e.g. PAK -> PCS). Require inline conversion instead.
+          row.unit_conversion_required = !row.unit_options.some((u) => u.unit_name === curUnit);
+          if (!row.unit_conversion_required) {
+            row.unit_conversion = '';
+            row.unit_conversion_custom = false;
+          }
         }
       }
       row.pickerOpen = false;
+      this.markAiReviewDirty();
+    },
+
+    onAiRowUnitChange(row, unitName) {
+      if (!row) return;
+      const norm = String(unitName || '').trim().toUpperCase();
+      row.unit_name = norm;
+      if (row.product_id && Array.isArray(row.unit_options) && row.unit_options.length > 0) {
+        row.unit_conversion_required = !row.unit_options.some((u) => u.unit_name === norm);
+      } else {
+        row.unit_conversion_required = false;
+      }
+      this.markAiReviewDirty();
+    },
+
+    async createAiProductFromRow(row) {
+      if (!row || row.productCreating) return;
+      const name = String(row.product_query || row.raw_name || '').trim();
+      if (!name) return;
+      row.productCreating = true;
+      try {
+        const baseUnit = String(row.unit_name || 'PCS').trim().toUpperCase();
+        const payload = {
+          name,
+          base_unit: baseUnit,
+          cost_price: Math.round(Number(row.effective_hpp || row.unit_price || 0)),
+          sell_price: Math.round(Number(row.effective_hpp || row.unit_price || 0)),
+        };
+        const res = this.dataSource === 'api' && typeof apiClient.createProduct === 'function'
+          ? await apiClient.createProduct(payload)
+          : { id: `local-prod-${Date.now()}`, ...payload, is_active: true, units: [] };
+        const created = res?.product || res;
+        if (created && created.id) {
+          if (!this.products.some((p) => p && p.id === created.id)) {
+            this.products = [created, ...this.products];
+          }
+          this.selectAiRowProduct(row, { id: created.id, name: created.name, _raw: created });
+          this.pushToast(`Barang "${created.name}" dibuat & ditautkan`);
+        }
+      } catch (err) {
+        this.aiReviewDlg.error = err?.message || 'Gagal membuat barang baru.';
+      } finally {
+        row.productCreating = false;
+      }
+    },
+
+    validateAiReview() {
+      const d = this.aiReviewDlg;
+      const errs = {};
+      if (!d) return null;
+      const mode = String(d.intentMode || 'NEW').toUpperCase();
+      if (mode === 'NEW' && (!Array.isArray(d.items) || d.items.length === 0)) {
+        errs.items = 'Belanja Baru minimal harus memiliki 1 baris barang.';
+        d.fieldErrors = errs;
+        return { message: errs.items, tab: 'items', itemKey: '' };
+      }
+      for (const row of (d.items || [])) {
+        if (row.product_id && row.unit_conversion_required && !(parseAiNumericInput(row.unit_conversion) > 0)) {
+          const msg = `Isi konversi satuan untuk "${row.raw_name || row.product_query}" (${row.unit_name} → satuan dasar).`;
+          errs[`conv_${row._key}`] = msg;
+          d.fieldErrors = errs;
+          return { message: msg, tab: 'items', itemKey: row._key };
+        }
+      }
+      if (!normalizeIsoDate(d.header?.purchase_date)) {
+        errs.purchase_date = 'Tanggal nota harus valid (YYYY-MM-DD).';
+        d.fieldErrors = errs;
+        return { message: errs.purchase_date, tab: 'info', itemKey: '' };
+      }
+      d.fieldErrors = {};
+      return null;
     },
 
     async submitAiReviewCommit() {
       const d = this.aiReviewDlg;
       if (!d || !d.purchaseId || d.committing) return;
-      d.committing = true;
       d.error = '';
+      const invalid = this.validateAiReview();
+      if (invalid) {
+        d.error = invalid.message;
+        d.activeTab = invalid.tab;
+        if (invalid.itemKey) d.activeItemKey = invalid.itemKey;
+        this.$nextTick?.(() => {
+          const el = this.$refs?.aiReviewDialog?.querySelector('[data-ai-invalid="true"]');
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+        return;
+      }
 
+      d.committing = true;
       try {
-        const extraMetadata = {};
-        for (const pair of (d.header.extra_metadata_pairs || [])) {
-          const k = String(pair?.key || '').trim();
-          if (k) extraMetadata[k] = String(pair?.value || '').trim();
-        }
-        if (d.header.po_no) extraMetadata.po_no = d.header.po_no;
-        if (d.header.so_no) extraMetadata.so_no = d.header.so_no;
-
-        const payload = {
-          extraction_id: d.extractionId || undefined,
-          idempotency_key: `commit-${d.purchaseId}-${d.extractionId || Date.now()}`,
-          supplier_id: d.header.supplier_id || null,
-          invoice_no: d.header.invoice_no || '',
-          purchase_date: d.header.purchase_date || toLocalDateKey(new Date()),
-          sales_name: d.header.sales_name || '',
-          due_date: d.header.due_date || null,
-          extra_metadata: extraMetadata,
-          affect_stock: Boolean(d.affectStock),
-          update_hpp: Boolean(d.updateHppMaster),
-          documents: (d.documents || []).map((doc) => ({
-            index: doc.index,
-            role: doc.role,
-          })),
-          items: (d.items || []).map((it) => ({
-            raw_name: it.raw_name || '',
-            product_id: it.product_id || null,
-            unit_name: it.unit_name || 'PCS',
-            qty: Number(it.qty || 0),
-            unit_price: Number(it.unit_price || 0),
-            line_discount: Math.abs(Number(it.line_discount || 0)),
-            unit_cost: Number(it.effective_hpp || it.unit_price || 0),
-            save_alias: Boolean(it.save_alias && it.product_id),
-          })),
-        };
-
+        const payload = buildAiCommitPayload(d, toLocalDateKey(new Date()));
         const res = await apiClient.commitPurchase(d.purchaseId, payload);
         if (res?.purchase) this._upsertPurchaseLocal(res.purchase);
         this.aiExtractionsByPurchaseId = {
@@ -1328,10 +1794,11 @@ export function createReceiptCaptureMethods(deps) {
         };
         const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
         if (p) p.extraction_status = 'COMMITTED';
-        this.pushToast('Draft nota AI berhasil diterapkan');
-        this.closeAiReview();
+        d.dirty = false;
+        this.pushToast('Nota berhasil disimpan & diterapkan');
+        this.closeAiReview(true);
       } catch (err) {
-        d.error = err?.message || 'Gagal menerapkan draft nota AI.';
+        d.error = err?.message || 'Gagal menerapkan draft nota.';
       } finally {
         d.committing = false;
       }

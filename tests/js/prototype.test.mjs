@@ -2972,3 +2972,100 @@ test('V2 Receipt: supplier quick-create and retry failed upload without duplicat
   assert.equal(ctx.receiptViewerDlg.photos[0]._uploadFailed, false);
   assert.equal(ctx.receiptViewerDlg.photos[0].id, 'ph-99');
 });
+
+test('Sesi B: buildAiCommitPayload selaras kontrak Go commit.go', async () => {
+  const { buildAiCommitPayload, createAiReviewState } = await import('../../web/static/js/receiptCapture.js');
+  const d = createAiReviewState();
+  d.purchaseId = 'pur-1';
+  d.extractionId = 'ext-1';
+  d.intentMode = 'REFERENCE';
+  d.header.supplier_id = 'sup-1';
+  d.header.invoice_no = 'INV-001';
+  d.header.purchase_date = '2026-12-10';
+  d.header.due_date = '14 hari'; // invalid ISO -> must be omitted
+  d.header.payment_term = '14 hari';
+  d.items = [
+    {
+      raw_name: 'INDOMIE (4PAK X 8)',
+      product_id: 'prod-1',
+      unit_name: 'PAK',
+      unit_conversion: '8',
+      unit_conversion_required: true,
+      qty: 2,
+      unit_price: 80000,
+      effective_hpp: 80000,
+    },
+  ];
+  const payload = buildAiCommitPayload(d, '2026-12-26');
+  assert.equal(payload.applied_extraction_id, 'ext-1');
+  assert.equal(payload.extraction_id, undefined);
+  assert.equal(payload.accounting_role, 'REFERENCE_ONLY');
+  assert.equal(payload.affect_stock, false);
+  assert.equal(payload.update_hpp, false);
+  assert.equal(payload.due_date, undefined);
+  assert.equal(payload.extra_metadata.payment_term, '14 hari');
+  assert.equal(payload.items[0].raw_item_name, 'INDOMIE (4PAK X 8)');
+  assert.equal(payload.items[0].raw_name, undefined);
+  assert.equal(payload.items[0].unit_conversion, 8);
+});
+
+test('Sesi B: computeAiRowEffectiveHpp anti-double-PPN dan hormati backend effective_items', async () => {
+  const { computeAiRowEffectiveHpp } = await import('../../web/static/js/receiptCapture.js');
+
+  assert.equal(
+    computeAiRowEffectiveHpp({ qty: 10, unit_price: 10000, effective_unit_hpp_backend: 11100, _hppDirty: false }, { tax_mode: 'INCLUDED' }),
+    11100,
+  );
+  assert.equal(
+    computeAiRowEffectiveHpp({ qty: 10, unit_price: 10000, _hppDirty: true }, { tax_mode: 'INCLUDED', ppn_amount: 11000, subtotal_ref: 100000 }),
+    10000,
+  );
+  assert.equal(
+    computeAiRowEffectiveHpp({ qty: 10, unit_price: 10000, _hppDirty: true }, { tax_mode: 'NONE', ppn_amount: 11000, subtotal_ref: 100000 }),
+    10000,
+  );
+  assert.equal(
+    computeAiRowEffectiveHpp({ qty: 10, unit_price: 10000, _hppDirty: true }, { tax_mode: 'EXCLUDED', items_already_gross: true, ppn_amount: 11000, subtotal_ref: 100000 }),
+    10000,
+  );
+  assert.equal(
+    computeAiRowEffectiveHpp({ qty: 10, unit_price: 10000, _hppDirty: true }, { tax_mode: 'EXCLUDED', items_already_gross: false, ppn_amount: 11000, subtotal_ref: 100000 }),
+    11100,
+  );
+});
+
+test('Sesi B: selectAiRowProduct tidak silent downgrade satuan & getPurchaseAiBadge baca extraction_status', async () => {
+  const { createReceiptCaptureMethods } = await import('../../web/static/js/receiptCapture.js');
+  const methods = createReceiptCaptureMethods({
+    apiClient: {},
+    toLocalDateKey: () => '2026-12-26',
+    normalizeRotationDeg: (d) => d,
+    compressImageFile: async () => ({}),
+  });
+  const ctx = {
+    products: [{ id: 'p-1', name: 'Minyak', base_unit: 'PCS', units: [] }],
+    aiExtractionsByPurchaseId: {},
+    markAiReviewDirty() {},
+  };
+  ctx._buildAiUnitOptions = methods._buildAiUnitOptions.bind(ctx);
+  ctx.selectAiRowProduct = methods.selectAiRowProduct.bind(ctx);
+  ctx.getPurchaseAiBadge = methods.getPurchaseAiBadge.bind(ctx);
+  const row = { product_id: '', product_query: '', raw_name: 'MINYAK PAK', unit_name: 'PAK', unit_options: [], unit_conversion: '', unit_conversion_required: false };
+  ctx.selectAiRowProduct(row, { id: 'p-1', name: 'Minyak' });
+  assert.equal(row.unit_name, 'PAK');
+  assert.equal(row.unit_conversion_required, true);
+
+  const badge = ctx.getPurchaseAiBadge({ id: 'pur-47', extraction_status: 'READY_REVIEW' });
+  assert.equal(badge.label, 'Siap Review');
+  const badgeSucc = ctx.getPurchaseAiBadge({ id: 'pur-48', extraction_status: 'SUCCEEDED' });
+  assert.equal(badgeSucc.label, 'Siap Review');
+});
+
+test('Sesi B: helper tanggal TOP dan arsip lama', async () => {
+  const { isOlderThanCurrentMonth, computeDueDateFromTerm } = await import('../../web/static/js/receiptCapture.js');
+  const now = new Date('2026-12-26T10:00:00');
+  assert.equal(isOlderThanCurrentMonth('2026-11-30', now), true);
+  assert.equal(isOlderThanCurrentMonth('2026-12-01', now), false);
+  assert.equal(computeDueDateFromTerm('2026-12-10', 14), '2026-12-24');
+  assert.equal(computeDueDateFromTerm('2026-12-10', 0), '2026-12-10');
+});
