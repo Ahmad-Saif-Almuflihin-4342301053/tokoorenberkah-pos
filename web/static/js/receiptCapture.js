@@ -89,6 +89,7 @@ export function createAiReviewState() {
     splitting: false,
     dirty: false,
     confirmDiscardOpen: false,
+    confirmCommitOpen: false,
     error: '',
     fieldErrors: {},
     activeTab: 'items',
@@ -1357,6 +1358,18 @@ export function createReceiptCaptureMethods(deps) {
       this.aiReviewDlg = createAiReviewState();
     },
 
+    requestAiReviewCommit() {
+      const d = this.aiReviewDlg;
+      if (!d || d.committing || d.loading) return;
+      d.headerMenuOpen = false;
+      d.confirmDiscardOpen = false;
+      d.confirmCommitOpen = true;
+    },
+
+    cancelCommitAiReview() {
+      if (this.aiReviewDlg) this.aiReviewDlg.confirmCommitOpen = false;
+    },
+
     setAiIntentMode(mode) {
       const m = ['NEW', 'ARCHIVE', 'REFERENCE'].includes(mode) ? mode : 'NEW';
       this.aiReviewDlg.intentMode = m;
@@ -1765,6 +1778,7 @@ export function createReceiptCaptureMethods(deps) {
     async submitAiReviewCommit() {
       const d = this.aiReviewDlg;
       if (!d || !d.purchaseId || d.committing) return;
+      d.confirmCommitOpen = false;
       d.error = '';
       const invalid = this.validateAiReview();
       if (invalid) {
@@ -1800,6 +1814,7 @@ export function createReceiptCaptureMethods(deps) {
       } catch (err) {
         d.error = err?.message || 'Gagal menerapkan draft nota.';
       } finally {
+        d.confirmCommitOpen = false;
         d.committing = false;
       }
     },
