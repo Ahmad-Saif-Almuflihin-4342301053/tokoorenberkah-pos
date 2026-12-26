@@ -1035,23 +1035,23 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 	agg.RawResponse = strings.Join(rawParts, "\n---\n")
 
 	if len(chunks) == 1 {
-		r := chunks[0].Receipt
-		r.Items = filterSubtotalLines(r.Items, chunks[0].StartPage)
-		docs := r.Documents
-		if len(docs) == 0 {
-			docs = []ExtractedReceipt{r}
+		docs := normalizeChunkDocuments(chunks[0])
+		primary := docs[0]
+		if len(docs) > 1 {
+			primary.MultiReceiptDetected = true
+			primary.Documents = docs
 		}
-		return r, docs, agg
+		return primary, docs, agg
 	}
 
 	var docs []ExtractedReceipt
 	for _, ch := range chunks {
-		r := ch.Receipt
-		r.Items = filterSubtotalLines(r.Items, ch.StartPage)
-		if len(r.Documents) > 1 {
-			docs = append(docs, r.Documents...)
+		chunkDocs := normalizeChunkDocuments(ch)
+		if len(chunkDocs) > 1 {
+			docs = append(docs, chunkDocs...)
 			continue
 		}
+		r := chunkDocs[0]
 		if len(docs) == 0 || isDistinctDocument(docs[len(docs)-1], r) {
 			docs = append(docs, r)
 		} else {
@@ -1065,6 +1065,20 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 		primary.Documents = docs
 	}
 	return primary, docs, agg
+}
+
+func normalizeChunkDocuments(ch PageExtractionChunk) []ExtractedReceipt {
+	r := ch.Receipt
+	r.Items = filterSubtotalLines(r.Items, ch.StartPage)
+	if len(r.Documents) == 0 {
+		return []ExtractedReceipt{r}
+	}
+	docs := make([]ExtractedReceipt, 0, len(r.Documents))
+	for _, d := range r.Documents {
+		d.Items = filterSubtotalLines(d.Items, ch.StartPage)
+		docs = append(docs, d)
+	}
+	return docs
 }
 
 func isDistinctDocument(prev, next ExtractedReceipt) bool {

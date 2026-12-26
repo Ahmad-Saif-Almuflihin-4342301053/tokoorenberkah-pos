@@ -20,10 +20,11 @@ const priceAlertThresholdPct = 0.05
 
 // CommitPurchaseItemInput represents a single reviewed item to commit into purchase_items.
 type CommitPurchaseItemInput struct {
-	ProductID   string  `json:"product_id,omitempty"`
-	RawItemName string  `json:"raw_item_name"`
-	UnitName    string  `json:"unit_name"`
-	Qty         float64 `json:"qty"`
+	ProductID      string   `json:"product_id,omitempty"`
+	RawItemName    string   `json:"raw_item_name"`
+	UnitName       string   `json:"unit_name"`
+	UnitConversion *float64 `json:"unit_conversion,omitempty"`
+	Qty            float64  `json:"qty"`
 	UnitCost    float64 `json:"unit_cost"`
 	Subtotal    *int64  `json:"subtotal,omitempty"`
 	ExpiryDate  string  `json:"expiry_date,omitempty"`
@@ -101,10 +102,11 @@ type lockedProductRow struct {
 }
 
 type preparedCommitItem struct {
-	productID   pgtype.UUID
-	rawItemName string
-	unitName    string
-	qty         float64
+	productID      pgtype.UUID
+	rawItemName    string
+	unitName       string
+	unitConversion *float64
+	qty            float64
 	unitCost    float64
 	subtotal    int64
 	expiryDate  pgtype.Date
@@ -205,7 +207,7 @@ func (s *Service) CommitPurchase(
 				rawName = prod.name
 			}
 
-			conv, err := lookupUnitConversion(ctx, tx, tenantID, it.productID, it.unitName)
+			conv, err := resolveOrUpsertCommitUnitConversion(ctx, tx, tenantID, it.productID, it.unitName, it.unitConversion)
 			if err != nil {
 				return CommitPurchaseResult{}, err
 			}
@@ -493,19 +495,17 @@ func prepareCommitItems(in []CommitPurchaseItemInput, defaultUpdateHPP bool) ([]
 		if sub < 0 {
 			return nil, nil, fmt.Errorf("%w: item #%d subtotal tidak boleh negatif", ErrInvalidInput, i+1)
 		}
-		updateHPP := defaultUpdateHPP
-		if raw.UpdateHPP != nil {
-			updateHPP = *raw.UpdateHPP
-		}
-		saveAlias := false
-		if raw.SaveAlias != nil {
-			saveAlias = *raw.SaveAlias
+		updateHPP := boolOrDefault(raw.UpdateHPP, defaultUpdateHPP)
+		saveAlias := boolOrDefault(raw.SaveAlias, false)
+		if err := validateCommitUnitConversion(raw.UnitConversion); err != nil {
+			return nil, nil, err
 		}
 		items = append(items, preparedCommitItem{
-			productID:   prodID,
-			rawItemName: rawName,
-			unitName:    unitName,
-			qty:         qty,
+			productID:      prodID,
+			rawItemName:    rawName,
+			unitName:       unitName,
+			unitConversion: raw.UnitConversion,
+			qty:            qty,
 			unitCost:    unitCost,
 			subtotal:    sub,
 			expiryDate:  expDate,
@@ -690,6 +690,44 @@ func applyProductHPPUpdate(
 		return true, nil
 	}
 	return false, nil
+}
+
+func boolOrDefault(ptr *bool, fallback bool) bool {
+	if ptr != nil {
+		return *ptr
+	}
+	return fallback
+}
+
+func validateCommitUnitConversion(conv *float64) error {
+	if conv != nil && *conv <= 0 {
+		return fmt.Errorf("%w: unit_conversion harus lebih dari 0", ErrInvalidInput)
+	}
+	return nil
+}
+
+func resolveOrUpsertCommitUnitConversion(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, productID pgtype.UUID,
+	unitName string,
+	inlineConv *float64,
+) (float64, error) {
+	conv, err := lookupUnitConversion(ctx, tx, tenantID, productID, unitName)
+	if err == nil {
+		return conv, nil
+	}
+	if !errors.Is(err, ErrUnknownUnitConversion) || inlineConv == nil || *inlineConv <= 0 {
+		return 0, err
+	}
+	normUnit := normalizeUnitName(unitName)
+	if _, insErr := tx.Exec(ctx, `
+		INSERT INTO product_units (tenant_id, product_id, unit_name, conversion_qty, retail_price)
+		VALUES ($1, $2, $3, $4, 0)
+	`, tenantID, productID, normUnit, db.NumericFromFloat(*inlineConv, 4)); insErr != nil {
+		return 0, fmt.Errorf("insert inline product unit %s: %w", normUnit, insErr)
+	}
+	return *inlineConv, nil
 }
 
 func maybeUpdateProductHPPOnCommit(
