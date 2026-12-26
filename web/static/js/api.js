@@ -324,6 +324,13 @@ export const apiClient = {
         method: 'POST',
       }
     ),
+  splitPurchaseDocuments: (purchaseId) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/split-documents`,
+      {
+        method: 'POST',
+      }
+    ),
   triggerPurchaseExtraction: (purchaseId) =>
     requestJson(
       `/api/v1/purchases/${encodeURIComponent(purchaseId)}/extract`,

@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261226a';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261226d';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261226c';
+} from './receiptCapture.js?v=20261226d';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
