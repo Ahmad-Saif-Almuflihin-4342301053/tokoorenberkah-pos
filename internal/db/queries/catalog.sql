@@ -209,6 +209,7 @@ LEFT JOIN suppliers s
 WHERE pi.tenant_id = $1
   AND pi.product_id IS NOT NULL
   AND pu.status = 'COMPLETED'
+  AND pu.accounting_role = 'PRIMARY'
   AND pu.expense_category <> 'OPERASIONAL'
 ORDER BY pi.product_id, pu.purchase_date DESC, pu.created_at DESC, pi.id DESC;
 
@@ -232,6 +233,7 @@ LEFT JOIN suppliers s
 WHERE pi.tenant_id = $1
   AND pi.product_id = $2
   AND pu.status = 'COMPLETED'
+  AND pu.accounting_role = 'PRIMARY'
   AND pu.expense_category <> 'OPERASIONAL'
 ORDER BY pu.purchase_date DESC, pu.created_at DESC, pi.id DESC
 LIMIT 1;

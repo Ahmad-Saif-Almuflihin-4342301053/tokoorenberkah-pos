@@ -15,6 +15,7 @@ func registerPurchaseExtractRoutes(pr chi.Router, svc *purchases.Service) {
 	pr.Get("/{id}/extraction", handleGetLatestPurchaseExtraction(svc))
 	pr.Get("/{id}/extractions", handleListPurchaseExtractions(svc))
 	pr.Post("/{id}/commit", handleCommitPurchase(svc))
+	pr.Post("/{id}/split-documents", handleSplitPurchaseDocuments(svc))
 }
 
 func handleCommitPurchase(svc *purchases.Service) http.HandlerFunc {
@@ -33,6 +34,23 @@ func handleCommitPurchase(svc *purchases.Service) http.HandlerFunc {
 		res, err := svc.CommitPurchase(r.Context(), p.TenantID, purchaseID, p.UserID, body)
 		if err != nil {
 			writePurchaseExtractError(w, "commit_purchase_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleSplitPurchaseDocuments(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		res, err := svc.SplitPurchaseDocuments(r.Context(), p.TenantID, purchaseID, p.UserID)
+		if err != nil {
+			writePurchaseExtractError(w, "split_purchase_documents_failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)

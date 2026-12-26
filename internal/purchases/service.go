@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -49,32 +50,35 @@ var (
 
 // SupplierDTO represents a tenant-scoped supplier record.
 type SupplierDTO struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Phone     string `json:"phone"`
-	Address   string `json:"address"`
-	Notes     string `json:"notes"`
-	IsActive  bool   `json:"is_active"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Phone         string          `json:"phone"`
+	Address       string          `json:"address"`
+	Notes         string          `json:"notes"`
+	SalesContacts json.RawMessage `json:"sales_contacts"`
+	IsActive      bool            `json:"is_active"`
+	CreatedAt     string          `json:"created_at"`
+	UpdatedAt     string          `json:"updated_at"`
 }
 
 // CreateSupplierInput represents the payload for creating a supplier.
 type CreateSupplierInput struct {
-	Name     string `json:"name"`
-	Phone    string `json:"phone"`
-	Address  string `json:"address"`
-	Notes    string `json:"notes"`
-	IsActive *bool  `json:"is_active,omitempty"`
+	Name          string          `json:"name"`
+	Phone         string          `json:"phone"`
+	Address       string          `json:"address"`
+	Notes         string          `json:"notes"`
+	SalesContacts json.RawMessage `json:"sales_contacts,omitempty"`
+	IsActive      *bool           `json:"is_active,omitempty"`
 }
 
 // UpdateSupplierInput represents a partial update payload for a supplier.
 type UpdateSupplierInput struct {
-	Name     *string `json:"name,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
-	Address  *string `json:"address,omitempty"`
-	Notes    *string `json:"notes,omitempty"`
-	IsActive *bool   `json:"is_active,omitempty"`
+	Name          *string          `json:"name,omitempty"`
+	Phone         *string          `json:"phone,omitempty"`
+	Address       *string          `json:"address,omitempty"`
+	Notes         *string          `json:"notes,omitempty"`
+	SalesContacts *json.RawMessage `json:"sales_contacts,omitempty"`
+	IsActive      *bool            `json:"is_active,omitempty"`
 }
 
 // PurchaseItemDTO represents a single line item on a purchase invoice.
@@ -111,6 +115,8 @@ type PurchaseDTO struct {
 	ExpenseCategory     string             `json:"expense_category"`
 	AffectStock         bool               `json:"affect_stock"`
 	Notes               string             `json:"notes"`
+	ExtraMetadata       json.RawMessage    `json:"extra_metadata,omitempty"`
+	ExtractionStatus    string             `json:"extraction_status,omitempty"`
 	CreatedBy           string             `json:"created_by,omitempty"`
 	CreatedAt           string             `json:"created_at"`
 	UpdatedAt           string             `json:"updated_at"`
@@ -193,7 +199,7 @@ func NewService(pool *pgxpool.Pool, store storage.Store) *Service {
 // ListSuppliers returns all suppliers belonging to tenantID.
 func (s *Service) ListSuppliers(ctx context.Context, tenantID pgtype.UUID) ([]SupplierDTO, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, name, phone, address, notes, is_active, created_at, updated_at
+		SELECT id, name, phone, address, notes, sales_contacts, is_active, created_at, updated_at
 		FROM suppliers
 		WHERE tenant_id = $1
 		ORDER BY is_active DESC, name ASC
@@ -228,11 +234,16 @@ func (s *Service) CreateSupplier(ctx context.Context, tenantID pgtype.UUID, in C
 		isActive = *in.IsActive
 	}
 
+	salesContacts, err := normalizeSalesContacts(in.SalesContacts)
+	if err != nil {
+		return SupplierDTO{}, err
+	}
+
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO suppliers (tenant_id, name, phone, address, notes, is_active)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, name, phone, address, notes, is_active, created_at, updated_at
-	`, tenantID, name, strings.TrimSpace(in.Phone), strings.TrimSpace(in.Address), strings.TrimSpace(in.Notes), isActive)
+		INSERT INTO suppliers (tenant_id, name, phone, address, notes, sales_contacts, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, name, phone, address, notes, sales_contacts, is_active, created_at, updated_at
+	`, tenantID, name, strings.TrimSpace(in.Phone), strings.TrimSpace(in.Address), strings.TrimSpace(in.Notes), salesContacts, isActive)
 
 	dto, err := scanSupplierRow(row)
 	if err != nil {
@@ -242,11 +253,12 @@ func (s *Service) CreateSupplier(ctx context.Context, tenantID pgtype.UUID, in C
 }
 
 type supplierRecord struct {
-	name     string
-	phone    string
-	address  string
-	notes    string
-	isActive bool
+	name          string
+	phone         string
+	address       string
+	notes         string
+	salesContacts []byte
+	isActive      bool
 }
 
 func applySupplierUpdate(cur *supplierRecord, in UpdateSupplierInput) error {
@@ -265,6 +277,13 @@ func applySupplierUpdate(cur *supplierRecord, in UpdateSupplierInput) error {
 	if in.Notes != nil {
 		cur.notes = strings.TrimSpace(*in.Notes)
 	}
+	if in.SalesContacts != nil {
+		sc, err := normalizeSalesContacts(*in.SalesContacts)
+		if err != nil {
+			return err
+		}
+		cur.salesContacts = sc
+	}
 	if in.IsActive != nil {
 		cur.isActive = *in.IsActive
 	}
@@ -281,11 +300,11 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 
 	var cur supplierRecord
 	if err := tx.QueryRow(ctx, `
-		SELECT name, phone, address, notes, is_active
+		SELECT name, phone, address, notes, sales_contacts, is_active
 		FROM suppliers
 		WHERE id = $1 AND tenant_id = $2
 		FOR UPDATE
-	`, supplierID, tenantID).Scan(&cur.name, &cur.phone, &cur.address, &cur.notes, &cur.isActive); err != nil {
+	`, supplierID, tenantID).Scan(&cur.name, &cur.phone, &cur.address, &cur.notes, &cur.salesContacts, &cur.isActive); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return SupplierDTO{}, ErrSupplierNotFound
 		}
@@ -302,11 +321,12 @@ func (s *Service) UpdateSupplier(ctx context.Context, tenantID, supplierID pgtyp
 		    phone = $4,
 		    address = $5,
 		    notes = $6,
-		    is_active = $7,
+		    sales_contacts = $7,
+		    is_active = $8,
 		    updated_at = NOW()
 		WHERE id = $1 AND tenant_id = $2
-		RETURNING id, name, phone, address, notes, is_active, created_at, updated_at
-	`, supplierID, tenantID, cur.name, cur.phone, cur.address, cur.notes, cur.isActive)
+		RETURNING id, name, phone, address, notes, sales_contacts, is_active, created_at, updated_at
+	`, supplierID, tenantID, cur.name, cur.phone, cur.address, cur.notes, cur.salesContacts, cur.isActive)
 
 	dto, err := scanSupplierRow(row)
 	if err != nil {
@@ -405,11 +425,20 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		    p.expense_category,
 		    p.affect_stock,
 		    p.notes,
+		    p.extra_metadata,
+		    COALESCE(pe.status, '') AS extraction_status,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+		LEFT JOIN LATERAL (
+		    SELECT status
+		    FROM purchase_extractions
+		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
+		    ORDER BY created_at DESC, id DESC
+		    LIMIT 1
+		) pe ON true
 		WHERE p.tenant_id = $1
 		  AND ($2::text = '' OR p.status = $2::text)
 		  AND ($3::uuid IS NULL OR p.supplier_id = $3::uuid)
@@ -546,11 +575,20 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		    p.expense_category,
 		    p.affect_stock,
 		    p.notes,
+		    p.extra_metadata,
+		    COALESCE(pe.status, '') AS extraction_status,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+		LEFT JOIN LATERAL (
+		    SELECT status
+		    FROM purchase_extractions
+		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
+		    ORDER BY created_at DESC, id DESC
+		    LIMIT 1
+		) pe ON true
 		WHERE p.id = $1 AND p.tenant_id = $2
 		LIMIT 1
 	`, purchaseID, tenantID)
@@ -1484,30 +1522,54 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+func normalizeSalesContacts(raw json.RawMessage) ([]byte, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return []byte("[]"), nil
+	}
+	if !json.Valid([]byte(trimmed)) {
+		return nil, fmt.Errorf("%w: sales_contacts harus berupa JSON valid", ErrInvalidInput)
+	}
+	return []byte(trimmed), nil
+}
+
 func scanSupplierRow(row scanner) (SupplierDTO, error) {
 	var (
-		id        pgtype.UUID
-		name      string
-		phone     string
-		address   string
-		notes     string
-		isActive  bool
-		createdAt pgtype.Timestamptz
-		updatedAt pgtype.Timestamptz
+		id            pgtype.UUID
+		name          string
+		phone         string
+		address       string
+		notes         string
+		salesContacts []byte
+		isActive      bool
+		createdAt     pgtype.Timestamptz
+		updatedAt     pgtype.Timestamptz
 	)
-	if err := row.Scan(&id, &name, &phone, &address, &notes, &isActive, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&id, &name, &phone, &address, &notes, &salesContacts, &isActive, &createdAt, &updatedAt); err != nil {
 		return SupplierDTO{}, err
 	}
+	if len(salesContacts) == 0 {
+		salesContacts = []byte("[]")
+	}
 	return SupplierDTO{
-		ID:        id.String(),
-		Name:      name,
-		Phone:     phone,
-		Address:   address,
-		Notes:     notes,
-		IsActive:  isActive,
-		CreatedAt: formatTimestamptz(createdAt),
-		UpdatedAt: formatTimestamptz(updatedAt),
+		ID:            id.String(),
+		Name:          name,
+		Phone:         phone,
+		Address:       address,
+		Notes:         notes,
+		SalesContacts: json.RawMessage(salesContacts),
+		IsActive:      isActive,
+		CreatedAt:     formatTimestamptz(createdAt),
+		UpdatedAt:     formatTimestamptz(updatedAt),
 	}, nil
+}
+
+func normalizeExtraMetadata(raw []byte) json.RawMessage {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil
+	}
+	return json.RawMessage(trimmed)
 }
 
 func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID, error) {
@@ -1530,6 +1592,8 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		expenseCategory     string
 		affectStock         bool
 		notes               string
+		extraMetadata       []byte
+		extractionStatus    string
 		createdBy           pgtype.UUID
 		createdAt           pgtype.Timestamptz
 		updatedAt           pgtype.Timestamptz
@@ -1553,6 +1617,8 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		&expenseCategory,
 		&affectStock,
 		&notes,
+		&extraMetadata,
+		&extractionStatus,
 		&createdBy,
 		&createdAt,
 		&updatedAt,
@@ -1574,9 +1640,11 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		Status:          status,
 		ReceiptPhotoURL: resolvePhotoPublicURL(store, receiptURL),
 		ExpenseCategory: expenseCategory,
-		AffectStock:     affectStock,
-		Notes:           notes,
-		CreatedAt:       formatTimestamptz(createdAt),
+		AffectStock:      affectStock,
+		Notes:            notes,
+		ExtraMetadata:    normalizeExtraMetadata(extraMetadata),
+		ExtractionStatus: extractionStatus,
+		CreatedAt:        formatTimestamptz(createdAt),
 		UpdatedAt:       formatTimestamptz(updatedAt),
 		Items:           []PurchaseItemDTO{},
 		Photos:          []PurchasePhotoDTO{},
