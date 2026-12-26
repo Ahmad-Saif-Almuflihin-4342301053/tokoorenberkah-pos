@@ -8,6 +8,81 @@ export const RECEIPT_WEBP_STEPS = [
 
 export const RECEIPT_MAX_BYTES = 1_500_000;
 
+export const AI_EXTRACTION_LABELS = {
+  QUEUED: 'Antre',
+  PROCESSING: 'Membaca...',
+  READY_REVIEW: 'Siap Review',
+  NEEDS_REVIEW: 'Perlu Cek',
+  FAILED: 'Gagal',
+  STALE: 'Basi',
+  COMMITTED: 'Diterapkan',
+};
+
+export function createAiReviewState() {
+  return {
+    open: false,
+    loading: false,
+    committing: false,
+    error: '',
+    purchaseId: '',
+    extractionId: '',
+    status: '',
+    photos: [],
+    activePhotoIndex: 0,
+    documents: [],
+    hardFlags: [],
+    aiNotes: [],
+    affectStock: true,
+    updateHppMaster: true,
+    header: {
+      supplier_id: '',
+      supplier_name: '',
+      invoice_no: '',
+      purchase_date: '',
+      sales_name: '',
+      due_date: '',
+      po_no: '',
+      so_no: '',
+      extra_metadata_pairs: [],
+      ppn_amount: 0,
+      discount_total: 0,
+      rounding: 0,
+      grand_total: 0,
+    },
+    items: [],
+  };
+}
+
+export function getAiExtractionBadgeInfo(status) {
+  const key = String(status || '').toUpperCase();
+  const label = AI_EXTRACTION_LABELS[key] || '';
+  if (!label) return null;
+  let tone = 'neutral';
+  if (key === 'READY_REVIEW' || key === 'COMMITTED') tone = 'ok';
+  else if (key === 'NEEDS_REVIEW' || key === 'STALE') tone = 'warn';
+  else if (key === 'FAILED') tone = 'error';
+  else if (key === 'QUEUED' || key === 'PROCESSING') tone = 'busy';
+  return { status: key, label, tone };
+}
+
+export function computeAiRowEffectiveHpp(item, header = {}) {
+  const qty = Number(item?.qty || 0);
+  const price = Number(item?.unit_price || 0);
+  const lineDisc = Math.abs(Number(item?.line_discount || 0));
+  if (!(qty > 0)) return 0;
+  const lineNet = Math.max(0, qty * price - lineDisc);
+  const baseUnitNet = lineNet / qty;
+  const ppn = Number(header?.ppn_amount || 0);
+  const sumRef = Number(header?.subtotal_ref || 0);
+  const headerDisc = Math.abs(Number(header?.discount_total || 0));
+  if (sumRef > 0 && (ppn > 0 || headerDisc > 0)) {
+    const ratio = lineNet / sumRef;
+    const allocatedNet = Math.max(0, lineNet - headerDisc * ratio + ppn * ratio);
+    return Math.round((allocatedNet / qty) * 100) / 100;
+  }
+  return Math.round(baseUnitNet * 100) / 100;
+}
+
 export async function compressReceiptImageToWebp(file, compressor) {
   let result = null;
   for (const [maxDim, quality] of RECEIPT_WEBP_STEPS) {
@@ -779,6 +854,375 @@ export function createReceiptCaptureMethods(deps) {
       const purchase = this.purchases.find((p) => p.id === this.receiptViewerDlg.purchaseId) || null;
       this.closeReceiptViewer();
       this.$nextTick(() => this.openPurchaseDialog(purchase));
+    },
+
+    getPurchaseAiBadge(purchase) {
+      if (!purchase || !purchase.id) return null;
+      const cached = this.aiExtractionsByPurchaseId?.[purchase.id];
+      const status = cached?.status || purchase.extraction_status || '';
+      return getAiExtractionBadgeInfo(status);
+    },
+
+    isPurchaseAiBusy(purchaseId) {
+      if (!purchaseId) return false;
+      if (this._aiTriggeringIds?.[purchaseId]) return true;
+      const status = String(this.aiExtractionsByPurchaseId?.[purchaseId]?.status || '').toUpperCase();
+      return status === 'QUEUED' || status === 'PROCESSING';
+    },
+
+    async triggerPurchaseAiExtract(purchaseOrId) {
+      const purchaseId = typeof purchaseOrId === 'string' ? purchaseOrId : purchaseOrId?.id;
+      if (!purchaseId) return;
+      if (!this._aiTriggeringIds) this._aiTriggeringIds = {};
+      if (!this.aiExtractionsByPurchaseId) this.aiExtractionsByPurchaseId = {};
+      if (this.isPurchaseAiBusy(purchaseId)) return;
+
+      this._aiTriggeringIds = { ...this._aiTriggeringIds, [purchaseId]: true };
+      try {
+        const res = await apiClient.triggerPurchaseExtraction(purchaseId);
+        const ext = res?.extraction || res || { status: 'QUEUED' };
+        this.aiExtractionsByPurchaseId = {
+          ...this.aiExtractionsByPurchaseId,
+          [purchaseId]: { ...ext, status: ext.status || 'QUEUED' },
+        };
+        const p = (this.purchases || []).find((row) => row && row.id === purchaseId);
+        if (p) p.extraction_status = ext.status || 'QUEUED';
+        this.pushToast('Pembacaan nota AI dimulai');
+        this._startAiExtractPolling(purchaseId);
+      } catch (err) {
+        this.pushToast(err?.message || 'Gagal memulai baca nota AI');
+      } finally {
+        const next = { ...(this._aiTriggeringIds || {}) };
+        delete next[purchaseId];
+        this._aiTriggeringIds = next;
+      }
+    },
+
+    _startAiExtractPolling(purchaseId, maxAttempts = 30, intervalMs = 3000) {
+      if (!this._aiPollTimers) this._aiPollTimers = {};
+      if (this._aiPollTimers[purchaseId]) {
+        clearTimeout(this._aiPollTimers[purchaseId]);
+      }
+      let attempts = 0;
+      const tick = async () => {
+        attempts += 1;
+        try {
+          const res = await apiClient.getLatestPurchaseExtraction(purchaseId);
+          const ext = res?.extraction || res;
+          if (ext && ext.status) {
+            this.aiExtractionsByPurchaseId = {
+              ...(this.aiExtractionsByPurchaseId || {}),
+              [purchaseId]: ext,
+            };
+            const p = (this.purchases || []).find((row) => row && row.id === purchaseId);
+            if (p) p.extraction_status = ext.status;
+            const upper = String(ext.status).toUpperCase();
+            if (upper !== 'QUEUED' && upper !== 'PROCESSING') {
+              delete this._aiPollTimers[purchaseId];
+              return;
+            }
+          }
+        } catch {
+          // Bounded silent retry on transient polling error
+        }
+        if (attempts < maxAttempts) {
+          this._aiPollTimers[purchaseId] = setTimeout(tick, intervalMs);
+        } else {
+          delete this._aiPollTimers[purchaseId];
+        }
+      };
+      this._aiPollTimers[purchaseId] = setTimeout(tick, intervalMs);
+    },
+
+    _buildAiUnitOptions(product) {
+      if (!product) return [];
+      const seen = new Set();
+      const out = [];
+      const base = String(product.base_unit || 'PCS').trim().toUpperCase();
+      if (base) {
+        seen.add(base);
+        out.push({ unit_name: base, conversion: 1 });
+      }
+      const units = Array.isArray(product.units) ? product.units : [];
+      for (const u of units) {
+        const name = String(u?.unit_name || u?.name || '').trim().toUpperCase();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        out.push({ unit_name: name, conversion: Number(u?.conversion || 1) || 1 });
+      }
+      return out;
+    },
+
+    _hydrateAiReviewFromExtraction(purchase, ext) {
+      const result = ext?.result_json || ext?.result || ext?.extracted || {};
+      const rawDocs = Array.isArray(ext?.documents_json)
+        ? ext.documents_json
+        : Array.isArray(result?.documents)
+          ? result.documents
+          : [];
+      const documents = rawDocs.map((doc, idx) => ({
+        index: idx,
+        doc_type: doc?.doc_type || 'FAKTUR',
+        invoice_number: doc?.invoice_number || doc?.invoice_no || '',
+        supplier_name: doc?.supplier_name || doc?.supplier || '',
+        role: doc?.role || (idx === 0 ? 'PRIMARY' : 'REFERENCE_ONLY'),
+      }));
+
+      const extraMetaObj = result?.extra_metadata && typeof result.extra_metadata === 'object'
+        ? result.extra_metadata
+        : {};
+      const extraPairs = Object.entries(extraMetaObj).map(([key, value]) => ({
+        key: String(key),
+        value: value == null ? '' : String(value),
+      }));
+
+      const rawItems = Array.isArray(result?.items) ? result.items : [];
+      const subtotalRef = rawItems.reduce((sum, it) => {
+        const q = Number(it?.qty || 0);
+        const pr = Number(it?.unit_price || 0);
+        const d = Math.abs(Number(it?.line_discount || 0));
+        return sum + Math.max(0, q * pr - d);
+      }, 0);
+
+      const header = {
+        supplier_id: purchase?.supplier_id || '',
+        supplier_name: result?.supplier_name || result?.supplier || '',
+        invoice_no: result?.invoice_number || result?.invoice_no || purchase?.invoice_no || '',
+        purchase_date: result?.purchase_date || result?.date || purchase?.purchase_date || toLocalDateKey(new Date()),
+        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.sales || '',
+        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || '',
+        po_no: result?.po_no || extraMetaObj.po_no || '',
+        so_no: result?.so_no || extraMetaObj.so_no || '',
+        extra_metadata_pairs: extraPairs,
+        ppn_amount: Number(result?.ppn_amount || 0),
+        discount_total: Math.abs(Number(result?.discount_total || 0)),
+        rounding: Number(result?.rounding || 0),
+        grand_total: Number(result?.grand_total || 0),
+        subtotal_ref: subtotalRef,
+      };
+
+      const items = rawItems.map((it, idx) => {
+        const suggestions = Array.isArray(it?.match_suggestions) ? it.match_suggestions.slice(0, 3) : [];
+        const matchedProd = it?.product_id
+          ? (this.products || []).find((p) => p && p.id === it.product_id)
+          : null;
+        const row = {
+          _key: `ai-row-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          raw_name: it?.raw_name || it?.name || '',
+          product_id: matchedProd?.id || it?.product_id || '',
+          product_query: matchedProd?.name || it?.matched_product_name || '',
+          match_suggestions: suggestions,
+          unit_name: String(it?.unit_name || it?.unit || (matchedProd?.base_unit || 'PCS')).toUpperCase(),
+          unit_options: matchedProd ? this._buildAiUnitOptions(matchedProd) : [],
+          qty: Number(it?.qty || 0),
+          unit_price: Number(it?.unit_price || 0),
+          line_discount: Math.abs(Number(it?.line_discount || 0)),
+          effective_hpp: 0,
+          save_alias: Boolean(suggestions.length === 0 || !suggestions[0]?.is_alias),
+          pickerOpen: false,
+          unreadable: Boolean(it?.unreadable),
+          note: it?.note || '',
+        };
+        row.effective_hpp = computeAiRowEffectiveHpp(row, header);
+        return row;
+      });
+
+      const photos = Array.isArray(purchase?.photos) && purchase.photos.length > 0
+        ? purchase.photos
+        : purchase?.receipt_photo_url
+          ? [{ id: '', photo_url: purchase.receipt_photo_url, rotation_deg: 0 }]
+          : [];
+
+      const hardFlags = Array.isArray(ext?.hard_flags)
+        ? ext.hard_flags
+        : Array.isArray(result?.hard_flags)
+          ? result.hard_flags
+          : [];
+      const aiNotes = Array.isArray(ext?.ai_notes)
+        ? ext.ai_notes
+        : Array.isArray(result?.notes)
+          ? result.notes
+          : [];
+
+      return {
+        ...createAiReviewState(),
+        open: true,
+        purchaseId: purchase?.id || '',
+        extractionId: ext?.id || '',
+        status: ext?.status || 'READY_REVIEW',
+        photos,
+        activePhotoIndex: 0,
+        documents,
+        hardFlags,
+        aiNotes,
+        affectStock: purchase?.affect_stock !== false,
+        updateHppMaster: true,
+        header,
+        items,
+      };
+    },
+
+    async openAiReviewForPurchase(purchaseOrId) {
+      const purchase = typeof purchaseOrId === 'string'
+        ? (this.purchases || []).find((p) => p && p.id === purchaseOrId)
+        : purchaseOrId;
+      if (!purchase || !purchase.id) return;
+
+      this.aiReviewDlg = {
+        ...createAiReviewState(),
+        open: true,
+        loading: true,
+        purchaseId: purchase.id,
+        photos: Array.isArray(purchase.photos) ? purchase.photos : [],
+      };
+      this.openDialog('aiReviewDialog');
+
+      try {
+        let ext = this.aiExtractionsByPurchaseId?.[purchase.id] || null;
+        if (!ext || (!ext.result_json && !ext.result)) {
+          const res = await apiClient.getLatestPurchaseExtraction(purchase.id);
+          ext = res?.extraction || res || null;
+          if (ext) {
+            this.aiExtractionsByPurchaseId = {
+              ...(this.aiExtractionsByPurchaseId || {}),
+              [purchase.id]: ext,
+            };
+          }
+        }
+        this.aiReviewDlg = this._hydrateAiReviewFromExtraction(purchase, ext || {});
+      } catch (err) {
+        this.aiReviewDlg.loading = false;
+        this.aiReviewDlg.error = err?.message || 'Belum ada hasil ekstraksi AI untuk nota ini.';
+      }
+    },
+
+    closeAiReview() {
+      this.closeDialog('aiReviewDialog');
+    },
+
+    onAiReviewClose() {
+      this.aiReviewDlg = createAiReviewState();
+    },
+
+    setAiDocumentRole(docIndex, role) {
+      const docs = this.aiReviewDlg?.documents;
+      if (!Array.isArray(docs) || !docs[docIndex]) return;
+      docs[docIndex].role = role === 'REFERENCE_ONLY' ? 'REFERENCE_ONLY' : 'PRIMARY';
+    },
+
+    recalcAiRowHpp(row) {
+      if (!row) return;
+      const items = this.aiReviewDlg?.items || [];
+      const subtotalRef = items.reduce((sum, it) => {
+        const q = Number(it?.qty || 0);
+        const pr = Number(it?.unit_price || 0);
+        const d = Math.abs(Number(it?.line_discount || 0));
+        return sum + Math.max(0, q * pr - d);
+      }, 0);
+      this.aiReviewDlg.header.subtotal_ref = subtotalRef;
+      row.effective_hpp = computeAiRowEffectiveHpp(row, this.aiReviewDlg.header);
+    },
+
+    filteredProductsForAiRow(row) {
+      const q = String(row?.product_query || '').trim().toLowerCase();
+      if (!q && Array.isArray(row?.match_suggestions) && row.match_suggestions.length > 0) {
+        return row.match_suggestions.slice(0, 3).map((s) => ({
+          id: s.product_id || s.id,
+          name: s.product_name || s.name || '',
+          is_alias: Boolean(s.is_alias || s.source === 'ALIAS'),
+          score: s.score,
+          _raw: (this.products || []).find((p) => p && p.id === (s.product_id || s.id)) || null,
+        }));
+      }
+      return (this.products || [])
+        .filter((p) => {
+          if (!p || p.is_active === false) return false;
+          if (!q) return true;
+          return `${p.name || ''} ${p.sku || ''} ${p.alias || ''}`.toLowerCase().includes(q);
+        })
+        .slice(0, 15)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          is_alias: false,
+          _raw: p,
+        }));
+    },
+
+    selectAiRowProduct(row, option) {
+      if (!row || !option) return;
+      const prod = option._raw || (this.products || []).find((p) => p && p.id === option.id) || null;
+      row.product_id = option.id || '';
+      row.product_query = option.name || prod?.name || '';
+      if (prod) {
+        row.unit_options = this._buildAiUnitOptions(prod);
+        if (!row.unit_options.some((u) => u.unit_name === row.unit_name) && row.unit_options[0]) {
+          row.unit_name = row.unit_options[0].unit_name;
+        }
+      }
+      row.pickerOpen = false;
+    },
+
+    async submitAiReviewCommit() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || d.committing) return;
+      d.committing = true;
+      d.error = '';
+
+      try {
+        const extraMetadata = {};
+        for (const pair of (d.header.extra_metadata_pairs || [])) {
+          const k = String(pair?.key || '').trim();
+          if (k) extraMetadata[k] = String(pair?.value || '').trim();
+        }
+        if (d.header.po_no) extraMetadata.po_no = d.header.po_no;
+        if (d.header.so_no) extraMetadata.so_no = d.header.so_no;
+
+        const payload = {
+          extraction_id: d.extractionId || undefined,
+          idempotency_key: `commit-${d.purchaseId}-${d.extractionId || Date.now()}`,
+          supplier_id: d.header.supplier_id || null,
+          invoice_no: d.header.invoice_no || '',
+          purchase_date: d.header.purchase_date || toLocalDateKey(new Date()),
+          sales_name: d.header.sales_name || '',
+          due_date: d.header.due_date || null,
+          extra_metadata: extraMetadata,
+          affect_stock: Boolean(d.affectStock),
+          update_hpp: Boolean(d.updateHppMaster),
+          documents: (d.documents || []).map((doc) => ({
+            index: doc.index,
+            role: doc.role,
+          })),
+          items: (d.items || []).map((it) => ({
+            raw_name: it.raw_name || '',
+            product_id: it.product_id || null,
+            unit_name: it.unit_name || 'PCS',
+            qty: Number(it.qty || 0),
+            unit_price: Number(it.unit_price || 0),
+            line_discount: Math.abs(Number(it.line_discount || 0)),
+            unit_cost: Number(it.effective_hpp || it.unit_price || 0),
+            save_alias: Boolean(it.save_alias && it.product_id),
+          })),
+        };
+
+        const res = await apiClient.commitPurchase(d.purchaseId, payload);
+        if (res?.purchase) this._upsertPurchaseLocal(res.purchase);
+        this.aiExtractionsByPurchaseId = {
+          ...(this.aiExtractionsByPurchaseId || {}),
+          [d.purchaseId]: {
+            ...(this.aiExtractionsByPurchaseId?.[d.purchaseId] || {}),
+            status: 'COMMITTED',
+          },
+        };
+        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        if (p) p.extraction_status = 'COMMITTED';
+        this.pushToast('Draft nota AI berhasil diterapkan');
+        this.closeAiReview();
+      } catch (err) {
+        d.error = err?.message || 'Gagal menerapkan draft nota AI.';
+      } finally {
+        d.committing = false;
+      }
     },
   };
 }

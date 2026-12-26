@@ -18,12 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261225d';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261226a';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
+  createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261225d';
+} from './receiptCapture.js?v=20261226a';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2163,6 +2164,8 @@ export function createPosApp() {
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
     receiptViewerDlg: createReceiptViewerState(),
+    aiReviewDlg: createAiReviewState(),
+    aiExtractionsByPurchaseId: {},
     triageQueue: [],
     triageIndex: 0,
     triageSupplierId: '',

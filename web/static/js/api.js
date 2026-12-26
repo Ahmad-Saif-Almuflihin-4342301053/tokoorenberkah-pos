@@ -324,6 +324,27 @@ export const apiClient = {
         method: 'POST',
       }
     ),
+  triggerPurchaseExtraction: (purchaseId) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/extract`,
+      {
+        method: 'POST',
+      }
+    ),
+  getLatestPurchaseExtraction: (purchaseId, { includeRaw = false } = {}) => {
+    const qs = includeRaw ? '?include_raw=1' : '';
+    return requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/extraction${qs}`
+    );
+  },
+  commitPurchase: (purchaseId, payload) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/commit`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
   async uploadDataUrlMedia(dataUrl, filename = 'photo.webp') {
     if (!dataUrl || !String(dataUrl).startsWith('data:')) return dataUrl || '';
     const blobRes = await fetch(dataUrl);

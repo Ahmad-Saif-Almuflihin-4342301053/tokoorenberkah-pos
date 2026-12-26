@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261225c">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261226a">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261225d"></script>
+  <script type="module" src="./static/js/app.js?v=20261226a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -3243,6 +3243,17 @@
                                   <template x-if="p.affect_stock === false">
                                     <span>· Arsip lama</span>
                                   </template>
+                                  <template x-if="getPurchaseAiBadge(p)">
+                                    <span
+                                      class="inline-flex items-center gap-1 font-semibold"
+                                      :class="{
+                                        'text-[#163300]': getPurchaseAiBadge(p).tone === 'ok',
+                                        'text-amber-700': getPurchaseAiBadge(p).tone === 'warn',
+                                        'text-rose-700': getPurchaseAiBadge(p).tone === 'error',
+                                        'text-[var(--text-muted)]': getPurchaseAiBadge(p).tone === 'busy' || getPurchaseAiBadge(p).tone === 'neutral'
+                                      }"
+                                      x-text="'· AI: ' + getPurchaseAiBadge(p).label"></span>
+                                  </template>
                                 </div>
                               </div>
 
@@ -3252,6 +3263,25 @@
                                 <span class="text-base leading-none text-[var(--text-muted)]" aria-hidden="true">›</span>
                               </div>
                             </button>
+                            <template x-if="dataSource === 'api' && p._photoCount > 0">
+                              <div class="flex items-center justify-end gap-2 px-2 pb-2.5">
+                                <button
+                                  type="button"
+                                  @click.stop="triggerPurchaseAiExtract(p)"
+                                  :disabled="isPurchaseAiBusy(p.id)"
+                                  class="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--canvas-subtle)] disabled:pointer-events-none disabled:opacity-50">
+                                  <span x-show="isPurchaseAiBusy(p.id)" class="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+                                  <span x-text="isPurchaseAiBusy(p.id) ? 'Membaca...' : 'Baca Nota (AI)'"></span>
+                                </button>
+                                <button
+                                  type="button"
+                                  x-show="getPurchaseAiBadge(p) && getPurchaseAiBadge(p).status !== 'QUEUED' && getPurchaseAiBadge(p).status !== 'PROCESSING' && getPurchaseAiBadge(p).status !== 'FAILED'"
+                                  @click.stop="openAiReviewForPurchase(p)"
+                                  class="inline-flex min-h-[30px] items-center rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300] transition hover:bg-[#8FE05E]">
+                                  Review AI
+                                </button>
+                              </div>
+                            </template>
                           </li>
                         </template>
                       </ul>
@@ -6815,6 +6845,22 @@
                     class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
                     Rincian &amp; isi barang
                   </button>
+                  <button
+                    type="button"
+                    x-show="dataSource === 'api'"
+                    @click="receiptViewerDlg.menuOpen = false; triggerPurchaseAiExtract(receiptViewerDlg.purchaseId)"
+                    :disabled="isPurchaseAiBusy(receiptViewerDlg.purchaseId)"
+                    class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left font-semibold text-[#9FE870] hover:bg-white/10 disabled:pointer-events-none disabled:opacity-50">
+                    <span x-show="isPurchaseAiBusy(receiptViewerDlg.purchaseId)" class="h-3 w-3 animate-spin rounded-full border-2 border-[#9FE870] border-t-transparent"></span>
+                    <span x-text="isPurchaseAiBusy(receiptViewerDlg.purchaseId) ? 'Membaca nota...' : 'Baca Nota (AI)'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    x-show="dataSource === 'api' && getPurchaseAiBadge({ id: receiptViewerDlg.purchaseId })"
+                    @click="receiptViewerDlg.menuOpen = false; openAiReviewForPurchase(receiptViewerDlg.purchaseId)"
+                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
+                    Review Draft AI
+                  </button>
                 </div>
               </template>
             </div>
@@ -7004,6 +7050,268 @@
               x-text="'+ Buat "' + receiptViewerDlg.supplierQuery.trim() + '"'"></button>
           </div>
         </div>
+      </div>
+    </dialog>
+
+    <!-- =========================================================== -->
+    <!-- SESI UI 1: REVIEW DRAFT EKSTRAKSI AI & ALUR COMMIT          -->
+    <!-- =========================================================== -->
+    <dialog
+      x-ref="aiReviewDialog"
+      closedby="any"
+      @cancel.prevent="closeAiReview()"
+      @close="onAiReviewClose()"
+      aria-labelledby="ai-review-dlg-title"
+      class="wise-modal wise-modal-fullscreen">
+      <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4">
+        <div class="min-w-0">
+          <h2 id="ai-review-dlg-title" class="truncate text-sm font-bold text-[var(--text-primary)]">
+            Review Draft Ekstraksi AI
+          </h2>
+          <p class="truncate text-[11px] text-[var(--text-muted)]" x-text="aiReviewDlg.header.invoice_no || 'Nota tanpa nomor'"></p>
+        </div>
+        <button
+          type="button"
+          @click="closeAiReview()"
+          aria-label="Tutup review AI"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[var(--text-muted)] hover:bg-[var(--canvas-subtle)] hover:text-[var(--text-primary)]">
+          ×
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto bg-[var(--canvas-surface)]">
+        <div x-show="aiReviewDlg.loading" class="py-16 text-center text-sm text-[var(--text-muted)]">
+          Memuat draft hasil pembacaan AI...
+        </div>
+
+        <div x-show="!aiReviewDlg.loading && aiReviewDlg.error" class="border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700" x-text="aiReviewDlg.error"></div>
+
+        <div x-show="!aiReviewDlg.loading" class="grid grid-cols-1 lg:grid-cols-12">
+          <!-- Kiri / Atas: Foto Multi-Halaman -->
+          <div class="border-b border-[var(--border-subtle)] bg-[#0b0d0a] lg:col-span-5 lg:border-r lg:border-b-0">
+            <div class="flex h-64 items-center justify-center overflow-hidden p-2 lg:h-[68dvh]">
+              <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
+                <img
+                  :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url"
+                  alt="Foto nota review AI"
+                  data-clarity-mask="true"
+                  class="max-h-full max-w-full object-contain"
+                  :style="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].rotation_deg ? ('transform: rotate(' + aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].rotation_deg + 'deg)') : ''">
+              </template>
+              <template x-if="aiReviewDlg.photos.length === 0">
+                <span class="text-xs text-white/60">Tidak ada foto</span>
+              </template>
+            </div>
+            <div x-show="aiReviewDlg.photos.length > 1" class="flex gap-2 overflow-x-auto border-t border-white/10 p-2">
+              <template x-for="(ph, idx) in aiReviewDlg.photos" :key="ph.id || idx">
+                <button
+                  type="button"
+                  @click="aiReviewDlg.activePhotoIndex = idx"
+                  :class="idx === aiReviewDlg.activePhotoIndex ? 'ring-2 ring-[#9FE870]' : 'opacity-65 hover:opacity-100'"
+                  class="relative h-12 w-12 shrink-0 overflow-hidden rounded bg-white/10">
+                  <img :src="ph.photo_url" :alt="'Hal ' + (idx + 1)" data-clarity-mask="true" class="h-full w-full object-cover">
+                  <span class="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 text-[10px] text-white tabular-nums" x-text="idx + 1"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Kanan / Bawah: Form Review Open Canvas -->
+          <div class="space-y-5 p-4 lg:col-span-7">
+            <!-- Hard Flags & AI Notes -->
+            <template x-if="aiReviewDlg.hardFlags.length > 0">
+              <div class="border-l-2 border-rose-500 pl-3 text-xs text-rose-700">
+                <p class="font-bold">Perlu Cek (Peringatan Validasi)</p>
+                <ul class="mt-1 list-disc space-y-0.5 pl-4">
+                  <template x-for="(fl, fi) in aiReviewDlg.hardFlags" :key="fi">
+                    <li x-text="typeof fl === 'string' ? fl : (fl.message || fl.code || JSON.stringify(fl))"></li>
+                  </template>
+                </ul>
+              </div>
+            </template>
+
+            <template x-if="aiReviewDlg.aiNotes.length > 0">
+              <div class="border-l-2 border-amber-500 pl-3 text-xs text-amber-800">
+                <p class="font-bold">Catatan AI</p>
+                <ul class="mt-1 list-disc space-y-0.5 pl-4">
+                  <template x-for="(nt, ni) in aiReviewDlg.aiNotes" :key="ni">
+                    <li x-text="typeof nt === 'string' ? nt : JSON.stringify(nt)"></li>
+                  </template>
+                </ul>
+              </div>
+            </template>
+
+            <!-- Pilihan Multi-Dokumen (PRIMARY vs REFERENCE_ONLY) -->
+            <template x-if="aiReviewDlg.documents.length > 1">
+              <div class="space-y-2 border-y border-[var(--border-subtle)] py-3">
+                <p class="text-xs font-bold text-[var(--text-primary)]">Ditemukan lebih dari 1 dokumen</p>
+                <div class="divide-y divide-[var(--border-subtle)]">
+                  <template x-for="(doc, di) in aiReviewDlg.documents" :key="di">
+                    <div class="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                      <div class="min-w-0">
+                        <span class="font-semibold text-[var(--text-primary)]" x-text="(doc.doc_type || 'DOKUMEN') + (doc.invoice_number ? ' · ' + doc.invoice_number : '')"></span>
+                        <span class="ml-1 text-[var(--text-muted)]" x-text="doc.supplier_name || ''"></span>
+                      </div>
+                      <select
+                        :value="doc.role"
+                        @change="setAiDocumentRole(di, $event.target.value)"
+                        class="rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 py-1 text-xs font-semibold text-[var(--text-primary)]">
+                        <option value="PRIMARY">PRIMARY (Acuan HPP/Stok)</option>
+                        <option value="REFERENCE_ONLY">REFERENCE_ONLY (Pembanding)</option>
+                      </select>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <!-- Header & Extra Metadata (Editable) -->
+            <div class="grid grid-cols-1 gap-3 border-b border-[var(--border-subtle)] pb-4 sm:grid-cols-2">
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">No. Nota / Faktur</span>
+                <input type="text" x-model="aiReviewDlg.header.invoice_no" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">Tanggal Nota</span>
+                <input type="date" x-model="aiReviewDlg.header.purchase_date" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">Nama Sales</span>
+                <input type="text" x-model="aiReviewDlg.header.sales_name" placeholder="Opsional" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">TOP / Jatuh Tempo</span>
+                <input type="text" x-model="aiReviewDlg.header.due_date" placeholder="mis. 14 hari / 2027-01-10" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">No. PO</span>
+                <input type="text" x-model="aiReviewDlg.header.po_no" placeholder="Opsional" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+              <label class="space-y-1 text-xs">
+                <span class="font-semibold text-[var(--text-muted)]">No. SO</span>
+                <input type="text" x-model="aiReviewDlg.header.so_no" placeholder="Opsional" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+              </label>
+            </div>
+
+            <!-- Extra Metadata Lainnya -->
+            <template x-if="aiReviewDlg.header.extra_metadata_pairs.length > 0">
+              <div class="space-y-2 border-b border-[var(--border-subtle)] pb-4">
+                <p class="text-xs font-bold text-[var(--text-primary)]">Metadata Tambahan</p>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <template x-for="(pair, pi) in aiReviewDlg.header.extra_metadata_pairs" :key="pi">
+                    <div class="flex items-center gap-2 text-xs">
+                      <span class="w-28 shrink-0 truncate font-medium text-[var(--text-muted)]" x-text="pair.key"></span>
+                      <input type="text" x-model="pair.value" class="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]">
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <!-- Daftar Item -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold text-[var(--text-primary)]">Daftar Barang (<span x-text="aiReviewDlg.items.length"></span>)</h3>
+                <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="'Total Nota: ' + formatRp(aiReviewDlg.header.grand_total || 0)"></span>
+              </div>
+
+              <div class="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                <template x-for="(row, ri) in aiReviewDlg.items" :key="row._key || ri">
+                  <div class="space-y-2 py-3 text-xs">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="font-semibold text-[var(--text-primary)]" x-text="row.raw_name || ('Baris ' + (ri + 1))"></p>
+                        <p x-show="row.unreadable" class="text-[11px] font-semibold text-rose-700">Baris kurang jelas — cek foto</p>
+                      </div>
+                      <span class="shrink-0 font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="'HPP: ' + formatRp(row.effective_hpp || 0)"></span>
+                    </div>
+
+                    <!-- Combobox Searchable Produk (Top-3 match_suggestions + Alias PT) -->
+                    <div class="relative">
+                      <input
+                        type="text"
+                        x-model="row.product_query"
+                        @focus="row.pickerOpen = true"
+                        @keydown.escape="row.pickerOpen = false"
+                        placeholder="Pilih atau cari produk master..."
+                        class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                      <div
+                        x-show="row.pickerOpen"
+                        @click.outside="row.pickerOpen = false"
+                        class="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+                        <template x-for="opt in filteredProductsForAiRow(row)" :key="opt.id">
+                          <button
+                            type="button"
+                            @click="selectAiRowProduct(row, opt)"
+                            class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--canvas-subtle)]">
+                            <span class="truncate font-medium text-[var(--text-primary)]" x-text="opt.name"></span>
+                            <span x-show="opt.is_alias" class="shrink-0 border-l-2 border-[#9FE870] pl-1.5 text-[10px] font-bold text-[#163300]">Alias PT</span>
+                          </button>
+                        </template>
+                      </div>
+                    </div>
+
+                    <!-- Qty, Satuan, Harga Beli -->
+                    <div class="grid grid-cols-3 gap-2">
+                      <label class="space-y-0.5">
+                        <span class="text-[10px] text-[var(--text-muted)]">Qty</span>
+                        <input type="number" step="any" x-model.number="row.qty" @input="recalcAiRowHpp(row)" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 py-1.5 text-xs tabular-nums text-[var(--text-primary)]">
+                      </label>
+                      <label class="space-y-0.5">
+                        <span class="text-[10px] text-[var(--text-muted)]">Satuan</span>
+                        <select x-model="row.unit_name" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]">
+                          <option :value="row.unit_name" x-text="row.unit_name"></option>
+                          <template x-for="u in row.unit_options" :key="u.unit_name">
+                            <option :value="u.unit_name" x-text="u.unit_name"></option>
+                          </template>
+                        </select>
+                      </label>
+                      <label class="space-y-0.5">
+                        <span class="text-[10px] text-[var(--text-muted)]">Harga Beli</span>
+                        <input type="number" step="any" data-clarity-mask="true" x-model.number="row.unit_price" @input="recalcAiRowHpp(row)" class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 py-1.5 text-xs tabular-nums text-[var(--text-primary)]">
+                      </label>
+                    </div>
+
+                    <label class="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-[var(--text-muted)]">
+                      <input type="checkbox" x-model="row.save_alias" class="h-3.5 w-3.5 accent-[#163300]">
+                      <span>Simpan alias nama ini untuk PT ini</span>
+                    </label>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- Toggle Pengaruh Stok & Perbarui HPP Master -->
+            <div class="flex flex-wrap items-center gap-4 pt-1 text-xs">
+              <label class="flex cursor-pointer items-center gap-2 font-semibold text-[var(--text-primary)]">
+                <input type="checkbox" x-model="aiReviewDlg.affectStock" class="h-4 w-4 accent-[#163300]">
+                <span>Pengaruh Stok</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 font-semibold text-[var(--text-primary)]">
+                <input type="checkbox" x-model="aiReviewDlg.updateHppMaster" class="h-4 w-4 accent-[#163300]">
+                <span>Perbarui HPP Master</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <button
+          type="button"
+          @click="closeAiReview()"
+          class="min-h-[40px] rounded-full border border-[var(--border-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+          Batal
+        </button>
+        <button
+          type="button"
+          @click="submitAiReviewCommit()"
+          :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
+          class="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+          <span x-show="aiReviewDlg.committing" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#163300] border-t-transparent"></span>
+          <span x-text="aiReviewDlg.committing ? 'Menerapkan...' : 'Simpan & Terapkan'"></span>
+        </button>
       </div>
     </dialog>
 
