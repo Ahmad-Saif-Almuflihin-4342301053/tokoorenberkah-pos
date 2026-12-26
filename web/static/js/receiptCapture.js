@@ -81,6 +81,71 @@ export function normalizeTaxModeChoice(raw) {
   return 'NONE';
 }
 
+export function formatSiblingRelayLabel(sib, fallbackIdx = 0, total = 0) {
+  const idx = Number(sib?.index) > 0 ? Number(sib.index) : fallbackIdx + 1;
+  const tot = Number(sib?.total) > 0 ? Number(sib.total) : total;
+  const sup = String(sib?.supplier_name || '').trim();
+  const label = sup || 'Belum diisi';
+  return tot > 0 ? `Nota ${idx}/${tot} · ${label}` : `Nota ${idx} · ${label}`;
+}
+
+export function getNextSiblingPurchase(siblings, currentPurchaseId) {
+  if (!Array.isArray(siblings) || siblings.length <= 1) return null;
+  const idx = siblings.findIndex((s) => s && String(s.id) === String(currentPurchaseId));
+  if (idx < 0 || idx + 1 >= siblings.length) return null;
+  return siblings[idx + 1] || null;
+}
+
+export function resolveDocumentPhotoIndex(doc, photos) {
+  if (!Array.isArray(photos) || photos.length === 0) return 0;
+  const pageNum = Array.isArray(doc?.page_numbers) && doc.page_numbers.length > 0
+    ? Number(doc.page_numbers[0])
+    : 0;
+  if (Number.isFinite(pageNum) && pageNum >= 1) {
+    const byPageNo = photos.findIndex((ph) => Number(ph?.page_no) === pageNum);
+    if (byPageNo >= 0) return byPageNo;
+    if (pageNum - 1 < photos.length) return pageNum - 1;
+  }
+  return 0;
+}
+
+export function formatIndonesianDateShort(iso) {
+  const s = String(iso ?? '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  if (m) {
+    const day = parseInt(m[3], 10);
+    const monIdx = parseInt(m[2], 10) - 1;
+    if (monIdx >= 0 && monIdx < 12 && day >= 1 && day <= 31) {
+      return `${day} ${months[monIdx]} ${m[1]}`;
+    }
+  }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function formatOlahNotaInfoSummary(header = {}, paymentStatus = 'UNKNOWN', taxMode = 'NONE') {
+  const payMap = {
+    PAID: 'Lunas',
+    UNPAID: 'Tempo/Kredit',
+    PARTIAL: 'Sebagian',
+    UNKNOWN: 'Belum dicatat',
+  };
+  const taxMap = {
+    INCLUDED: 'Termasuk PPN',
+    EXCLUDED: 'PPN',
+    NONE: 'Non-PPN',
+  };
+  const sup = String(header?.supplier_query || header?.supplier_name || '').trim() || 'Supplier belum dipilih';
+  const dt = formatIndonesianDateShort(header?.purchase_date);
+  const pay = payMap[String(paymentStatus || 'UNKNOWN').toUpperCase()] || 'Belum dicatat';
+  const sales = String(header?.sales_name || '').trim();
+  const tax = taxMap[String(taxMode || header?.tax_mode || 'NONE').toUpperCase()] || 'Non-PPN';
+  return [sup, dt, pay, sales, tax].filter(Boolean).join(' · ');
+}
+
 export function createAiReviewState() {
   return {
     open: false,
@@ -96,7 +161,14 @@ export function createAiReviewState() {
     itemFilter: 'all',
     activeItemKey: '',
     headerMenuOpen: false,
+    infoEditing: false,
+    purchaseStatus: 'DRAFT',
+    committedAt: '',
+    paymentStatus: 'UNKNOWN',
+    siblings: [],
     photoZoom: 1,
+    photoPanX: 0,
+    photoPanY: 0,
     purchaseId: '',
     extractionId: '',
     status: '',
@@ -124,6 +196,7 @@ export function createAiReviewState() {
       due_date: '',
       po_no: '',
       so_no: '',
+      show_po_so: false,
       extra_metadata_pairs: [],
       show_extra_meta: false,
       tax_mode: 'NONE',
@@ -1240,6 +1313,7 @@ export function createReceiptCaptureMethods(deps) {
         due_date: dueDate,
         po_no: result?.po_no || extraMetaObj.po_no || extraMetaObj.nomor_po || '',
         so_no: result?.so_no || extraMetaObj.so_no || extraMetaObj.nomor_so || '',
+        show_po_so: false,
         extra_metadata_pairs: extraPairs,
         show_extra_meta: false,
         tax_mode: taxMode,
@@ -1343,34 +1417,118 @@ export function createReceiptCaptureMethods(deps) {
       };
     },
 
+    get isOlahNotaReadOnly() {
+      const d = this.aiReviewDlg;
+      if (!d) return false;
+      return String(d.purchaseStatus || '').toUpperCase() === 'COMPLETED' || Boolean(d.committedAt);
+    },
+
+    get olahNotaInfoSummary() {
+      const d = this.aiReviewDlg || {};
+      return formatOlahNotaInfoSummary(d.header, d.paymentStatus, d.taxMode);
+    },
+
+    get olahNotaNextSibling() {
+      return getNextSiblingPurchase(this.aiReviewDlg?.siblings, this.aiReviewDlg?.purchaseId);
+    },
+
+    formatSiblingRelayLabel(sib, idx = 0, total = 0) {
+      return formatSiblingRelayLabel(sib, idx, total);
+    },
+
+    formatIndonesianDateShort(iso) {
+      return formatIndonesianDateShort(iso);
+    },
+
+    jumpToAiReviewDocumentPage(doc) {
+      const idx = resolveDocumentPhotoIndex(doc, this.aiReviewDlg?.photos);
+      this.aiReviewDlg.activePhotoIndex = idx;
+      this.aiReviewDlg.photoZoom = 1;
+      this.aiReviewDlg.photoPanX = 0;
+      this.aiReviewDlg.photoPanY = 0;
+    },
+
+    openAiReviewPhotoFullscreen() {
+      const d = this.aiReviewDlg;
+      if (!d || !Array.isArray(d.photos) || d.photos.length === 0) return false;
+      return this.openPhotoViewer({
+        photos: d.photos,
+        initialIndex: d.activePhotoIndex || 0,
+        title: d.header?.invoice_no || 'Foto Nota',
+        subtitle: this.olahNotaInfoSummary,
+      });
+    },
+
+    openManualOlahNota() {
+      this.aiReviewDlg = {
+        ...createAiReviewState(),
+        open: true,
+        infoEditing: true,
+        activeTab: 'info',
+        purchaseStatus: 'DRAFT',
+      };
+      this.openDialog('aiReviewDialog');
+    },
+
+    async openAiReviewSibling(siblingOrId) {
+      const id = typeof siblingOrId === 'string' ? siblingOrId : siblingOrId?.id;
+      if (!id || id === this.aiReviewDlg?.purchaseId) return false;
+      if (this.aiReviewDlg?.dirty && !this.aiReviewDlg?.committing) {
+        this.aiReviewDlg.confirmDiscardOpen = true;
+        return false;
+      }
+      await this.openAiReviewForPurchase(id);
+      return true;
+    },
+
     async openAiReviewForPurchase(purchaseOrId) {
-      const purchase = typeof purchaseOrId === 'string'
+      let purchase = typeof purchaseOrId === 'string'
         ? (this.purchases || []).find((p) => p && p.id === purchaseOrId)
         : purchaseOrId;
-      if (!purchase || !purchase.id) return;
+      const purchaseId = typeof purchaseOrId === 'string' ? purchaseOrId : purchaseOrId?.id;
+      if (!purchaseId) return;
 
       this.aiReviewDlg = {
         ...createAiReviewState(),
         open: true,
         loading: true,
-        purchaseId: purchase.id,
-        photos: Array.isArray(purchase.photos) ? purchase.photos : [],
+        purchaseId,
+        purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
+        committedAt: String(purchase?.committed_at || ''),
+        paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
+        siblings: Array.isArray(purchase?.siblings) ? purchase.siblings : [],
+        photos: Array.isArray(purchase?.photos) ? purchase.photos : [],
       };
       this.openDialog('aiReviewDialog');
 
       try {
-        let ext = this.aiExtractionsByPurchaseId?.[purchase.id] || null;
+        if (this.dataSource === 'api' && typeof apiClient.getPurchase === 'function') {
+          const fresh = await apiClient.getPurchase(purchaseId).catch(() => null);
+          if (fresh && fresh.id) {
+            purchase = fresh;
+            this._upsertPurchaseLocal(fresh);
+          }
+        }
+        let ext = this.aiExtractionsByPurchaseId?.[purchaseId] || null;
         if (!ext || (!ext.extracted_json && !ext.result_json && !ext.result && !ext.extracted)) {
-          const res = await apiClient.getLatestPurchaseExtraction(purchase.id);
+          const res = await apiClient.getLatestPurchaseExtraction(purchaseId).catch(() => null);
           ext = res?.extraction || res || null;
           if (ext) {
             this.aiExtractionsByPurchaseId = {
               ...(this.aiExtractionsByPurchaseId || {}),
-              [purchase.id]: ext,
+              [purchaseId]: ext,
             };
           }
         }
-        this.aiReviewDlg = this._hydrateAiReviewFromExtraction(purchase, ext || {});
+        const hydrated = this._hydrateAiReviewFromExtraction(purchase || { id: purchaseId }, ext || {});
+        this.aiReviewDlg = {
+          ...hydrated,
+          purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
+          committedAt: String(purchase?.committed_at || ''),
+          paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
+          siblings: Array.isArray(purchase?.siblings) ? purchase.siblings : [],
+          infoEditing: false,
+        };
       } catch (err) {
         this.aiReviewDlg.loading = false;
         this.aiReviewDlg.error = err?.message || 'Belum ada hasil ekstraksi AI untuk nota ini.';
@@ -1455,9 +1613,15 @@ export function createReceiptCaptureMethods(deps) {
       d.error = '';
       try {
         const res = await apiClient.splitPurchaseDocuments(d.purchaseId);
-        const created = Array.isArray(res?.created_purchases) ? res.created_purchases : [];
+        const created = Array.isArray(res?.children) && res.children.length > 0
+          ? res.children
+          : (Array.isArray(res?.created_purchases) ? res.created_purchases : []);
+        const nextSiblings = Array.isArray(res?.siblings) ? res.siblings : [];
+        if (res?.source_purchase && res.source_purchase.id) {
+          this._upsertPurchaseLocal({ ...res.source_purchase, siblings: nextSiblings });
+        }
         for (const cp of created) {
-          if (cp && cp.id) this._upsertPurchaseLocal(cp);
+          if (cp && cp.id) this._upsertPurchaseLocal({ ...cp, siblings: nextSiblings });
         }
         const extRes = await apiClient.getLatestPurchaseExtraction(d.purchaseId);
         const ext = extRes?.extraction || extRes || {};
@@ -1466,7 +1630,15 @@ export function createReceiptCaptureMethods(deps) {
           [d.purchaseId]: ext,
         };
         const purchase = (this.purchases || []).find((p) => p && p.id === d.purchaseId);
-        this.aiReviewDlg = this._hydrateAiReviewFromExtraction(purchase || { id: d.purchaseId }, ext);
+        const hydrated = this._hydrateAiReviewFromExtraction(purchase || { id: d.purchaseId }, ext);
+        this.aiReviewDlg = {
+          ...hydrated,
+          purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
+          committedAt: String(purchase?.committed_at || ''),
+          paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
+          siblings: nextSiblings,
+          infoEditing: false,
+        };
         this.pushToast(`${created.length} nota tambahan dipisah jadi draft baru`);
       } catch (err) {
         d.error = err?.message || 'Gagal memisahkan multi-nota.';

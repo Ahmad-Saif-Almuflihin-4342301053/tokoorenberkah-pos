@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227c">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227d">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227c"></script>
+  <script type="module" src="./static/js/app.js?v=20261227d"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -3105,25 +3105,36 @@
                       <h1 id="h-kulakan" class="truncate text-[24px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]" x-text="selectedPurchasePartyGroup ? selectedPurchasePartyGroup.label : 'Pihak'"></h1>
                       <p class="mt-0.5 text-xs text-[var(--text-muted)] tabular-nums" x-text="selectedPurchasePartyGroup ? (selectedPurchasePartyGroup.sessionCount + ' sesi · ' + selectedPurchasePartyGroup.photoCount + ' foto') : ''"></p>
                     </div>
-                    <div class="flex shrink-0 items-center gap-2">
+                    <div class="relative flex shrink-0 items-stretch" x-data="{ notaAddOpen: false }" @click.outside="notaAddOpen = false">
                       <button
                         type="button"
                         @click="triggerDirectReceiptCamera('draft')"
-                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
+                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-l-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
                         + Foto Nota
                       </button>
                       <button
                         type="button"
-                        @click="triggerDirectReceiptGallery('draft')"
-                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
-                        Galeri
+                        @click="notaAddOpen = !notaAddOpen"
+                        aria-label="Opsi tambah nota"
+                        class="inline-flex min-h-[40px] w-9 items-center justify-center rounded-r-full border-l border-[#163300]/15 bg-[#9FE870] text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E]">
+                        ▾
                       </button>
-                      <button
-                        type="button"
-                        @click="openPurchaseDialog()"
-                        class="text-xs font-medium text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline">
-                        Catat tanpa foto
-                      </button>
+                      <div
+                        x-show="notaAddOpen"
+                        class="absolute top-full right-0 z-30 mt-1 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+                        <button
+                          type="button"
+                          @click="notaAddOpen = false; triggerDirectReceiptGallery('draft')"
+                          class="flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+                          Upload File / Galeri
+                        </button>
+                        <button
+                          type="button"
+                          @click="notaAddOpen = false; openManualOlahNota()"
+                          class="flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+                          Catat Manual
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -3207,7 +3218,7 @@
                           <li>
                             <button
                               type="button"
-                              @click="openReceiptViewerForPurchase(p)"
+                              @click="openAiReviewForPurchase(p)"
                               class="flex w-full items-center gap-3 py-3 text-left transition hover:bg-[var(--canvas-subtle)]/60 sm:px-2">
                               <!-- Thumbnail -->
                               <div class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--canvas-subtle)] text-[var(--text-muted)]">
@@ -3272,13 +3283,6 @@
                                   class="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-[11px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--canvas-subtle)] disabled:pointer-events-none disabled:opacity-50">
                                   <span x-show="isPurchaseAiBusy(p.id)" class="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
                                   <span x-text="isPurchaseAiBusy(p.id) ? 'Membaca...' : 'Baca Nota (AI)'"></span>
-                                </button>
-                                <button
-                                  type="button"
-                                  x-show="getPurchaseAiBadge(p) && getPurchaseAiBadge(p).status !== 'QUEUED' && getPurchaseAiBadge(p).status !== 'PROCESSING' && getPurchaseAiBadge(p).status !== 'FAILED'"
-                                  @click.stop="openAiReviewForPurchase(p)"
-                                  class="inline-flex min-h-[30px] items-center rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300] transition hover:bg-[#8FE05E]">
-                                  Review Nota
                                 </button>
                               </div>
                             </template>
@@ -7109,43 +7113,48 @@
           </div>
         </div>
 
-        <!-- Split Button: Simpan | ▾ -->
-        <div class="relative flex shrink-0 items-stretch">
-          <button
-            type="button"
-            @click="requestAiReviewCommit()"
-            :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
-            class="inline-flex min-h-[44px] items-center gap-1.5 rounded-l-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
-            <span x-show="aiReviewDlg.committing" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#163300] border-t-transparent"></span>
-            <span x-text="aiReviewDlg.committing ? 'Menyimpan...' : 'Simpan'"></span>
-          </button>
-          <button
-            type="button"
-            @click="aiReviewDlg.headerMenuOpen = !aiReviewDlg.headerMenuOpen"
-            :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
-            aria-label="Opsi lainnya"
-            class="inline-flex min-h-[44px] w-10 items-center justify-center rounded-r-full border-l border-[#163300]/15 bg-[#9FE870] text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
-            ▾
-          </button>
-          <div
-            x-show="aiReviewDlg.headerMenuOpen"
-            @click.outside="aiReviewDlg.headerMenuOpen = false"
-            class="absolute top-full right-0 z-40 mt-1 w-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+        <!-- Kanan Header: Read-only label saat COMPLETED, atau Split Button Simpan | ▾ saat draft -->
+        <div class="flex shrink-0 items-center gap-2">
+          <template x-if="isOlahNotaReadOnly">
+            <span class="text-xs font-semibold text-[var(--text-muted)]" x-text="'Tersimpan' + (aiReviewDlg.committedAt ? ' · ' + formatIndonesianDateShort(aiReviewDlg.committedAt) : '')"></span>
+          </template>
+          <template x-if="!isOlahNotaReadOnly && olahNotaNextSibling">
             <button
               type="button"
-              @click="aiReviewDlg.headerMenuOpen = false; triggerPurchaseAiExtract(aiReviewDlg.purchaseId)"
-              :disabled="isPurchaseAiBusy(aiReviewDlg.purchaseId)"
-              class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
-              <span>Baca Ulang Nota</span>
+              @click="openAiReviewSibling(olahNotaNextSibling)"
+              class="hidden min-h-[38px] items-center rounded-full border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] sm:inline-flex">
+              Lanjut Nota berikutnya
+            </button>
+          </template>
+          <div x-show="!isOlahNotaReadOnly" class="relative flex shrink-0 items-stretch">
+            <button
+              type="button"
+              @click="requestAiReviewCommit()"
+              :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
+              class="inline-flex min-h-[44px] items-center gap-1.5 rounded-l-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+              <span x-show="aiReviewDlg.committing" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#163300] border-t-transparent"></span>
+              <span x-text="aiReviewDlg.committing ? 'Menyimpan...' : 'Simpan'"></span>
             </button>
             <button
               type="button"
-              x-show="aiReviewDlg.documents.length > 1"
-              @click="splitAiReviewDocuments()"
-              :disabled="aiReviewDlg.splitting"
-              class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
-              <span x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Multi-Nota (' + aiReviewDlg.documents.length + ')'"></span>
+              @click="aiReviewDlg.headerMenuOpen = !aiReviewDlg.headerMenuOpen"
+              :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
+              aria-label="Opsi lainnya"
+              class="inline-flex min-h-[44px] w-10 items-center justify-center rounded-r-full border-l border-[#163300]/15 bg-[#9FE870] text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+              ▾
             </button>
+            <div
+              x-show="aiReviewDlg.headerMenuOpen"
+              @click.outside="aiReviewDlg.headerMenuOpen = false"
+              class="absolute top-full right-0 z-40 mt-1 w-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+              <button
+                type="button"
+                @click="aiReviewDlg.headerMenuOpen = false; triggerPurchaseAiExtract(aiReviewDlg.purchaseId)"
+                :disabled="isPurchaseAiBusy(aiReviewDlg.purchaseId)"
+                class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+                <span>Baca Ulang Nota</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -7200,17 +7209,44 @@
         class="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
         x-text="aiReviewDlg.error"></div>
 
-      <!-- Banner Multi-Nota Terdeteksi (Jelas di atas body) -->
+      <!-- Bar Estafet Multi-Nota (Nota 1/N .. N/N) -->
       <div
-        x-show="!aiReviewDlg.loading && aiReviewDlg.documents.length > 1"
-        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900">
-        <span class="font-semibold" x-text="'Terdeteksi ' + aiReviewDlg.documents.length + ' nota dalam foto ini'"></span>
-        <button
-          type="button"
-          @click="splitAiReviewDocuments()"
-          :disabled="aiReviewDlg.splitting"
-          class="min-h-[36px] shrink-0 rounded-full bg-[#163300] px-3.5 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50"
-          x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Multi-Nota'"></button>
+        x-show="!aiReviewDlg.loading && aiReviewDlg.siblings && aiReviewDlg.siblings.length > 1"
+        class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs"
+        data-clarity-mask="true">
+        <template x-for="(sib, si) in aiReviewDlg.siblings" :key="sib.id || si">
+          <button
+            type="button"
+            @click="openAiReviewSibling(sib)"
+            :class="sib.id === aiReviewDlg.purchaseId ? 'border-b-2 border-[var(--text-primary)] font-bold text-[var(--text-primary)]' : 'border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
+            class="shrink-0 px-2 py-1 whitespace-nowrap"
+            x-text="formatSiblingRelayLabel(sib, si, aiReviewDlg.siblings.length)"></button>
+        </template>
+      </div>
+
+      <!-- Pratinjau Multi-Nota Sebelum Dipecah (1 Tombol Utama) -->
+      <div
+        x-show="!aiReviewDlg.loading && !isOlahNotaReadOnly && aiReviewDlg.documents.length > 1"
+        class="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-subtle)]/50 px-4 py-2.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-semibold text-[var(--text-primary)]" x-text="'Terdeteksi ' + aiReviewDlg.documents.length + ' nota dalam foto ini'"></span>
+          <button
+            type="button"
+            @click="splitAiReviewDocuments()"
+            :disabled="aiReviewDlg.splitting"
+            class="min-h-[36px] shrink-0 rounded-full bg-[#163300] px-3.5 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50"
+            x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Jadi ' + aiReviewDlg.documents.length + ' Nota'"></button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <template x-for="(doc, di) in aiReviewDlg.documents" :key="'mv-' + di">
+            <button
+              type="button"
+              @click="jumpToAiReviewDocumentPage(doc)"
+              class="text-left text-[11px] font-medium text-[var(--text-body)] underline-offset-2 hover:underline"
+              data-clarity-mask="true"
+              x-text="(di + 1) + '. ' + (doc.supplier_name || doc.invoice_number || doc.doc_type || 'Nota')"></button>
+          </template>
+        </div>
       </div>
 
       <!-- Body -->
@@ -7220,7 +7256,7 @@
         </div>
 
         <div x-show="!aiReviewDlg.loading" class="grid h-full grid-cols-1 lg:grid-cols-12">
-          <!-- KIRI (Desktop selalu tampil) / Tab Foto (Mobile) -->
+          <!-- KIRI (40% Desktop) / Tab Foto (Mobile) -->
           <div
             :class="aiReviewDlg.activeTab === 'photo' ? 'flex' : 'hidden lg:flex'"
             class="min-h-0 flex-col border-b border-[var(--border-subtle)] bg-[#0b0d0a] lg:col-span-5 lg:border-r lg:border-b-0">
@@ -7249,6 +7285,12 @@
                   class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black">
                   Putar 90°
                 </button>
+                <button
+                  type="button"
+                  @click="openAiReviewPhotoFullscreen()"
+                  class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black">
+                  Perbesar
+                </button>
               </div>
             </div>
             <div x-show="aiReviewDlg.photos.length > 1" class="flex shrink-0 gap-2 overflow-x-auto border-t border-white/10 p-2">
@@ -7265,8 +7307,18 @@
             </div>
           </div>
 
-          <!-- KANAN (Desktop) / PENUH (Mobile): Tab Bar + Konten -->
+          <!-- KANAN (60% Desktop) / PENUH (Mobile): Info 1 Baris Tenang + Tab Bar + Konten -->
           <div class="flex min-h-0 flex-col lg:col-span-7">
+            <!-- Info Nota 1 Baris Tenang -->
+            <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs" data-clarity-mask="true">
+              <p class="min-w-0 truncate text-[var(--text-body)]" x-text="olahNotaInfoSummary"></p>
+              <button
+                type="button"
+                x-show="!isOlahNotaReadOnly"
+                @click="aiReviewDlg.infoEditing = !aiReviewDlg.infoEditing; aiReviewDlg.activeTab = aiReviewDlg.infoEditing ? 'info' : 'items'"
+                class="shrink-0 font-semibold text-[var(--status-verify)] hover:underline"
+                x-text="aiReviewDlg.infoEditing ? 'Selesai' : 'Ubah'"></button>
+            </div>
             <!-- Tab Bar: Barang (default) | Info Nota | Foto (mobile only) -->
             <div class="flex shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 sm:px-4" role="tablist">
               <button
@@ -7510,18 +7562,9 @@
 
               <!-- TAB 2: INFO NOTA -->
               <div x-show="aiReviewDlg.activeTab === 'info'" class="space-y-5 p-3 sm:p-4 text-xs">
-                <!-- PT / Supplier Combobox Searchable + Creatable + Clear -->
-                <div class="space-y-1.5 border-b border-[var(--border-subtle)] pb-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-semibold text-[var(--text-muted)]">Pihak / PT Pengirim</span>
-                    <button
-                      type="button"
-                      x-show="aiReviewDlg.header.supplier_id || aiReviewDlg.header.supplier_query"
-                      @click="clearAiReviewSupplier()"
-                      class="text-xs font-semibold text-rose-600 hover:underline">
-                      Hapus ×
-                    </button>
-                  </div>
+                <!-- PT / Supplier Combobox Searchable + Creatable di dalam dropdown -->
+                <div class="space-y-1.5 border-b border-[var(--border-subtle)] pb-4" data-clarity-mask="true">
+                  <span class="font-semibold text-[var(--text-muted)]">Pihak / PT Pengirim</span>
                   <div class="relative flex items-center gap-2">
                     <input
                       type="text"
@@ -7534,15 +7577,8 @@
                       @keydown.escape="aiReviewDlg.header.supplier_picker_open = false"
                       placeholder="Cari atau ketik nama PT..."
                       class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
-                    <button
-                      type="button"
-                      x-show="!aiReviewDlg.header.supplier_id && (aiReviewDlg.header.supplier_query || '').trim().length > 0"
-                      @click="createAiReviewSupplierFromQuery()"
-                      :disabled="aiReviewDlg.header.supplier_creating"
-                      class="min-h-[44px] shrink-0 rounded-xl bg-[#9FE870] px-3 text-xs font-bold text-[#163300] hover:bg-[#8FE05E] disabled:opacity-50"
-                      x-text="aiReviewDlg.header.supplier_creating ? 'Membuat...' : '+ Buat PT'"></button>
                     <div
-                      x-show="aiReviewDlg.header.supplier_picker_open && filteredSuppliersForAiReview().length > 0"
+                      x-show="aiReviewDlg.header.supplier_picker_open && (filteredSuppliersForAiReview().length > 0 || (!aiReviewDlg.header.supplier_id && (aiReviewDlg.header.supplier_query || '').trim().length > 0))"
                       @click.outside="aiReviewDlg.header.supplier_picker_open = false"
                       class="absolute top-full left-0 z-30 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
                       <template x-for="(sup, si) in filteredSuppliersForAiReview()" :key="sup.id">
@@ -7553,6 +7589,13 @@
                           class="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]"
                           x-text="sup.name"></button>
                       </template>
+                      <button
+                        type="button"
+                        x-show="!aiReviewDlg.header.supplier_id && (aiReviewDlg.header.supplier_query || '').trim().length > 0"
+                        @click="createAiReviewSupplierFromQuery()"
+                        :disabled="aiReviewDlg.header.supplier_creating"
+                        class="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-xs font-bold text-[#163300] hover:bg-[var(--canvas-subtle)] disabled:opacity-50"
+                        x-text="aiReviewDlg.header.supplier_creating ? 'Membuat...' : '+ Buat PT \"' + (aiReviewDlg.header.supplier_query || '').trim() + '\"'"></button>
                     </div>
                   </div>
                 </div>
@@ -7608,7 +7651,7 @@
                     <span class="font-semibold text-[var(--text-muted)]">Nama Sales</span>
                     <input type="text" x-model="aiReviewDlg.header.sales_name" @input="markAiReviewDirty()" placeholder="Opsional" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
                   </label>
-                  <div class="space-y-1">
+                  <div x-show="aiReviewDlg.paymentStatus === 'UNPAID' || aiReviewDlg.paymentStatus === 'PARTIAL'" class="space-y-1">
                     <span class="font-semibold text-[var(--text-muted)]">TOP / Jatuh Tempo</span>
                     <div class="flex flex-wrap gap-1.5 pb-1">
                       <button type="button" @click="applyAiPaymentTerm(0, 'Tunai')" class="min-h-[34px] rounded-full border border-[var(--border-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">Tunai</button>
@@ -7618,34 +7661,35 @@
                     </div>
                     <input type="date" x-model="aiReviewDlg.header.due_date" @change="markAiReviewDirty()" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
                   </div>
-                  <label class="space-y-1">
-                    <span class="font-semibold text-[var(--text-muted)]">No. PO</span>
-                    <input type="text" x-model="aiReviewDlg.header.po_no" @input="markAiReviewDirty()" placeholder="Opsional" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
-                  </label>
-                  <label class="space-y-1">
-                    <span class="font-semibold text-[var(--text-muted)]">No. SO</span>
-                    <input type="text" x-model="aiReviewDlg.header.so_no" @input="markAiReviewDirty()" placeholder="Opsional" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
-                  </label>
+                  <div class="col-span-full space-y-2">
+                    <button
+                      type="button"
+                      @click="aiReviewDlg.header.show_po_so = !aiReviewDlg.header.show_po_so"
+                      class="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      x-text="aiReviewDlg.header.show_po_so ? 'Sembunyikan No. PO / SO' : '+ No. PO / SO (opsional)'"></button>
+                    <div x-show="aiReviewDlg.header.show_po_so" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label class="space-y-1">
+                        <span class="font-semibold text-[var(--text-muted)]">No. PO</span>
+                        <input type="text" x-model="aiReviewDlg.header.po_no" @input="markAiReviewDirty()" placeholder="Opsional" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
+                      </label>
+                      <label class="space-y-1">
+                        <span class="font-semibold text-[var(--text-muted)]">No. SO</span>
+                        <input type="text" x-model="aiReviewDlg.header.so_no" @input="markAiReviewDirty()" placeholder="Opsional" class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base text-[var(--text-primary)] sm:text-xs">
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
-                <!-- Multi-Dokumen + Tombol Pisah -->
+                <!-- Multi-Dokumen (ringkasan, tombol pisah tunggal ada di panel atas) -->
                 <template x-if="aiReviewDlg.documents.length > 1">
                   <div class="space-y-2 border-b border-[var(--border-subtle)] pb-4">
-                    <div class="flex items-center justify-between gap-2">
-                      <p class="font-bold text-[var(--text-primary)]">Multi-Nota Terdeteksi (<span x-text="aiReviewDlg.documents.length"></span>)</p>
-                      <button
-                        type="button"
-                        @click="splitAiReviewDocuments()"
-                        :disabled="aiReviewDlg.splitting"
-                        class="min-h-[36px] rounded-full bg-[#163300] px-3 text-xs font-bold text-[#9FE870] disabled:opacity-50"
-                        x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Multi-Nota'"></button>
-                    </div>
+                    <p class="font-bold text-[var(--text-primary)]">Multi-Nota Terdeteksi (<span x-text="aiReviewDlg.documents.length"></span>)</p>
                     <div class="divide-y divide-[var(--border-subtle)]">
                       <template x-for="(doc, di) in aiReviewDlg.documents" :key="di">
-                        <div class="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <button type="button" @click="jumpToAiReviewDocumentPage(doc)" class="flex w-full flex-wrap items-center justify-between gap-2 py-2 text-left hover:bg-[var(--canvas-subtle)]/50">
                           <span class="font-semibold text-[var(--text-primary)]" x-text="(doc.doc_type || 'NOTA') + (doc.invoice_number ? ' · ' + doc.invoice_number : '')"></span>
-                          <span class="text-[var(--text-muted)]" x-text="doc.supplier_name || ''"></span>
-                        </div>
+                          <span class="text-[var(--text-muted)]" data-clarity-mask="true" x-text="doc.supplier_name || ''"></span>
+                        </button>
                       </template>
                     </div>
                   </div>
