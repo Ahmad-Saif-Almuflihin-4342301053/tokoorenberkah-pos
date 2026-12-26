@@ -3086,7 +3086,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227b') && html.includes('app.js?v=20261227b'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227c') && html.includes('app.js?v=20261227c'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3177,7 +3177,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227b') && html.includes('app.js?v=20261227b'));
+  assert.ok(html.includes('app.css?v=20261227c') && html.includes('app.js?v=20261227c'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3202,7 +3202,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227b');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227c');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3284,4 +3284,111 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   } finally {
     liveApi.quickEditProduct = origQuickEdit;
   }
+});
+
+test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukti nota viewer F1, error 409/403 & invarian batch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const apMatch = html.match(/<dialog x-ref="addProductDialog"[\s\S]*?<\/dialog>/);
+  const epMatch = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(apMatch && epMatch, 'addProductDialog dan editProductDialog harus ada');
+  const apHtml = apMatch[0];
+  const epHtml = epMatch[0];
+
+  assert.ok(html.includes('app.css?v=20261227c') && html.includes('app.js?v=20261227c'));
+  assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
+  assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
+  assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
+  assert.ok(epHtml.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Tab Batch harus tetap memakai openBatchReceiptViewer');
+  assert.ok(!/<a[^>]*target="_blank"/.test(epHtml), 'editProductDialog tidak boleh punya <a target="_blank">');
+  assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
+  assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
+
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227c');
+  const app = createPosApp();
+  app.role = 'OWNER';
+  app.dataSource = 'api';
+  app.apiAuthenticated = true;
+  app.openDialog = () => {};
+  app.closeDialog = () => {};
+  app.pushToast = () => {};
+  app.repriceCart = () => {};
+  app.dismissPriceAlert = () => {};
+  let lastLockPromise = null;
+  app.withSubmitLock = (fn) => {
+    lastLockPromise = fn();
+    return lastLockPromise;
+  };
+  const openedViewers = [];
+  app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
+
+  const prod = {
+    id: 'p-f2b',
+    sku: 'SKU-F2B',
+    name: 'Tepung Curah',
+    rack: 'RAK C1',
+    base_unit: 'BAL',
+    stock: 2,
+    min_stock: 1,
+    cost_price: 10210.3333,
+    is_active: true,
+    is_audited: true,
+    track_expiry: false,
+    has_receipt: true,
+    last_supplier_name: 'PT Bogasari',
+    last_purchase_date: '2026-12-26',
+    last_receipt_photo_url: '/media/nota-f2b.webp',
+    batches: [],
+    units: [
+      { unit: 'BAL', conversion: 1, retail_price: 12000 },
+      { unit: 'KG', conversion: 0.25, retail_price: 3500 },
+    ],
+  };
+  app.products = [prod];
+  app.openEditProductDialog(prod);
+  assert.equal(app.editProductForm.cost_price, '10.210,3333');
+  assert.equal(app.editProductForm.cost_input_raw, '10.210,3333');
+  assert.equal(app.editProductForm.change_reason, '');
+  assert.equal(app.expandedEditBatchKey, null);
+  assert.match(app.editProductLastReceiptLabel, /PT Bogasari · 26 Des 2026/);
+  app.openEditProductReceiptViewer();
+  assert.equal(openedViewers.length, 1);
+  assert.equal(openedViewers[0].photos[0].photo_url, '/media/nota-f2b.webp');
+
+  // Guard HPP 4 desimal via onCostRawInput & pindah satuan dasar tanpa double-conversion
+  app.onCostRawInput(app.editProductForm, { target: { value: '10.210,3333' } });
+  assert.equal(app.editProductForm.cost_price, '10.210,3333');
+  app.setBaseUnitRow(app.editProductForm, 1);
+  const meta = app.computeBaseUnitSwitchMeta(app.editProductForm);
+  assert.equal(meta.converted, true);
+  assert.equal(meta.factor, 0.25);
+
+  // Guard error 409 inline di editProductDialog
+  const origUpdate = liveApi.updateProduct;
+  try {
+    liveApi.updateProduct = async () => {
+      const err = new Error('conflict');
+      err.status = 409;
+      err.code = 'unit_has_customer_prices';
+      throw err;
+    };
+    await app.submitEditProduct();
+    await lastLockPromise;
+    assert.match(app.editProductForm.error, /harga kontrak pelanggan/i);
+
+    liveApi.updateProduct = async () => {
+      const err = new Error('conflict');
+      err.status = 409;
+      err.code = 'product_in_active_opname';
+      throw err;
+    };
+    await app.submitEditProduct();
+    await lastLockPromise;
+    assert.match(app.editProductForm.error, /opname aktif/i);
+  } finally {
+    liveApi.updateProduct = origUpdate;
+  }
+
+  // Invarian penggabungan alasan '; '
+  assert.equal(app.mergeChangeReason('Koreksi fisik', 'Hapus batch'), 'Koreksi fisik; Hapus batch');
 });

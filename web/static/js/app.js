@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227b';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227c';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261227b';
+} from './receiptCapture.js?v=20261227c';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -6161,20 +6161,68 @@ export function createPosApp() {
 
     onCostRawInput(form, event) {
       if (!form) return;
-      this.formatMoneyInput(form, 'cost_input_raw', event);
-      const raw = parseRupiahInput(form.cost_input_raw);
+      const val = event?.target?.value ?? form.cost_input_raw ?? '';
+      form.cost_input_raw = val;
+      const raw = parseCostInput(val);
       const conv = this.getCostInputConversion(form);
-      const baseCost = conv > 1 ? Math.round(raw / conv) : raw;
-      form.cost_price = formatRupiahValue(baseCost);
+      const baseCost = conv > 1 ? roundCost4(raw / conv) : raw;
+      form.cost_price = formatCostInput(baseCost);
     },
 
     onChangeCostInputUnit(form, nextUnit) {
       if (!form) return;
       const target = String(nextUnit || form.base_unit || 'PCS').trim().toUpperCase();
       form.cost_input_unit = target;
-      const baseCost = parseRupiahInput(form.cost_price);
+      const baseCost = parseCostInput(form.cost_price);
       const conv = this.getCostInputConversion(form);
-      form.cost_input_raw = baseCost > 0 ? formatRupiahValue(Math.round(baseCost * conv)) : '';
+      form.cost_input_raw = baseCost > 0 ? formatCostInput(roundCost4(baseCost * conv)) : '';
+    },
+
+    productFormUnitMargin(form, row) {
+      if (!form || !row) return computeUnitMargin(0, 0, 1);
+      const retail = parseRupiahInput(row.retail_price);
+      const cost = parseCostInput(form.cost_price);
+      const conv = parseDecimalInput(String(row.conversion ?? 1));
+      return computeUnitMargin(retail, cost, Number.isFinite(conv) && conv > 0 ? conv : 1);
+    },
+
+    parseCostInput(raw) {
+      return parseCostInput(raw);
+    },
+
+    get editProductLastReceiptLabel() {
+      const f = this.editProductForm || {};
+      const hasInfo = Boolean(
+        f.has_receipt ||
+        f.last_receipt_photo_url ||
+        f.last_supplier_name ||
+        f.last_purchase_date
+      );
+      if (!hasInfo) return 'Belum ada bukti nota';
+      const parts = [];
+      if (f.last_supplier_name) parts.push(String(f.last_supplier_name).trim());
+      if (f.last_purchase_date) {
+        const dt = formatIndonesianDate(f.last_purchase_date);
+        if (dt) parts.push(dt);
+      }
+      if (f.last_receipt_unit && Number(f.last_receipt_unit_cost) > 0) {
+        parts.push(`Rp ${formatCostInput(f.last_receipt_unit_cost)} / ${String(f.last_receipt_unit).toUpperCase()}`);
+      }
+      return parts.length > 0 ? parts.join(' · ') : 'Bukti nota tersedia';
+    },
+
+    openEditProductReceiptViewer() {
+      const f = this.editProductForm || {};
+      const photoUrl = String(f.last_receipt_photo_url || '').trim();
+      if (!photoUrl) return false;
+      const title = f.name ? `Nota · ${f.name}` : 'Bukti Nota';
+      const subtitle = this.editProductLastReceiptLabel;
+      return this.openPhotoViewer({
+        photos: [{ photo_url: photoUrl, note: subtitle }],
+        initialIndex: 0,
+        title,
+        subtitle,
+      });
     },
 
     getSuspiciousCostSuggestion(form) {
@@ -6945,7 +6993,7 @@ export function createPosApp() {
       f.error = '';
 
       const name = f.name.trim();
-      const cost = parseRupiahInput(f.cost_price);
+      const cost = parseCostInput(f.cost_price);
       const stockNum = parseStockInput(f.stock);
       const minStockNum = parseStockInput(f.min_stock);
 
@@ -6958,13 +7006,19 @@ export function createPosApp() {
         f.error = 'Stok & batas minimum harus angka valid (mis. 10 atau 1,5).';
         return;
       }
-      let stock = Math.max(0, roundQty(stockNum));
-      const minStock = Math.max(0, roundQty(minStockNum));
+      let stock = Math.max(0, roundQty3(stockNum));
+      const minStock = Math.max(0, roundQty3(minStockNum));
 
       const parsedUnits = parseAndValidateUnits(f.units);
       if (parsedUnits.error) {
         f.error = parsedUnits.error;
         return;
+      }
+      for (const u of parsedUnits.units) {
+        if (u.wholesale_price && u.wholesale_price > 0 && !(Number(u.wholesale_min_qty) > 0)) {
+          f.error = `Minimal beli grosir ${u.unit} wajib lebih dari 0 bila harga grosir diisi.`;
+          return;
+        }
       }
 
       let batches = [];
@@ -6999,7 +7053,7 @@ export function createPosApp() {
           this.closeDialog('addProductDialog');
           this.pushToast(`Barang "${created.name}" berhasil ditambahkan.`);
         } catch (err) {
-          f.error = err.message || 'Gagal menyimpan barang baru.';
+          f.error = formatQuickEditErrorMessage(err) || 'Gagal menyimpan barang baru.';
         }
         return;
       }
@@ -7050,6 +7104,13 @@ export function createPosApp() {
       this.expandedEditBatchKey = null;
       this.editBatchDeleteForm = { index: -1, code: '', reason: '', error: '' };
       this.batchAdjustReasonForm = { reason: '', error: '' };
+      const costNum = roundCost4(product.cost_price ?? 0);
+      const fallbackBatch = Array.isArray(product.batches)
+        ? product.batches.find((b) => b && String(b.receipt_photo_url || '').trim())
+        : null;
+      const lastPhotoUrl = String(
+        product.last_receipt_photo_url || fallbackBatch?.receipt_photo_url || ''
+      ).trim();
       this.editProductForm = {
         id: product.id,
         sku: product.sku,
@@ -7058,18 +7119,25 @@ export function createPosApp() {
         rack: product.rack || 'RAK A1',
         stock: product.stock,
         orig_stock: Number(product.stock ?? 0),
-        orig_cost_price: Number(product.cost_price ?? 0),
+        orig_cost_price: costNum,
         base_unit: product.base_unit,
         orig_base_unit: String(product.base_unit || '').trim().toUpperCase(),
-        cost_price: formatRupiahValue(product.cost_price ?? 0),
+        cost_price: formatCostInput(costNum),
         cost_input_unit: String(product.base_unit || 'PCS').trim().toUpperCase(),
-        cost_input_raw: formatRupiahValue(product.cost_price ?? 0),
+        cost_input_raw: formatCostInput(costNum),
         min_stock: String(product.min_stock ?? 0),
         is_active: product.is_active !== false,
         track_expiry: Boolean(product.track_expiry),
         photo_url: product.photo_url || '',
         photo_compressing: false,
         change_reason: '',
+        has_receipt: Boolean(product.has_receipt || lastPhotoUrl),
+        last_purchase_id: String(product.last_purchase_id || fallbackBatch?.purchase_id || ''),
+        last_purchase_date: String(product.last_purchase_date || fallbackBatch?.purchase_date || ''),
+        last_supplier_name: String(product.last_supplier_name || fallbackBatch?.supplier_name || ''),
+        last_receipt_unit: String(product.last_receipt_unit || ''),
+        last_receipt_unit_cost: roundCost4(product.last_receipt_unit_cost || 0),
+        last_receipt_photo_url: lastPhotoUrl,
         batches: this.mapProductBatchesToForm(product.batches || [], product.cost_price),
         units: product.units.map((u, idx) => {
           const origConv = Number(u.conversion ?? 1);
@@ -7099,7 +7167,7 @@ export function createPosApp() {
     validateEditProductDraft(f, prod) {
       const name = f.name.trim();
       const rack = (f.rack || 'RAK A1').trim().toUpperCase();
-      const cost = parseRupiahInput(f.cost_price);
+      const cost = parseCostInput(f.cost_price);
       const minStockNum = parseStockInput(f.min_stock);
       if (!name) {
         f.error = 'Nama barang wajib diisi.';
@@ -7232,7 +7300,7 @@ export function createPosApp() {
             this.closeDialog('editProductDialog');
             this.pushToast(`Barang "${updated.name}" diperbarui.`);
           } catch (err) {
-            f.error = err.message || 'Gagal memperbarui barang.';
+            f.error = formatQuickEditErrorMessage(err) || 'Gagal memperbarui barang.';
           }
           return;
         }

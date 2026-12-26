@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227c">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227b"></script>
+  <script type="module" src="./static/js/app.js?v=20261227c"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -5259,7 +5259,7 @@
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label for="ap-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP (Modal)</label>
-            <input id="ap-cost" x-model="addProductForm.cost_price" @input="formatMoneyInput(addProductForm, 'cost_price', $event)" type="text" inputmode="numeric" placeholder="12.000" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
+            <input id="ap-cost" x-model="addProductForm.cost_price" type="text" inputmode="decimal" placeholder="10.210,3333" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
           <div>
             <label for="ap-stock" class="block text-xs font-medium text-[var(--text-muted)]">Stok Awal</label>
@@ -5368,6 +5368,12 @@
                     <label :for="'ap-u-ret-' + idx" class="block text-xs font-medium text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
                     <input :id="'ap-u-ret-' + idx" x-model="u.retail_price" @input="formatMoneyInput(u, 'retail_price', $event)" type="text" inputmode="numeric" :placeholder="Number(u.conversion) > 1 ? 'Auto = Satuan Dasar × Isi' : '15.000'" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums" data-clarity-mask="true">
+                  <span class="text-[var(--text-muted)]" x-text="'Modal: ' + (productFormUnitMargin(addProductForm, u).unitCost > 0 ? 'Rp ' + formatCostInput(productFormUnitMargin(addProductForm, u).unitCost) : '-')"></span>
+                  <template x-if="productFormUnitMargin(addProductForm, u).ready">
+                    <span :class="productFormUnitMargin(addProductForm, u).warning ? 'font-semibold text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Laba: ' + formatRp(productFormUnitMargin(addProductForm, u).amount) + ' (' + productFormUnitMargin(addProductForm, u).marginPct + '%)'"></span>
+                  </template>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
@@ -5709,7 +5715,16 @@
 
             <!-- Tab 1: Info & Harga -->
             <div x-show="editProductTab === 'info'" class="divide-y divide-[var(--border-subtle)]">
-              <div class="space-y-4 pb-6">
+              <div class="flex items-center justify-between gap-3 pb-3 text-xs" data-clarity-mask="true">
+                <div class="min-w-0">
+                  <span class="font-medium text-[var(--text-muted)]">Bukti nota terakhir: </span>
+                  <span class="font-semibold text-[var(--text-primary)]" x-text="editProductLastReceiptLabel"></span>
+                </div>
+                <template x-if="editProductForm.last_receipt_photo_url">
+                  <button type="button" @click="openEditProductReceiptViewer()" class="shrink-0 font-semibold text-[var(--status-verify)] hover:underline">Lihat Nota</button>
+                </template>
+              </div>
+              <div class="space-y-4 pb-6 pt-4">
                 <div class="flex items-center gap-3">
                   <div class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--canvas-subtle)] text-[11px] font-semibold text-[var(--text-muted)]">
                     <template x-if="editProductForm.photo_url">
@@ -5773,9 +5788,9 @@
                         </select>
                       </template>
                     </div>
-                    <input id="ep-cost" x-model="editProductForm.cost_input_raw" @input="onCostRawInput(editProductForm, $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
+                    <input id="ep-cost" x-model="editProductForm.cost_input_raw" @input="onCostRawInput(editProductForm, $event)" type="text" inputmode="decimal" placeholder="10.210,3333" data-clarity-mask="true" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
                     <template x-if="getCostInputConversion(editProductForm) > 1">
-                      <p class="mt-1 px-0.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="'= ' + formatRp(parseRupiahInput(editProductForm.cost_price)) + ' / ' + (editProductForm.base_unit || 'PCS') + ' (÷ ' + getCostInputConversion(editProductForm) + ')'"></p>
+                      <p class="mt-1 px-0.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'= Rp ' + formatCostInput(parseCostInput(editProductForm.cost_price)) + ' / ' + (editProductForm.base_unit || 'PCS') + ' (÷ ' + getCostInputConversion(editProductForm) + ')'"></p>
                     </template>
                     <template x-if="getSuspiciousCostSuggestion(editProductForm)">
                       <div class="mt-1.5 border-l-2 border-[var(--status-unpaid)] pl-2 text-[11px] text-[var(--text-body)]">
@@ -5828,6 +5843,12 @@
                           <span x-show="!u.is_base" class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px] font-semibold text-[var(--text-muted)]" x-text="u._retail_auto ? 'auto' : 'manual'"></span>
                         </div>
                         <button type="button" @click="toggleUnitGrosir(u, editProductForm)" class="shrink-0 text-[11px] font-semibold text-[var(--text-body)]" x-text="u.grosir_open ? 'Tutup' : '+ Grosir'"></button>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums" data-clarity-mask="true">
+                        <span class="text-[var(--text-muted)]" x-text="'Modal: ' + (productFormUnitMargin(editProductForm, u).unitCost > 0 ? 'Rp ' + formatCostInput(productFormUnitMargin(editProductForm, u).unitCost) : '-')"></span>
+                        <template x-if="productFormUnitMargin(editProductForm, u).ready">
+                          <span :class="productFormUnitMargin(editProductForm, u).warning ? 'font-semibold text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Laba: ' + formatRp(productFormUnitMargin(editProductForm, u).amount) + ' (' + productFormUnitMargin(editProductForm, u).marginPct + '%)'"></span>
+                        </template>
                       </div>
                       <div x-show="u.grosir_open" class="space-y-1.5 pt-1">
                         <div class="grid grid-cols-2 gap-2">
@@ -5913,16 +5934,16 @@
                   </template>
                 </div>
                 <template x-if="computeBaseUnitSwitchMeta(editProductForm).converted">
-                  <div class="rounded-xl border-l-2 border-amber-500 bg-amber-50/70 px-3 py-2 text-xs leading-relaxed text-[var(--text-body)] dark:bg-amber-950/30">
+                  <div class="rounded-xl border-l-2 border-amber-500 bg-amber-50/70 px-3 py-2 text-xs leading-relaxed text-[var(--text-body)] dark:bg-amber-950/30" data-clarity-mask="true">
                     <span class="font-semibold">Pindah satuan dasar:</span>
                     stok diperkirakan dari
                     <span class="font-semibold tabular-nums" x-text="formatQty(editProductForm.orig_stock) + ' ' + computeBaseUnitSwitchMeta(editProductForm).oldBaseUnit"></span>
                     &rarr;
                     <span class="font-semibold tabular-nums" x-text="formatQty(computeBaseUnitSwitchMeta(editProductForm).previewStock) + ' ' + computeBaseUnitSwitchMeta(editProductForm).newBaseUnit"></span>,
                     HPP
-                    <span class="font-semibold tabular-nums" x-text="formatRp(editProductForm.orig_cost_price)"></span>
+                    <span class="font-semibold tabular-nums" x-text="'Rp ' + formatCostInput(editProductForm.orig_cost_price)"></span>
                     &rarr;
-                    <span class="font-semibold tabular-nums" x-text="formatRp(computeBaseUnitSwitchMeta(editProductForm).previewCost)"></span>
+                    <span class="font-semibold tabular-nums" x-text="'Rp ' + formatCostInput(computeBaseUnitSwitchMeta(editProductForm).previewCost)"></span>
                     saat disimpan (batch dikonversi otomatis). Simpan pindah satuan dasar dulu sebelum mengubah batch atau HPP secara manual.
                   </div>
                 </template>
