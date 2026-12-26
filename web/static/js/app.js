@@ -3500,14 +3500,26 @@ export function createPosApp() {
         if (layer.id === 'mobileDrawer') {
           if (typeof this._closeDrawerEl === 'function') {
             this.closeMobileDrawer(true);
-            return;
+            return true;
           }
           const drawer = typeof document !== 'undefined' ? document.getElementById('mobileDrawer') : null;
           if (drawer) this._closeDialogElement(drawer);
-          return;
+          return true;
+        }
+        if (layer.id === 'aiReviewDialog' && this.aiReviewDlg?.dirty && !this.aiReviewDlg?.committing) {
+          this.closeAiReview(false);
+          return false;
+        }
+        if (layer.id === 'quickCheckDialog') {
+          this.closeQuickCheckDialog();
+          return true;
+        }
+        if (layer.id === 'receiptViewerDialog') {
+          this.closeReceiptViewer();
+          return true;
         }
         this.closeDialog(layer.id);
-        return;
+        return true;
       }
       if (layer.type === 'subview') {
         if (layer.id === 'supplierEditor') this.closeSupplierDialog();
@@ -3533,29 +3545,43 @@ export function createPosApp() {
       const targetLayer = state.layer || null;
 
       this._navApplyingPop = true;
+      let blockedByGuard = false;
       try {
         let layers = this._currentNavLayers();
         let guard = 0;
         while (layers.length > targetDepth && guard < 40) {
-          this._closeNavLayer(layers[layers.length - 1]);
+          if (this._closeNavLayer(layers[layers.length - 1]) === false) {
+            blockedByGuard = true;
+            break;
+          }
           layers = this._currentNavLayers();
           guard += 1;
         }
         if (
-          layers.length === targetDepth
+          !blockedByGuard
+          && layers.length === targetDepth
           && targetDepth > 0
           && !sameNavLayer(layers[layers.length - 1], targetLayer)
         ) {
           while (layers.length > 0 && guard < 40) {
-            this._closeNavLayer(layers[layers.length - 1]);
+            if (this._closeNavLayer(layers[layers.length - 1]) === false) {
+              blockedByGuard = true;
+              break;
+            }
             layers = this._currentNavLayers();
             guard += 1;
           }
         }
-        if (this.activeTab !== targetTab) this.activeTab = targetTab;
-        this.validateRoleTab();
+        if (!blockedByGuard) {
+          if (this.activeTab !== targetTab) this.activeTab = targetTab;
+          this.validateRoleTab();
+        }
       } finally {
         this._navApplyingPop = false;
+      }
+      if (blockedByGuard) {
+        this._syncNavHistory();
+        return;
       }
 
       const layersAfter = this._currentNavLayers();
@@ -4599,9 +4625,29 @@ export function createPosApp() {
     },
 
     openPhotoLightbox(p) {
-      if (!p || !p.photo_url) return;
-      this.activeLightboxProduct = p;
-      this.openDialog('photoLightboxDialog');
+      if (!p || !p.photo_url) return false;
+      const metaParts = [];
+      if (p.rack) metaParts.push(String(p.rack));
+      if (p.alias) metaParts.push(`Kode: ${p.alias}`);
+      return this.openPhotoViewer({
+        photos: [{ photo_url: p.photo_url, note: p.name || '' }],
+        title: p.name || 'Foto Barang',
+        subtitle: metaParts.join(' · '),
+      });
+    },
+
+    openBatchReceiptViewer(batch, productName = '') {
+      const url = this.receiptLinkURL(batch);
+      if (!url) return false;
+      const code = this.batchDisplayCode(batch);
+      const source = this.batchSourceLine(batch);
+      const title = productName ? `Struk · ${productName}` : (code ? `Struk · ${code}` : 'Bukti Nota');
+      const subtitle = [code, source].filter(Boolean).join(' · ');
+      return this.openPhotoViewer({
+        photos: [{ photo_url: url, note: subtitle }],
+        title,
+        subtitle,
+      });
     },
 
     startVoiceSearch(target = 'cashier') {
@@ -7557,7 +7603,7 @@ export function createPosApp() {
       });
     },
 
-    closeQuickCheckDialog() {
+    resetQuickCheckState() {
       this._quickCheckContinue = null;
       this._payCheckActive = false;
       this._payCheckQueue = [];
@@ -7572,6 +7618,10 @@ export function createPosApp() {
         queue_total: 0,
         queue_remaining: 0,
       };
+    },
+
+    closeQuickCheckDialog() {
+      this.resetQuickCheckState();
       this.closeDialog('quickCheckDialog');
     },
 

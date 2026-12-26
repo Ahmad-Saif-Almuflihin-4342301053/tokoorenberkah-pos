@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261226e">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227a">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261226e"></script>
+  <script type="module" src="./static/js/app.js?v=20261227a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -5965,7 +5965,7 @@
                       </div>
                       <div class="flex shrink-0 items-center gap-2">
                         <template x-if="receiptLinkURL(row.b)">
-                          <a :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" @click.stop class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
+                          <button type="button" @click.stop="openBatchReceiptViewer(row.b, editProductForm.name)" class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</button>
                         </template>
                         <template x-if="!receiptLinkURL(row.b)">
                           <span class="rounded-full bg-[var(--canvas-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">Tanpa nota</span>
@@ -6009,10 +6009,10 @@
                           </div>
                         </div>
                         <template x-if="receiptLinkURL(row.b)">
-                          <a :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="order-first block w-full md:order-last" title="Buka pratinjau nota di tab baru">
+                          <button type="button" @click.stop="openBatchReceiptViewer(row.b, editProductForm.name)" class="order-first block w-full text-left md:order-last" title="Lihat pratinjau nota penuh">
                             <img :src="receiptLinkURL(row.b)" :alt="'Nota ' + batchDisplayCode(row.b)" class="max-h-48 w-full object-contain rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)]">
                             <span class="mt-1 block text-center text-[10px] text-[var(--text-muted)]">Klik gambar untuk buka penuh</span>
-                          </a>
+                          </button>
                         </template>
                       </div>
                     </div>
@@ -6031,7 +6031,7 @@
                           <span class="text-[var(--text-muted)]" x-text="' · habis' + (row.b.expiry_date ? ' · EXP ' + row.b.expiry_date : '')"></span>
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
-                          <a x-show="receiptLinkURL(row.b)" :href="receiptLinkURL(row.b)" target="_blank" rel="noopener noreferrer" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>
+                          <button x-show="receiptLinkURL(row.b)" type="button" @click.stop="openBatchReceiptViewer(row.b, editProductForm.name)" class="font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</button>
                           <button x-show="isBatchDeletable(row.b)" type="button" @click="requestBatchDelete(row.idx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
                         </div>
                       </div>
@@ -6228,7 +6228,7 @@
     </dialog>
 
     <!-- Cek Cepat Barang: penanganan barang is_audited=false (HPP, Harga Jual, Stok) -->
-    <dialog x-ref="quickCheckDialog" closedby="any" @close="closeComboMenu('qc-unit'); closeComboMenu('qc-rack')" aria-labelledby="quickcheck-title" class="wise-sheet">
+    <dialog x-ref="quickCheckDialog" closedby="any" @close="closeComboMenu('qc-unit'); closeComboMenu('qc-rack'); resetQuickCheckState()" aria-labelledby="quickcheck-title" class="wise-sheet">
       <div class="flex shrink-0 items-start justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-5 py-3.5">
         <div class="min-w-0 flex-1">
           <p class="text-[11px] font-bold tracking-wide text-[var(--text-muted)] uppercase">CEK CEPAT</p>
@@ -6571,37 +6571,6 @@
       </form>
     </dialog>
 
-    <!-- Product Photo Lightbox Dialog -->
-    <dialog x-ref="photoLightboxDialog" closedby="any" aria-labelledby="plb-title" class="wise-sheet">
-      <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
-        <div class="min-w-0">
-          <h1 id="plb-title" class="truncate text-base font-bold" x-text="activeLightboxProduct?.name || 'Foto Barang'"></h1>
-          <p class="truncate font-mono text-xs text-[var(--text-muted)]" x-text="(activeLightboxProduct?.rack || '') + (activeLightboxProduct?.alias ? ' · Kode: ' + activeLightboxProduct.alias : '')"></p>
-        </div>
-        <button type="button" @click="closeDialog('photoLightboxDialog')" class="min-h-[36px] shrink-0 px-2 text-sm text-[var(--text-muted)]">Tutup</button>
-      </div>
-      <template x-if="activeLightboxProduct">
-        <div class="flex-1 space-y-3.5 overflow-y-auto p-5">
-          <div class="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-subtle)]">
-            <img :src="activeLightboxProduct.photo_url" :alt="activeLightboxProduct.name" class="mx-auto max-h-[52vh] w-full object-contain">
-          </div>
-          <div class="space-y-1 text-xs">
-            <div class="flex items-baseline justify-between gap-3">
-              <strong class="text-sm font-extrabold tabular-nums text-[var(--text-primary)]" x-text="primaryUnitPrice(activeLightboxProduct).priceText + primaryUnitPrice(activeLightboxProduct).unitText"></strong>
-              <strong :class="activeLightboxProduct.stock <= activeLightboxProduct.min_stock ? 'text-[var(--status-unpaid)]' : 'text-[var(--text-primary)]'" class="shrink-0 whitespace-nowrap tabular-nums" x-text="formatStockBreakdown(activeLightboxProduct)"></strong>
-            </div>
-            <div class="text-[var(--text-muted)]" x-text="compactProductPriceSummary(activeLightboxProduct)"></div>
-          </div>
-          <button
-            type="button"
-            @click="const p = activeLightboxProduct; closeDialog('photoLightboxDialog'); openProductPopup(p)"
-            class="min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] text-xs font-bold text-[var(--text-primary)] transition hover:opacity-85 active:scale-[0.99]"
-            x-text="role === 'OWNER' ? 'Buka Detail & Edit Barang' : 'Lihat Detail & Batch'">
-          </button>
-        </div>
-      </template>
-    </dialog>
-
     <!-- QRIS Settings Dialog -->
     <dialog x-ref="qrisSettingsDialog" closedby="any" aria-labelledby="qris-set-title" class="wise-sheet">
       <div class="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
@@ -6750,11 +6719,18 @@
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg text-[#f8fafc] transition hover:bg-white/10">
             ←
           </button>
+          <template x-if="receiptViewerDlg.readonly">
+            <div class="min-w-0">
+              <p class="truncate text-sm font-semibold text-[#f8fafc]" x-text="receiptViewerDlg.title || 'Lihat Foto'"></p>
+              <p x-show="receiptViewerDlg.subtitle" class="truncate text-[11px] text-white/60" x-text="receiptViewerDlg.subtitle"></p>
+            </div>
+          </template>
           <span
+            x-show="!receiptViewerDlg.readonly || receiptViewerDlg.photos.length > 1"
             class="shrink-0 text-sm font-semibold text-[#f8fafc] tabular-nums"
             x-text="receiptViewerDlg.photos.length ? ((receiptViewerDlg.activeIndex + 1) + ' / ' + receiptViewerDlg.photos.length) : '0 / 0'"></span>
           <span
-            x-show="!receiptViewerDlg.affectStock"
+            x-show="!receiptViewerDlg.readonly && !receiptViewerDlg.affectStock"
             class="shrink-0 text-[11px] font-medium text-white/70">· Arsip</span>
         </div>
 
@@ -6771,7 +6747,7 @@
             class="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 text-xs font-semibold text-[#f8fafc] transition hover:bg-white/10">
             Putar
           </button>
-          <div class="relative" @click.outside="receiptViewerDlg.menuOpen = false">
+          <div x-show="!receiptViewerDlg.readonly" class="relative" @click.outside="receiptViewerDlg.menuOpen = false">
             <button
               type="button"
               @click="receiptViewerDlg.menuOpen = !receiptViewerDlg.menuOpen"
@@ -6910,9 +6886,9 @@
         </template>
       </div>
 
-      <!-- Thumbnail strip (hidden while typing in composer) -->
+      <!-- Thumbnail strip (hidden while typing in composer, or single readonly photo) -->
       <div
-        x-show="!receiptViewerDlg.composerFocused"
+        x-show="!receiptViewerDlg.composerFocused && (!receiptViewerDlg.readonly || receiptViewerDlg.photos.length > 1)"
         class="flex shrink-0 items-center gap-2 overflow-x-auto bg-[#0b0d0a]/95 px-3 py-2">
         <template x-for="(ph, idx) in receiptViewerDlg.photos" :key="ph._localId || ph.id || idx">
           <div class="relative h-12 w-12 shrink-0">
@@ -6938,6 +6914,7 @@
                 x-text="idx + 1"></span>
             </button>
             <button
+              x-show="!receiptViewerDlg.readonly"
               type="button"
               @click.stop="removeReceiptPhotoLocal(idx)"
               aria-label="Hapus foto dari daftar"
@@ -6947,12 +6924,14 @@
           </div>
         </template>
         <button
+          x-show="!receiptViewerDlg.readonly"
           type="button"
           @click="triggerDirectReceiptCamera('append')"
           class="flex h-12 shrink-0 items-center justify-center rounded-md border border-dashed border-white/30 px-2.5 text-[11px] font-semibold text-white/85 transition hover:border-[#9FE870] hover:text-[#9FE870]">
           + Foto
         </button>
         <button
+          x-show="!receiptViewerDlg.readonly"
           type="button"
           @click="triggerDirectReceiptGallery('append')"
           class="flex h-12 shrink-0 items-center justify-center rounded-md border border-dashed border-white/25 px-2.5 text-[11px] font-medium text-white/75 transition hover:border-[#9FE870] hover:text-[#9FE870]">
@@ -6961,7 +6940,7 @@
       </div>
 
       <!-- Bottom 2-layer Composer (WhatsApp + CapCut) -->
-      <div class="relative flex shrink-0 flex-col gap-2 border-t border-white/10 bg-[#0b0d0a] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+      <div x-show="!receiptViewerDlg.readonly" class="relative flex shrink-0 flex-col gap-2 border-t border-white/10 bg-[#0b0d0a] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
         <!-- Layer 1: auto-grow note textarea -->
         <textarea
           rows="1"

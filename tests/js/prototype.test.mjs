@@ -2382,7 +2382,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
 
   // 5. quickCheckDialog resets comboboxes on close
   const qcTag = html.match(/<dialog x-ref="quickCheckDialog"[^>]*>/);
-  assert.ok(qcTag && qcTag[0].includes("@close=\"closeComboMenu('qc-unit'); closeComboMenu('qc-rack')\""));
+  assert.ok(qcTag && qcTag[0].includes("@close=\"closeComboMenu('qc-unit'); closeComboMenu('qc-rack'); resetQuickCheckState()\""));
 
   // 6. purchaseDialog uses activeProducts, formatMoneyInput on pdi-cost, @close reset, and locks items when editing
   const pDlg = html.match(/<dialog x-ref="purchaseDialog"[\s\S]*?<\/dialog>/);
@@ -3068,4 +3068,91 @@ test('Sesi B: helper tanggal TOP dan arsip lama', async () => {
   assert.equal(isOlderThanCurrentMonth('2026-12-01', now), false);
   assert.equal(computeDueDateFromTerm('2026-12-10', 14), '2026-12-24');
   assert.equal(computeDueDateFromTerm('2026-12-10', 0), '2026-12-10');
+});
+
+test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target="_blank" struk, serta guard dirty & reset antrean Back LIFO', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  assert.ok(!html.includes('photoLightboxDialog'), 'photoLightboxDialog duplikat harus dihapus');
+  assert.ok(!html.includes('target="_blank" rel="noopener noreferrer" @click.stop class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>'), 'Link Lihat Struk target="_blank" harus diganti');
+  assert.ok(!/<a[^>]*receiptLinkURL[^>]*target="_blank"/.test(html), 'Tidak boleh ada <a target="_blank"> untuk receiptLinkURL yang tertinggal');
+  assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
+  assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
+  assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
+  assert.ok(html.includes('app.css?v=20261227a') && html.includes('app.js?v=20261227a'), 'Cache-buster ?v= harus dinaikkan');
+
+  const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
+  const opened = [];
+  const methods = createReceiptCaptureMethods({
+    apiClient: {},
+    normalizeRotationDeg: (d) => ((Number(d) % 360) + 360) % 360,
+    compressImageFile: async () => ({}),
+    toLocalDateKey: () => '2026-12-27',
+  });
+  const ctx = {
+    receiptViewerDlg: createReceiptViewerState(),
+    _revokeReceiptDraftUrls() {},
+    _resetReceiptGestureState() {},
+    _bindReceiptViewerResize() {},
+    _measureReceiptStage() {},
+    $nextTick(fn) { fn(); },
+    openDialog(name) { opened.push(name); },
+  };
+  Object.defineProperty(ctx, 'activeReceiptPhoto', {
+    get() { return this.receiptViewerDlg.photos[this.receiptViewerDlg.activeIndex] || null; },
+  });
+  ctx.openPhotoViewer = methods.openPhotoViewer.bind(ctx);
+  ctx.rotateActiveReceiptPhoto = methods.rotateActiveReceiptPhoto.bind(ctx);
+  ctx.saveReceiptViewerChanges = methods.saveReceiptViewerChanges.bind(ctx);
+
+  const ok = ctx.openPhotoViewer({
+    photos: ['/media/a.webp', { photo_url: '/media/b.webp', caption: 'Halaman 2' }],
+    initialIndex: 1,
+    title: 'Struk · Minyak',
+    subtitle: 'PT ABC · 27 Des',
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(opened, ['receiptViewerDialog']);
+  assert.equal(ctx.receiptViewerDlg.mode, 'readonly');
+  assert.equal(ctx.receiptViewerDlg.readonly, true);
+  assert.equal(ctx.receiptViewerDlg.activeIndex, 1);
+  assert.equal(ctx.receiptViewerDlg.title, 'Struk · Minyak');
+  ctx.rotateActiveReceiptPhoto(90);
+  assert.equal(ctx.receiptViewerDlg.photos[1].rotation_deg, 90);
+  assert.equal(ctx.receiptViewerDlg.dirty, false, 'Putar foto readonly tidak boleh menandai dirty');
+  await ctx.saveReceiptViewerChanges();
+  assert.equal(ctx.receiptViewerDlg.saving, false, 'saveReceiptViewerChanges harus no-op di mode readonly');
+
+  const app = createPosApp();
+  app._payCheckActive = true;
+  app._payCheckQueue = ['p1', 'p2'];
+  app._payCheckTotal = 2;
+  app._payCheckHistory = ['p1'];
+  app._quickCheckContinue = () => {};
+  app.resetQuickCheckState();
+  assert.equal(app._payCheckActive, false);
+  assert.deepEqual(app._payCheckQueue, []);
+  assert.equal(app._payCheckTotal, 0);
+  assert.deepEqual(app._payCheckHistory, []);
+  assert.equal(app._quickCheckContinue, null);
+
+  let confirmCalled = false;
+  app.aiReviewDlg = { dirty: true, committing: false, confirmDiscardOpen: false };
+  app.closeAiReview = (force) => {
+    if (!force && app.aiReviewDlg.dirty) {
+      confirmCalled = true;
+      app.aiReviewDlg.confirmDiscardOpen = true;
+    }
+  };
+  const closeResult = app._closeNavLayer({ type: 'dialog', id: 'aiReviewDialog' });
+  assert.equal(closeResult, false, 'Back LIFO harus diblokir saat aiReviewDialog dirty');
+  assert.equal(confirmCalled, true);
+  assert.equal(app.aiReviewDlg.confirmDiscardOpen, true);
+
+  let quickClosed = false;
+  app._payCheckQueue = ['p-leftover'];
+  app.closeDialog = () => { quickClosed = true; };
+  app._closeNavLayer({ type: 'dialog', id: 'quickCheckDialog' });
+  assert.equal(quickClosed, true);
+  assert.deepEqual(app._payCheckQueue, [], 'Back LIFO harus membersihkan _payCheckQueue');
 });

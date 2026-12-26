@@ -240,6 +240,9 @@ export function createReceiptViewerState() {
   return {
     open: false,
     mode: 'draft',
+    readonly: false,
+    title: '',
+    subtitle: '',
     purchaseId: '',
     photos: [],
     pendingDeleteIds: [],
@@ -539,6 +542,48 @@ export function createReceiptCaptureMethods(deps) {
       this.handleDirectReceiptFiles(event);
     },
 
+    openPhotoViewer({ photos = [], initialIndex = 0, title = '', subtitle = '' } = {}) {
+      const normalized = (Array.isArray(photos) ? photos : [])
+        .map((item, idx) => {
+          if (typeof item === 'string') {
+            const url = item.trim();
+            return url ? { _localId: `ro-${idx}`, id: '', photo_url: url, doc_type: 'AUTO', doc_type_custom: '', note: '', rotation_deg: 0, _isBlobUrl: false } : null;
+          }
+          if (!item || typeof item !== 'object') return null;
+          const url = String(item.photo_url || item.url || '').trim();
+          if (!url) return null;
+          return {
+            _localId: item._localId || item.id || `ro-${idx}`,
+            id: item.id || '',
+            photo_url: url,
+            doc_type: item.doc_type || 'AUTO',
+            doc_type_custom: item.doc_type_custom || '',
+            note: item.note || item.caption || '',
+            rotation_deg: normalizeRotationDeg(item.rotation_deg || 0),
+            _isBlobUrl: false,
+          };
+        })
+        .filter(Boolean);
+      if (normalized.length === 0) return false;
+      const safeIndex = Math.max(0, Math.min(normalized.length - 1, Number(initialIndex) || 0));
+      this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
+      this._resetReceiptGestureState();
+      this.receiptViewerDlg = {
+        ...createReceiptViewerState(),
+        open: true,
+        mode: 'readonly',
+        readonly: true,
+        title: String(title || '').trim(),
+        subtitle: String(subtitle || '').trim(),
+        photos: normalized,
+        activeIndex: safeIndex,
+      };
+      this.openDialog('receiptViewerDialog');
+      this._bindReceiptViewerResize();
+      this.$nextTick(() => this._measureReceiptStage());
+      return true;
+    },
+
     openReceiptViewerForPurchase(purchase) {
       if (!purchase || !purchase.id) return;
       const rawPhotos = Array.isArray(purchase.photos) && purchase.photos.length > 0
@@ -713,10 +758,12 @@ export function createReceiptCaptureMethods(deps) {
       const photo = this.activeReceiptPhoto;
       if (!photo) return;
       photo.rotation_deg = normalizeRotationDeg((photo.rotation_deg || 0) + delta);
-      if (photo.id) photo._dirtyMeta = true;
+      if (!this.receiptViewerDlg.readonly) {
+        if (photo.id) photo._dirtyMeta = true;
+        this.receiptViewerDlg.dirty = true;
+      }
       this.receiptViewerDlg.panX = 0;
       this.receiptViewerDlg.panY = 0;
-      this.receiptViewerDlg.dirty = true;
       this.receiptViewerDlg.error = '';
     },
 
@@ -932,7 +979,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     async saveReceiptViewerChanges() {
-      if (this.receiptViewerDlg.saving) return;
+      if (this.receiptViewerDlg.readonly || this.receiptViewerDlg.saving) return;
       this.receiptViewerDlg.saving = true;
       this.receiptViewerDlg.error = '';
       this.receiptViewerDlg.menuOpen = false;
