@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261226d">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261226e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261226d"></script>
+  <script type="module" src="./static/js/app.js?v=20261226e"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7083,7 +7083,7 @@
         <div class="relative flex shrink-0 items-stretch">
           <button
             type="button"
-            @click="submitAiReviewCommit()"
+            @click="requestAiReviewCommit()"
             :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
             class="inline-flex min-h-[44px] items-center gap-1.5 rounded-l-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
             <span x-show="aiReviewDlg.committing" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#163300] border-t-transparent"></span>
@@ -7120,6 +7120,28 @@
         </div>
       </div>
 
+      <!-- Konfirmasi Simpan Nota (Tanpa native confirm) -->
+      <div
+        x-show="aiReviewDlg.confirmCommitOpen"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#9FE870] bg-[#f1fbe9] px-4 py-2.5 text-xs text-[#163300]">
+        <span class="font-semibold">Simpan nota ini sekarang?</span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="cancelCommitAiReview()"
+            class="min-h-[36px] rounded-full border border-[#163300]/25 bg-white px-3 font-semibold text-[#163300] hover:bg-black/5">
+            Batal
+          </button>
+          <button
+            type="button"
+            @click="submitAiReviewCommit()"
+            :disabled="aiReviewDlg.committing"
+            class="min-h-[36px] rounded-full bg-[#163300] px-3.5 font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50">
+            Ya, Simpan
+          </button>
+        </div>
+      </div>
+
       <!-- Konfirmasi Tutup Saat Ada Perubahan Belum Disimpan (Tanpa native confirm) -->
       <div
         x-show="aiReviewDlg.confirmDiscardOpen"
@@ -7147,6 +7169,19 @@
         role="alert"
         class="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
         x-text="aiReviewDlg.error"></div>
+
+      <!-- Banner Multi-Nota Terdeteksi (Jelas di atas body) -->
+      <div
+        x-show="!aiReviewDlg.loading && aiReviewDlg.documents.length > 1"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+        <span class="font-semibold" x-text="'Terdeteksi ' + aiReviewDlg.documents.length + ' nota dalam foto ini'"></span>
+        <button
+          type="button"
+          @click="splitAiReviewDocuments()"
+          :disabled="aiReviewDlg.splitting"
+          class="min-h-[36px] shrink-0 rounded-full bg-[#163300] px-3.5 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50"
+          x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Multi-Nota'"></button>
+      </div>
 
       <!-- Body -->
       <div class="flex-1 overflow-hidden bg-[var(--canvas-surface)]">
