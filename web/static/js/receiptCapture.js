@@ -954,7 +954,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     _hydrateAiReviewFromExtraction(purchase, ext) {
-      const result = ext?.result_json || ext?.result || ext?.extracted || {};
+      const result = ext?.extracted_json || ext?.result_json || ext?.result || ext?.extracted || {};
       const rawDocs = Array.isArray(ext?.documents_json)
         ? ext.documents_json
         : Array.isArray(result?.documents)
@@ -989,10 +989,10 @@ export function createReceiptCaptureMethods(deps) {
         supplier_name: result?.supplier_name || result?.supplier || '',
         invoice_no: result?.invoice_number || result?.invoice_no || purchase?.invoice_no || '',
         purchase_date: result?.purchase_date || result?.date || purchase?.purchase_date || toLocalDateKey(new Date()),
-        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.sales || '',
-        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || '',
-        po_no: result?.po_no || extraMetaObj.po_no || '',
-        so_no: result?.so_no || extraMetaObj.so_no || '',
+        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.sales || '',
+        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || extraMetaObj.term || '',
+        po_no: result?.po_no || extraMetaObj.po_no || extraMetaObj.nomor_po || '',
+        so_no: result?.so_no || extraMetaObj.so_no || extraMetaObj.nomor_so || '',
         extra_metadata_pairs: extraPairs,
         ppn_amount: Number(result?.ppn_amount || 0),
         discount_total: Math.abs(Number(result?.discount_total || 0)),
@@ -1079,7 +1079,7 @@ export function createReceiptCaptureMethods(deps) {
 
       try {
         let ext = this.aiExtractionsByPurchaseId?.[purchase.id] || null;
-        if (!ext || (!ext.result_json && !ext.result)) {
+        if (!ext || (!ext.extracted_json && !ext.result_json && !ext.result && !ext.extracted)) {
           const res = await apiClient.getLatestPurchaseExtraction(purchase.id);
           ext = res?.extraction || res || null;
           if (ext) {
