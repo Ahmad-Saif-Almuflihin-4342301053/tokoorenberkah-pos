@@ -46,6 +46,7 @@ var (
 	ErrStorageUnavailable       = errors.New("penyimpanan file bukti tidak tersedia")
 	ErrUnknownUnitConversion    = errors.New("satuan barang belum terdaftar di konversi produk")
 	ErrPurchaseAlreadyCommitted = errors.New("faktur pembelian sudah pernah di-commit")
+	ErrUnitHasCustomerPrices    = errors.New("satuan masih memiliki harga khusus pelanggan aktif dan tidak dapat dihapus")
 )
 
 // SupplierDTO represents a tenant-scoped supplier record.

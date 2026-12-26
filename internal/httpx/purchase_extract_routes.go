@@ -126,6 +126,8 @@ func writePurchaseExtractError(w http.ResponseWriter, fallbackCode string, err e
 		writeError(w, http.StatusBadRequest, "unknown_unit_conversion", err.Error())
 	case errors.Is(err, purchases.ErrPurchaseAlreadyCommitted):
 		writeError(w, http.StatusConflict, "purchase_already_committed", err.Error())
+	case errors.Is(err, purchases.ErrUnitHasCustomerPrices):
+		writeError(w, http.StatusConflict, "unit_has_customer_prices", err.Error())
 	case errors.Is(err, purchases.ErrInvalidAccountingRole):
 		writeError(w, http.StatusBadRequest, "invalid_accounting_role", err.Error())
 	default:
