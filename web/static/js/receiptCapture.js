@@ -971,10 +971,21 @@ export function createReceiptCaptureMethods(deps) {
       const extraMetaObj = result?.extra_metadata && typeof result.extra_metadata === 'object'
         ? result.extra_metadata
         : {};
-      const extraPairs = Object.entries(extraMetaObj).map(([key, value]) => ({
-        key: String(key),
-        value: value == null ? '' : String(value),
-      }));
+      const ignoredMetaKeys = new Set([
+        'sales_name', 'salesman', 'sales', 'penjual',
+        'due_date', 'jatuh_tempo', 'term', 'top',
+        'po_no', 'nomor_po', 'so_no', 'nomor_so',
+        'customer', 'pelanggan', 'alamat_customer', 'customer_address', 'delivery_address', 'halaman',
+      ]);
+      const extraPairs = Object.entries(extraMetaObj)
+        .filter(([key, value]) => {
+          const k = String(key || '').trim().toLowerCase();
+          return k && !ignoredMetaKeys.has(k) && String(value ?? '').trim() !== '';
+        })
+        .map(([key, value]) => ({
+          key: String(key),
+          value: value == null ? '' : String(value),
+        }));
 
       const rawItems = Array.isArray(result?.items) ? result.items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
@@ -984,16 +995,38 @@ export function createReceiptCaptureMethods(deps) {
         return sum + Math.max(0, q * pr - d);
       }, 0);
 
+      const detectedSupplierName = String(result?.supplier_name || result?.supplier || '').trim();
+      let resolvedSupplierId = purchase?.supplier_id || '';
+      let resolvedSupplierQuery = '';
+      if (resolvedSupplierId) {
+        const existingSup = (this.suppliers || []).find((s) => s && s.id === resolvedSupplierId);
+        resolvedSupplierQuery = existingSup?.name || detectedSupplierName;
+      } else if (detectedSupplierName) {
+        const norm = (v) => String(v || '').toLowerCase().replace(/^(pt\.?|cv\.?|ud\.?|toko)\s+/i, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const targetNorm = norm(detectedSupplierName);
+        const matchedSup = (this.suppliers || []).find((s) => s && s.is_active !== false && norm(s.name) === targetNorm);
+        if (matchedSup) {
+          resolvedSupplierId = matchedSup.id;
+          resolvedSupplierQuery = matchedSup.name;
+        } else {
+          resolvedSupplierQuery = detectedSupplierName;
+        }
+      }
+
       const header = {
-        supplier_id: purchase?.supplier_id || '',
-        supplier_name: result?.supplier_name || result?.supplier || '',
+        supplier_id: resolvedSupplierId,
+        supplier_name: detectedSupplierName,
+        supplier_query: resolvedSupplierQuery,
+        supplier_picker_open: false,
+        supplier_creating: false,
         invoice_no: result?.invoice_number || result?.invoice_no || purchase?.invoice_no || '',
         purchase_date: result?.purchase_date || result?.date || purchase?.purchase_date || toLocalDateKey(new Date()),
-        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.sales || '',
-        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || extraMetaObj.term || '',
+        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.penjual || extraMetaObj.sales || '',
+        due_date: result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || extraMetaObj.term || extraMetaObj.top || '',
         po_no: result?.po_no || extraMetaObj.po_no || extraMetaObj.nomor_po || '',
         so_no: result?.so_no || extraMetaObj.so_no || extraMetaObj.nomor_so || '',
         extra_metadata_pairs: extraPairs,
+        show_extra_meta: false,
         ppn_amount: Number(result?.ppn_amount || 0),
         discount_total: Math.abs(Number(result?.discount_total || 0)),
         rounding: Number(result?.rounding || 0),
@@ -1001,8 +1034,25 @@ export function createReceiptCaptureMethods(deps) {
         subtotal_ref: subtotalRef,
       };
 
+      const suggByIndex = new Map();
+      if (Array.isArray(ext?.match_suggestions)) {
+        for (const s of ext.match_suggestions) {
+          if (s && typeof s.item_index === 'number') {
+            suggByIndex.set(s.item_index, Array.isArray(s.candidates) ? s.candidates.slice(0, 3) : []);
+          }
+        }
+      }
+
       const items = rawItems.map((it, idx) => {
-        const suggestions = Array.isArray(it?.match_suggestions) ? it.match_suggestions.slice(0, 3) : [];
+        const rawSugg = suggByIndex.get(idx) || (Array.isArray(it?.match_suggestions) ? it.match_suggestions.slice(0, 3) : []);
+        const suggestions = rawSugg.map((s) => ({
+          id: s.product_id || s.id || '',
+          product_id: s.product_id || s.id || '',
+          name: s.product_name || s.name || '',
+          product_name: s.product_name || s.name || '',
+          is_alias: Boolean(s.is_alias || s.source === 'ALIAS'),
+          score: Number(s.score || 0),
+        })).filter((s) => s.id && s.name);
         const matchedProd = it?.product_id
           ? (this.products || []).find((p) => p && p.id === it.product_id)
           : null;
@@ -1108,6 +1158,68 @@ export function createReceiptCaptureMethods(deps) {
       const docs = this.aiReviewDlg?.documents;
       if (!Array.isArray(docs) || !docs[docIndex]) return;
       docs[docIndex].role = role === 'REFERENCE_ONLY' ? 'REFERENCE_ONLY' : 'PRIMARY';
+    },
+
+    formatAiHardFlagLabel(fl) {
+      const raw = typeof fl === 'string' ? fl : (fl?.message || fl?.code || '');
+      const map = {
+        multi_receipt_detected: 'Terdeteksi lebih dari 1 nota dalam sesi foto ini — periksa apakah perlu dipisah atau pilih nota utamanya.',
+        arithmetic_mismatch: 'Hitungan subtotal / total nota berbeda dengan jumlah barang — cek kembali angka.',
+        grand_total_mismatch: 'Total akhir nota tidak cocok dengan penjumlahan item — cek diskon/PPN.',
+        baris_tidak_terbaca: 'Ada baris tulisan yang kurang jelas terbaca AI — periksa foto nota.',
+        item_kosong: 'Belum ada baris barang yang terbaca dari foto ini.',
+        dokumen_non_standar: 'Jenis dokumen bukan faktur beli biasa (mis. surat jalan / kwitansi).',
+        item_asing_perlu_cek: 'Ada nama barang yang belum cocok dengan katalog toko.',
+      };
+      return map[raw] || raw;
+    },
+
+    rotateAiReviewActivePhoto() {
+      const ph = this.aiReviewDlg?.photos?.[this.aiReviewDlg.activePhotoIndex];
+      if (!ph) return;
+      ph.rotation_deg = normalizeRotationDeg((ph.rotation_deg || 0) + 90);
+    },
+
+    filteredSuppliersForAiReview() {
+      const q = String(this.aiReviewDlg?.header?.supplier_query || '').trim().toLowerCase();
+      return (this.suppliers || [])
+        .filter((s) => s && s.is_active !== false && (!q || String(s.name || '').toLowerCase().includes(q)))
+        .slice(0, 12);
+    },
+
+    selectAiReviewSupplier(sup) {
+      if (!this.aiReviewDlg?.header) return;
+      this.aiReviewDlg.header.supplier_id = sup?.id || '';
+      this.aiReviewDlg.header.supplier_query = sup?.name || '';
+      this.aiReviewDlg.header.supplier_picker_open = false;
+    },
+
+    async createAiReviewSupplierFromQuery() {
+      const h = this.aiReviewDlg?.header;
+      if (!h || h.supplier_creating) return;
+      const name = String(h.supplier_query || h.supplier_name || '').trim();
+      if (!name) return;
+      h.supplier_creating = true;
+      this.aiReviewDlg.error = '';
+      try {
+        const res = this.dataSource === 'api'
+          ? await apiClient.createSupplier({ name })
+          : { id: `local-sup-${Date.now()}`, name, is_active: true };
+        const created = res?.supplier || res;
+        if (created && created.id) {
+          if (!this.suppliers.some((s) => s && s.id === created.id)) {
+            this.suppliers = [created, ...this.suppliers];
+          }
+          h.supplier_id = created.id;
+          h.supplier_query = created.name;
+          h.supplier_picker_open = false;
+          this.pushToast(`PT "${created.name}" ditambahkan & dipilih`);
+        }
+      } catch (err) {
+        this.aiReviewDlg.error = err?.message || 'Gagal menambahkan PT baru.';
+      } finally {
+        h.supplier_creating = false;
+      }
     },
 
     recalcAiRowHpp(row) {
