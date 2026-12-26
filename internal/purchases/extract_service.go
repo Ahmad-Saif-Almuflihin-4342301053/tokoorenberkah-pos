@@ -157,6 +157,7 @@ type PurchaseExtractionDTO struct {
 	IsStale           bool                  `json:"is_stale"`
 	HardFlags         []string              `json:"hard_flags"`
 	MatchSuggestions  []ItemMatchSuggestion `json:"match_suggestions"`
+	EffectiveItems    []EffectiveItemHPP    `json:"effective_items,omitempty"`
 	AINotes           []string              `json:"ai_notes"`
 	TaxMode           string                `json:"tax_mode"`
 	PPNAmount         *float64              `json:"ppn_amount"`
@@ -459,7 +460,24 @@ func (s *Service) GetLatestPurchaseExtraction(
 			dto.IsStale = computePhotosFingerprint(metas) != dto.PhotosFingerprint
 		}
 	}
+	populateExtractionEffectiveHPP(&dto)
 	return dto, nil
+}
+
+func populateExtractionEffectiveHPP(dto *PurchaseExtractionDTO) {
+	if dto == nil || len(dto.ExtractedJSON) == 0 {
+		return
+	}
+	var receipt ExtractedReceipt
+	if err := json.Unmarshal(dto.ExtractedJSON, &receipt); err != nil {
+		return
+	}
+	checks := ValidateExtraction(receipt)
+	if strings.TrimSpace(dto.TaxMode) == "" {
+		dto.TaxMode = checks.TaxMode
+	}
+	receipt.TaxMode = dto.TaxMode
+	dto.EffectiveItems = ComputeReceiptEffectiveHPP(receipt)
 }
 
 // ListPurchaseExtractions returns extraction history for a purchase (without raw_response).

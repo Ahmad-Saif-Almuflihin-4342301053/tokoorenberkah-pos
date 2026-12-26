@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -111,6 +112,8 @@ type PurchaseDTO struct {
 	ExpenseCategory     string             `json:"expense_category"`
 	AffectStock         bool               `json:"affect_stock"`
 	Notes               string             `json:"notes"`
+	ExtraMetadata       json.RawMessage    `json:"extra_metadata,omitempty"`
+	ExtractionStatus    string             `json:"extraction_status,omitempty"`
 	CreatedBy           string             `json:"created_by,omitempty"`
 	CreatedAt           string             `json:"created_at"`
 	UpdatedAt           string             `json:"updated_at"`
@@ -405,11 +408,20 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		    p.expense_category,
 		    p.affect_stock,
 		    p.notes,
+		    p.extra_metadata,
+		    COALESCE(pe.status, '') AS extraction_status,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+		LEFT JOIN LATERAL (
+		    SELECT status
+		    FROM purchase_extractions
+		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
+		    ORDER BY created_at DESC, id DESC
+		    LIMIT 1
+		) pe ON true
 		WHERE p.tenant_id = $1
 		  AND ($2::text = '' OR p.status = $2::text)
 		  AND ($3::uuid IS NULL OR p.supplier_id = $3::uuid)
@@ -546,11 +558,20 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		    p.expense_category,
 		    p.affect_stock,
 		    p.notes,
+		    p.extra_metadata,
+		    COALESCE(pe.status, '') AS extraction_status,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+		LEFT JOIN LATERAL (
+		    SELECT status
+		    FROM purchase_extractions
+		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
+		    ORDER BY created_at DESC, id DESC
+		    LIMIT 1
+		) pe ON true
 		WHERE p.id = $1 AND p.tenant_id = $2
 		LIMIT 1
 	`, purchaseID, tenantID)
@@ -1510,6 +1531,14 @@ func scanSupplierRow(row scanner) (SupplierDTO, error) {
 	}, nil
 }
 
+func normalizeExtraMetadata(raw []byte) json.RawMessage {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil
+	}
+	return json.RawMessage(trimmed)
+}
+
 func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID, error) {
 	var (
 		id                  pgtype.UUID
@@ -1530,6 +1559,8 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		expenseCategory     string
 		affectStock         bool
 		notes               string
+		extraMetadata       []byte
+		extractionStatus    string
 		createdBy           pgtype.UUID
 		createdAt           pgtype.Timestamptz
 		updatedAt           pgtype.Timestamptz
@@ -1553,6 +1584,8 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		&expenseCategory,
 		&affectStock,
 		&notes,
+		&extraMetadata,
+		&extractionStatus,
 		&createdBy,
 		&createdAt,
 		&updatedAt,
@@ -1574,9 +1607,11 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		Status:          status,
 		ReceiptPhotoURL: resolvePhotoPublicURL(store, receiptURL),
 		ExpenseCategory: expenseCategory,
-		AffectStock:     affectStock,
-		Notes:           notes,
-		CreatedAt:       formatTimestamptz(createdAt),
+		AffectStock:      affectStock,
+		Notes:            notes,
+		ExtraMetadata:    normalizeExtraMetadata(extraMetadata),
+		ExtractionStatus: extractionStatus,
+		CreatedAt:        formatTimestamptz(createdAt),
 		UpdatedAt:       formatTimestamptz(updatedAt),
 		Items:           []PurchaseItemDTO{},
 		Photos:          []PurchasePhotoDTO{},

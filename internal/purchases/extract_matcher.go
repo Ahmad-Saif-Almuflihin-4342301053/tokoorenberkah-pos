@@ -509,10 +509,12 @@ func loadSupplierAliases(
 		if err := rows.Scan(&norm, &prodID, &unit); err != nil {
 			return nil, fmt.Errorf("scan supplier alias: %w", err)
 		}
-		res[norm] = aliasRow{
-			NormalizedRawName: norm,
-			ProductID:         prodID.String(),
-			DefaultUnit:       unit,
+		if key := NormalizeAliasKey(norm); key != "" {
+			res[key] = aliasRow{
+				NormalizedRawName: key,
+				ProductID:         prodID.String(),
+				DefaultUnit:       unit,
+			}
 		}
 	}
 	return res, rows.Err()

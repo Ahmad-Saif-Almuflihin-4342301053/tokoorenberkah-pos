@@ -227,15 +227,14 @@ func (s *Service) CommitPurchase(
 				batchesCreated++
 			}
 
-			if it.updateHPP && it.unitCost > 0 && cur.accountingRole == AccountingRolePrimary &&
+			if shouldMutateStock && it.updateHPP && it.unitCost > 0 &&
 				math.Abs(unitCostPerBase-prod.currentCost) >= 0.0001 {
-				alerted, err := applyProductHPPUpdate(
-					ctx, tx, tenantID, actorID, prod, unitCostPerBase, invoiceLabel,
+				alerted, err := maybeUpdateProductHPPOnCommit(
+					ctx, tx, tenantID, actorID, purchaseID, cur.purchaseDate, prod, unitCostPerBase, invoiceLabel,
 				)
 				if err != nil {
 					return CommitPurchaseResult{}, err
 				}
-				prod.currentCost = unitCostPerBase
 				if alerted {
 					priceAlertsCreated++
 				}
@@ -693,13 +692,66 @@ func applyProductHPPUpdate(
 	return false, nil
 }
 
+func maybeUpdateProductHPPOnCommit(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, actorID, purchaseID pgtype.UUID,
+	purchaseDate pgtype.Date,
+	prod *lockedProductRow,
+	newCost float64,
+	invoiceLabel string,
+) (bool, error) {
+	isLatest, err := isLatestCompletedPurchaseForProduct(ctx, tx, tenantID, prod.id, purchaseID, purchaseDate)
+	if err != nil || !isLatest {
+		return false, err
+	}
+	alerted, err := applyProductHPPUpdate(ctx, tx, tenantID, actorID, prod, newCost, invoiceLabel)
+	if err != nil {
+		return false, err
+	}
+	prod.currentCost = newCost
+	return alerted, nil
+}
+
+func isLatestCompletedPurchaseForProduct(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, productID, currentPurchaseID pgtype.UUID,
+	purchaseDate pgtype.Date,
+) (bool, error) {
+	if !purchaseDate.Valid {
+		return true, nil
+	}
+	var hasNewer bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM purchase_items pi
+			JOIN purchases pu
+			  ON pu.id = pi.purchase_id
+			 AND pu.tenant_id = pi.tenant_id
+			WHERE pi.tenant_id = $1
+			  AND pi.product_id = $2
+			  AND pu.id <> $3
+			  AND pu.status = 'COMPLETED'
+			  AND pu.accounting_role = 'PRIMARY'
+			  AND pu.affect_stock = true
+			  AND pu.purchase_date > $4
+		)
+	`, tenantID, productID, currentPurchaseID, purchaseDate).Scan(&hasNewer)
+	if err != nil {
+		return false, fmt.Errorf("check latest purchase chronology: %w", err)
+	}
+	return !hasNewer, nil
+}
+
 func upsertSupplierProductAlias(
 	ctx context.Context,
 	tx pgx.Tx,
 	tenantID, supplierID, productID, actorID pgtype.UUID,
 	rawItemName, unitName string,
 ) error {
-	norm := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(rawItemName)), " "))
+	norm := NormalizeAliasKey(rawItemName)
 	if norm == "" {
 		return nil
 	}
