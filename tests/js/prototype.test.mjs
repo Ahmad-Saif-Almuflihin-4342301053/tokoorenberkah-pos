@@ -54,6 +54,13 @@ import {
   computeMoneyInputState,
   formatRupiahValue,
   computeQuickCheckMargin,
+  roundCost4,
+  roundQty3,
+  formatCostInput,
+  parseCostInput,
+  computeUnitMargin,
+  formatIndonesianDate,
+  formatQuickEditErrorMessage,
   ROLE_PERMISSIONS,
   resolveRolePermissions,
   computePurchaseItemSubtotal,
@@ -612,7 +619,7 @@ test('formatStockBreakdown, formatUnitPriceBreakdown, computeStockInConversion, 
 
 test('Wise Laporan state: unified hero stats, chart bar toggle, top 5 preview, and piutang sub-tab jump', () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.products = structuredClone(DUMMY_PRODUCTS);
@@ -725,7 +732,7 @@ test('Stock-in DUS-to-PCS conversion & latest HPP/price override work for all pr
   assert.equal(conv.unitCostPerBase, 750);
 
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   const prod = structuredClone(DUMMY_PRODUCTS[0]); // Cup Puding 120ml (PCS normal = 400)
@@ -857,7 +864,7 @@ test('QRIS upload helpers reject NMID/MID-only input, decode via jsQR, and block
 
   // 3. API mode guardrail: NO dummy QRIS fallback when customStaticQris is empty
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.dataSource = 'api';
@@ -878,7 +885,7 @@ test('QRIS upload helpers reject NMID/MID-only input, decode via jsQR, and block
 
   // 4. Once Owner configures a real QRIS payload in API mode, dynamic QRIS works cleanly
   app.customStaticQris = DUMMY_STORE.staticQris;
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   assert.equal(app.hasConfiguredQris, true);
   assert.equal(app.canShowDynamicQris, true);
   app.refreshDynamicQris();
@@ -964,7 +971,7 @@ test('computeMoneyInputState keeps inserted digits at any caret position', () =>
 
 test('filteredProducts shows only archived products when Diarsipkan filter is active', () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.products = [
@@ -1017,7 +1024,7 @@ test('computeFinancialSummary keeps TRANSFER out of cash drawer', () => {
 
 test('goToPayStep queues unaudited products before entering payment', () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.dataSource = 'api';
@@ -1074,7 +1081,7 @@ test('goToPayStep queues unaudited products before entering payment', () => {
 
 test('changeCartItemUnit merges duplicate product+unit rows and recomputes wholesale price', () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   const unitPcs = {
@@ -1137,7 +1144,7 @@ test('changeCartItemUnit merges duplicate product+unit rows and recomputes whole
 
 test('logoutApiSession clears all sensitive API state', async () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.dataSource = 'api';
@@ -1247,10 +1254,10 @@ test('loadPrinterPrefs and savePrinterPrefs default to 58mm and persist across A
   globalThis.localStorage = mockStorage;
   try {
     const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
-    app.$nextTick = () => {};
+    app.$nextTick = (fn) => fn();
     app.dataSource = 'api';
     app.saveState(); // must not wipe printer prefs
     app.setPrinterMode('bluetooth');
@@ -1439,7 +1446,7 @@ test('API post-transaction sync updates local state directly and avoids redundan
 
   try {
     const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
     app.dataSource = 'api';
@@ -1602,7 +1609,7 @@ test('Bab 5.1 permissions presets: OWNER, STORE_HEAD, CASHIER, FLOOR_STAFF, and 
 
   // createPosApp().can() and validateRoleTab() follow role permissions dynamically
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.role = 'OWNER';
@@ -1909,7 +1916,7 @@ test('Stok opname: agenda API dan aksi blind count memakai endpoint Phase 2A', a
 
   try {
     const app = createPosApp();
-    app.$nextTick = () => {};
+    app.$nextTick = (fn) => fn();
     app.$refs = {};
     app.pushToast = () => {};
     app.dataSource = 'api';
@@ -2188,7 +2195,7 @@ test('Centralized Back navigation: sub-view opnameSession kembali ke agenda tab 
 
 test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and subtotal/total calculation', async () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.pushToast = () => {};
@@ -2254,7 +2261,7 @@ test('Kulakan & Supplier: demo seed, NEEDS_SUPPLIER filter, search matching, and
 
 test('Kulakan & Supplier: triage queue flow and local supplier CRUD', async () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.pushToast = () => {};
@@ -2410,7 +2417,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
 
   // 9. Runtime safety: openSupplierDialog / closeSupplierDialog work without supplierDialog ref, and customerMassRuleOpen auto-opens for non-NORMAL mode
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.openSupplierDialog();
@@ -2547,7 +2554,7 @@ test('Phase 1 final UI polish: sidebar scroll, minimalist menu list, master-deta
 
 test('Edit Barang guards: reason dialog, batch deletion merge, and omission blocking', async () => {
   const app = createPosApp();
-  app.$nextTick = () => {};
+  app.$nextTick = (fn) => fn();
   app.$refs = {};
   app.pushToast = () => {};
   app.role = 'OWNER';
@@ -3079,7 +3086,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227a') && html.includes('app.js?v=20261227a'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227b') && html.includes('app.js?v=20261227b'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3155,4 +3162,126 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   app._closeNavLayer({ type: 'dialog', id: 'quickCheckDialog' });
   assert.equal(quickClosed, true);
   assert.deepEqual(app._payCheckQueue, [], 'Back LIFO harus membersihkan _payCheckQueue');
+});
+
+test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F1, source & error 409/403', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const qcMatch = html.match(/<dialog x-ref="quickCheckDialog"[\s\S]*?<\/dialog>/);
+  assert.ok(qcMatch, 'quickCheckDialog harus ada');
+  const qcHtml = qcMatch[0];
+  assert.ok(qcHtml.includes('Bukti nota terakhir'), 'Strip bukti nota terakhir harus ada');
+  assert.ok(qcHtml.includes('openQuickCheckReceiptViewer()'), 'Tombol Lihat Nota harus memanggil openQuickCheckReceiptViewer');
+  assert.ok(!/<a[^>]*target="_blank"/.test(qcHtml), 'quickCheckDialog tidak boleh punya <a target="_blank">');
+  assert.ok(qcHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota harus di-mask untuk Clarity');
+  assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
+  assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
+  assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
+  assert.ok(html.includes('app.css?v=20261227b') && html.includes('app.js?v=20261227b'));
+
+  // (a) HPP 4 desimal tidak terpotong Math.round
+  assert.equal(roundCost4(10210.33334), 10210.3333);
+  assert.equal(roundQty3(0.2504), 0.25);
+  assert.equal(formatCostInput(10210.3333), '10.210,3333');
+  assert.equal(formatCostInput(12000), '12.000');
+  assert.equal(parseCostInput('10.210,3333'), 10210.3333);
+  assert.equal(parseCostInput('10210.3333'), 10210.3333);
+  const m = computeUnitMargin(2000, 1021.3333, 1);
+  assert.equal(m.unitCost, 1021.3333);
+  assert.equal(m.amount, 979);
+  assert.equal(m.ready, true);
+  assert.equal(m.warning, false);
+
+  // Format tanggal Indonesia bukan mm/dd/yyyy
+  assert.equal(formatIndonesianDate('2026-12-26'), '26 Des 2026');
+  assert.equal(formatIndonesianDate('2026-01-05T10:00:00Z'), '5 Jan 2026');
+
+  // (e) Error 409 & 403
+  assert.match(formatQuickEditErrorMessage({ status: 409, code: 'unit_has_customer_prices' }), /harga kontrak pelanggan/i);
+  assert.match(formatQuickEditErrorMessage({ status: 409, code: 'product_in_active_opname' }), /opname aktif/i);
+  assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
+
+  // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227b');
+  const app = createPosApp();
+  const openedViewers = [];
+  app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
+  app.openDialog = () => {};
+  app.closeDialog = () => {};
+  app.$nextTick = () => {};
+  app.pushToast = () => {};
+  app.repriceCart = () => {};
+
+  const prod = {
+    id: 'prod-1',
+    sku: 'SKU-1',
+    name: 'Kacang Curah',
+    base_unit: 'BAL',
+    stock: 2,
+    cost_price: 100000.5555,
+    rack: 'RAK B1',
+    is_active: true,
+    has_receipt: true,
+    last_supplier_name: 'PT Sumber Jaya',
+    last_purchase_date: '2026-12-26',
+    last_receipt_unit: 'BAL',
+    last_receipt_unit_cost: 100000.5555,
+    last_receipt_photo_url: '/media/nota-1.webp',
+    units: [
+      { unit: 'BAL', conversion: 1, retail_price: 120000 },
+      { unit: 'KG', conversion: 0.1, retail_price: 13000 },
+      { unit: 'HALF', conversion: 0.05, retail_price: 7000 },
+    ],
+  };
+  app.products = [prod];
+  app.openQuickCheckDialog(prod, 'beranda_tidy');
+  assert.equal(app.quickCheck.source, 'beranda_tidy');
+  assert.equal(app.quickCheck.cost_price, '100.000,5555');
+  assert.match(app.quickCheckLastReceiptLabel, /PT Sumber Jaya · 26 Des 2026/);
+  app.openQuickCheckReceiptViewer();
+  assert.equal(openedViewers.length, 1);
+  assert.equal(openedViewers[0].photos[0].photo_url, '/media/nota-1.webp');
+
+  app.openQuickCheckDialog(prod, 'barang_quick_edit');
+  assert.equal(app.quickCheck.source, 'barang_quick_edit');
+
+  // (c) base_unit_conversion_factor & multi-satuan tanpa double-conversion + guard grosir
+  app.openQuickCheckDialog(prod, 'pos_quick_edit');
+  assert.equal(app.quickCheck.source, 'pos_quick_edit');
+  // Pindah satuan dasar dari BAL ke KG (orig_conversion 0.1)
+  app.setBaseUnitRow(app.quickCheck, 1);
+  const meta = app.computeBaseUnitSwitchMeta(app.quickCheck);
+  assert.equal(meta.converted, true);
+  assert.equal(meta.factor, 0.1);
+  assert.equal(meta.newBaseUnit, 'KG');
+
+  // Guard wholesale_min_qty > 0 bila wholesale_price diisi
+  const origQuickEdit = liveApi.quickEditProduct;
+  let capturedPayload = null;
+  let capturedSource = '';
+  liveApi.quickEditProduct = async (id, payload, src) => {
+    capturedPayload = payload;
+    capturedSource = src;
+    return { ...prod, id, base_unit: payload.base_unit, units: payload.units, cost_price: payload.cost_price };
+  };
+  try {
+    app.quickCheck.units[1].wholesale_price = '12.500';
+    app.quickCheck.units[1].wholesale_min_qty = '';
+    await app.submitQuickCheck();
+    assert.match(app.quickCheck.error, /Minimal beli grosir/i);
+    assert.equal(capturedPayload, null);
+
+    // Isi min_qty valid lalu submit
+    app.quickCheck.units[1].wholesale_min_qty = '5';
+    await app.submitQuickCheck();
+    assert.equal(capturedSource, 'pos_quick_edit');
+    assert.equal(capturedPayload.base_unit, 'KG');
+    assert.equal(capturedPayload.base_unit_conversion_factor, 0.1);
+    assert.equal(capturedPayload.cost_price, 100000.5555);
+    assert.equal(capturedPayload.units.find((u) => u.unit === 'KG').conversion, 1);
+    assert.equal(capturedPayload.units.find((u) => u.unit === 'BAL').conversion, 10);
+    assert.equal(capturedPayload.units.find((u) => u.unit === 'HALF').conversion, 0.5);
+  } finally {
+    liveApi.quickEditProduct = origQuickEdit;
+  }
 });

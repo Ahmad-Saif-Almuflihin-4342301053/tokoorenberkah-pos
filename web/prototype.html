@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227a">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227a"></script>
+  <script type="module" src="./static/js/app.js?v=20261227b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -6242,29 +6242,32 @@
         </div>
       </div>
       <form @submit.prevent="submitQuickCheck()" class="flex min-h-0 flex-1 flex-col">
-      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-        <div class="grid grid-cols-2 gap-3">
-          <div class="relative" @click="openComboMenu('qc-unit')" @click.outside="closeComboMenu('qc-unit')">
-            <label for="qc-unit" class="block text-xs font-medium text-[var(--text-muted)]">Nama Satuan *</label>
-            <input id="qc-unit" x-model="quickCheck.unit_name" @focus="openComboMenu('qc-unit')" @input="pickQuickCheckUnit($event.target.value); onComboInput('qc-unit', $event.target.value)" @keydown.escape="closeComboMenu('qc-unit')" type="text" placeholder="PCS" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono text-sm font-bold uppercase">
-            <span class="pointer-events-none absolute top-[44px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
-            <template x-if="comboIsOpen('qc-unit')">
-              <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
-                <template x-for="opt in unitComboOptions('qc-unit', quickCheck)" :key="'qc-unit-opt-' + opt">
-                  <button type="button" @click.stop="quickCheck.unit_name = opt; pickQuickCheckUnit(opt); closeComboMenu('qc-unit')" class="block w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="opt"></button>
-                </template>
-                <template x-if="unitComboOptions('qc-unit', quickCheck).length === 0">
-                  <div class="px-3.5 py-2 text-[11px] text-[var(--text-muted)]">Ketik untuk membuat satuan baru.</div>
-                </template>
-              </div>
-            </template>
+      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        <div class="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2.5 text-xs" data-clarity-mask="true">
+          <div class="min-w-0">
+            <span class="font-medium text-[var(--text-muted)]">Bukti nota terakhir: </span>
+            <span class="font-semibold text-[var(--text-primary)]" x-text="quickCheckLastReceiptLabel"></span>
+          </div>
+          <template x-if="quickCheck.last_receipt_photo_url">
+            <button type="button" @click="openQuickCheckReceiptViewer()" class="shrink-0 font-semibold text-[var(--status-verify)] hover:underline">Lihat Nota</button>
+          </template>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.base_unit || 'PCS') + ' *'"></label>
+            <input id="qc-cost" x-model="quickCheck.cost_price" data-clarity-mask="true" type="text" inputmode="decimal" placeholder="10.210,3333" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
+          </div>
+          <div>
+            <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Fisik (Sistem: ' + (quickCheck.system_stock || '0') + ') *'"></label>
+            <input id="qc-stock" x-model="quickCheck.stock" type="text" inputmode="decimal" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
           </div>
           <div class="relative" @click="openComboMenu('qc-rack')" @click.outside="closeComboMenu('qc-rack')">
             <label for="qc-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
-            <input id="qc-rack" x-model="quickCheck.rack" @focus="openComboMenu('qc-rack')" @input="onComboInput('qc-rack', $event.target.value)" @keydown.escape="closeComboMenu('qc-rack')" type="text" placeholder="RAK A1" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 pr-8 font-mono text-sm font-bold uppercase">
-            <span class="pointer-events-none absolute top-[44px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
+            <input id="qc-rack" x-model="quickCheck.rack" @focus="openComboMenu('qc-rack')" @input="onComboInput('qc-rack', $event.target.value)" @keydown.escape="closeComboMenu('qc-rack')" type="text" placeholder="RAK A1" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 pr-8 font-mono text-sm font-bold uppercase">
+            <span class="pointer-events-none absolute top-[41px] right-3 text-[var(--text-muted)]" aria-hidden="true">▾</span>
             <template x-if="comboIsOpen('qc-rack')">
-              <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
+              <div class="absolute right-0 left-0 z-40 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] shadow-lg">
                 <template x-for="rk in rackComboOptions('qc-rack')" :key="'qc-rack-opt-' + rk">
                   <button type="button" @click.stop="quickCheck.rack = rk; closeComboMenu('qc-rack')" class="block w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="rk"></button>
                 </template>
@@ -6275,45 +6278,72 @@
             </template>
           </div>
         </div>
-        <div>
+
+        <div class="space-y-2 border-t border-[var(--border-subtle)] pt-3">
           <div class="flex items-center justify-between gap-2">
-            <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.cost_input_unit || quickCheck.base_unit || 'PCS') + ' *'"></label>
-            <template x-if="getCostInputUnits(quickCheck).length > 1">
-              <select :value="quickCheck.cost_input_unit || quickCheck.base_unit || 'PCS'" @change="onChangeCostInputUnit(quickCheck, $event.target.value)" aria-label="Satuan input HPP" class="rounded-lg bg-[var(--canvas-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)]">
-                <template x-for="u in getCostInputUnits(quickCheck)" :key="'qc-cost-u-' + u.unit">
-                  <option :value="u.unit" x-text="'per ' + u.unit + (u.conversion > 1 ? ' (' + u.conversion + ')' : '')"></option>
-                </template>
-              </select>
+            <p class="text-xs font-semibold text-[var(--text-primary)]">Satuan &amp; Harga Jual</p>
+            <button type="button" @click="addUnitRowTo(quickCheck)" class="text-xs font-semibold text-[var(--status-verify)] hover:underline">+ Tambah Satuan</button>
+          </div>
+
+          <template x-if="computeBaseUnitSwitchMeta(quickCheck).converted">
+            <p class="text-xs text-[var(--text-muted)]" data-clarity-mask="true" x-text="'Pindah satuan dasar ke ' + computeBaseUnitSwitchMeta(quickCheck).newBaseUnit + ' (×' + computeBaseUnitSwitchMeta(quickCheck).factor + '). Pratinjau stok: ' + computeBaseUnitSwitchMeta(quickCheck).previewStock + ', modal: Rp ' + formatCostInput(computeBaseUnitSwitchMeta(quickCheck).previewCost)"></p>
+          </template>
+
+          <div class="divide-y divide-[var(--border-subtle)]">
+            <template x-for="(u, idx) in quickCheck.units" :key="'qc-u-' + idx">
+              <div class="space-y-2 py-2.5">
+                <div class="grid grid-cols-12 items-end gap-2">
+                  <div class="col-span-2 flex flex-col items-start gap-1 pb-2">
+                    <span class="text-[11px] text-[var(--text-muted)]">Dasar</span>
+                    <input type="radio" name="qc-base-unit" :checked="u.is_base" @change="setBaseUnitRow(quickCheck, idx)" class="h-4 w-4 accent-[#163300]" aria-label="Jadikan satuan dasar">
+                  </div>
+                  <div class="col-span-4">
+                    <label class="block text-[11px] text-[var(--text-muted)]">Satuan</label>
+                    <input x-model="u.unit" type="text" placeholder="PCS" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs font-bold uppercase">
+                  </div>
+                  <div class="col-span-3">
+                    <label class="block text-[11px] text-[var(--text-muted)]">Isi / Dasar</label>
+                    <input x-model="u.conversion" :readonly="u.is_base" type="text" inputmode="decimal" placeholder="1" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums" :class="u.is_base ? 'opacity-60' : ''">
+                  </div>
+                  <div class="col-span-3">
+                    <label class="block text-[11px] text-[var(--text-muted)]">Harga Jual</label>
+                    <input :value="u.retail_price" @input="u.retail_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs font-bold tabular-nums">
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" data-clarity-mask="true">
+                    <span class="text-[var(--text-muted)]" x-text="'Modal: ' + (quickCheckUnitMargin(u).unitCost > 0 ? 'Rp ' + formatCostInput(quickCheckUnitMargin(u).unitCost) : '-')"></span>
+                    <template x-if="quickCheckUnitMargin(u).ready">
+                      <span :class="quickCheckUnitMargin(u).warning ? 'font-semibold text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Laba: ' + formatRp(quickCheckUnitMargin(u).amount) + ' (' + quickCheckUnitMargin(u).marginPct + '%)'"></span>
+                    </template>
+                    <template x-if="!quickCheckUnitMargin(u).ready">
+                      <span class="text-[var(--text-muted)]">Laba: -</span>
+                    </template>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <button type="button" @click="u.grosir_open = !u.grosir_open" class="font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]" x-text="u.grosir_open ? 'Tutup Grosir' : '+ Grosir'"></button>
+                    <button type="button" x-show="quickCheck.units.length > 1" @click="removeUnitRowFrom(quickCheck, idx)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                  </div>
+                </div>
+
+                <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label class="block text-[11px] text-[var(--text-muted)]">Min. Qty Grosir</label>
+                    <input x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="mis. 5" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[var(--text-muted)]">Harga Grosir / Satuan</label>
+                    <input :value="u.wholesale_price" @input="u.wholesale_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                  </div>
+                  <p x-show="wholesaleTotalPreview(u)" class="col-span-2 text-[11px] text-[var(--text-muted)]" x-text="wholesaleTotalPreview(u)"></p>
+                </div>
+              </div>
             </template>
           </div>
-          <input id="qc-cost" x-model="quickCheck.cost_input_raw" @input="onCostRawInput(quickCheck, $event)" type="text" inputmode="numeric" data-clarity-mask="true" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
-          <template x-if="getCostInputConversion(quickCheck) > 1">
-            <p class="mt-1 px-0.5 text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="'= ' + formatRp(parseRupiahInput(quickCheck.cost_price)) + ' / ' + (quickCheck.base_unit || 'PCS') + ' (÷ ' + getCostInputConversion(quickCheck) + ')'"></p>
-          </template>
-          <template x-if="getSuspiciousCostSuggestion(quickCheck)">
-            <div class="mt-1.5 border-l-2 border-[var(--status-unpaid)] pl-2 text-[11px] text-[var(--text-body)]">
-              <span>HPP &gt; harga jual. Ini harga per <strong x-text="getSuspiciousCostSuggestion(quickCheck).unitName"></strong>?</span>
-              <button type="button" @click="applySuspiciousCostFix(quickCheck)" class="ml-1 font-bold text-[var(--status-unpaid)] underline hover:opacity-80" x-text="'Bagi ' + getSuspiciousCostSuggestion(quickCheck).conversion + ' → ' + formatRp(getSuspiciousCostSuggestion(quickCheck).suggestedBaseCost) + ' / ' + (quickCheck.base_unit || 'PCS')"></button>
-            </div>
-          </template>
         </div>
-        <div>
-          <label for="qc-retail" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga Jual / ' + (quickCheck.unit_label || 'satuan') + ' *'"></label>
-          <input id="qc-retail" x-model="quickCheck.retail_price" @input="formatMoneyInput(quickCheck, 'retail_price', $event)" type="text" inputmode="numeric" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
-          <div class="mt-1.5 px-0.5 text-[11px] font-semibold tabular-nums">
-            <template x-if="!quickCheckMargin.ready">
-              <p class="text-[var(--text-muted)]">Isi HPP &amp; harga jual untuk melihat estimasi laba per satuan.</p>
-            </template>
-            <template x-if="quickCheckMargin.ready">
-              <p :class="quickCheckMargin.warning ? 'text-[var(--status-unpaid)]' : 'text-[var(--status-paid)]'" x-text="'Estimasi Laba: ' + formatRp(quickCheckMargin.amount) + ' / ' + (quickCheck.unit_label || 'satuan') + (quickCheckMargin.warning ? ' — harga jual ≤ HPP, cek lagi!' : '')"></p>
-            </template>
-          </div>
-        </div>
-        <div>
-          <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Fisik Saat Ini (Sistem: ' + (quickCheck.system_stock || '0') + ' ' + (quickCheck.base_unit || 'PCS') + ') *'"></label>
-          <input id="qc-stock" x-model="quickCheck.stock" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-bold tabular-nums">
-        </div>
-        <div class="flex items-center justify-between gap-3 py-1">
+
+        <div class="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-[var(--text-primary)]">Status di Kasir</div>
             <div class="text-[11px] text-[var(--text-muted)]" x-text="quickCheck.is_active ? 'Tampil di pencarian kasir' : 'Diarsipkan setelah disimpan (disembunyikan dari kasir)'"></div>

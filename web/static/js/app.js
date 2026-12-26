@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261226e';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227b';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261226e';
+} from './receiptCapture.js?v=20261227b';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -199,15 +199,15 @@ export function computeBaseUnitSwitchMeta(form) {
   const changed = Boolean(oldBaseUnit && newBaseUnit && oldBaseUnit !== newBaseUnit);
   const converted = changed && Math.abs(factor - 1) > 0.0001;
   const origStock = Number(form.orig_stock ?? form.stock ?? 0);
-  const origCost = Number(form.orig_cost_price ?? parseRupiahInput(form.cost_price) ?? 0);
+  const origCost = Number(form.orig_cost_price ?? parseCostInput(form.cost_price) ?? 0);
   return {
     changed,
     converted,
     factor: converted ? factor : 1,
     oldBaseUnit,
     newBaseUnit,
-    previewStock: converted ? roundQty(origStock / factor) : origStock,
-    previewCost: converted ? Math.round(origCost * factor) : origCost,
+    previewStock: converted ? roundQty3(origStock / factor) : origStock,
+    previewCost: converted ? roundCost4(origCost * factor) : roundCost4(origCost),
   };
 }
 
@@ -302,8 +302,82 @@ function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+export function roundCost4(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 10000) / 10000;
+}
+
+export function roundQty3(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 1000) / 1000;
+}
+
 function roundQty(n) {
-  return Math.round(Number(n) * 1000) / 1000;
+  return roundQty3(n);
+}
+
+/**
+ * Format HPP/Modal hingga 4 desimal tanpa memotong pecahan menjadi integer.
+ * Nilai bulat tetap diformat sama seperti formatRupiahValue (mis. "12.000").
+ */
+export function formatCostInput(val) {
+  const n = roundCost4(val);
+  if (!(n > 0)) return '';
+  if (Math.abs(n - Math.round(n)) < 1e-9) {
+    return formatRupiahValue(Math.round(n));
+  }
+  const fixed = n.toFixed(4).replace(/\.?0+$/, '');
+  const [intPart, fracPart] = fixed.split('.');
+  const intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return fracPart ? `${intFmt},${fracPart}` : intFmt;
+}
+
+/**
+ * Parser HPP/Modal ramah locale Indonesia dengan presisi hingga 4 desimal.
+ */
+export function parseCostInput(raw) {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? roundCost4(raw) : 0;
+  }
+  const s = String(raw ?? '').trim();
+  if (!s) return 0;
+  const n = parseDecimalInput(s);
+  return Number.isFinite(n) && n > 0 ? roundCost4(n) : 0;
+}
+
+export function formatIndonesianDate(iso) {
+  const s = String(iso ?? '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  if (m) {
+    const day = parseInt(m[3], 10);
+    const monIdx = parseInt(m[2], 10) - 1;
+    const year = m[1];
+    if (monIdx >= 0 && monIdx < 12 && day >= 1 && day <= 31) {
+      return `${day} ${months[monIdx]} ${year}`;
+    }
+  }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function formatQuickEditErrorMessage(err) {
+  const code = String(err?.code || '').trim();
+  const status = Number(err?.status) || 0;
+  if (code === 'unit_has_customer_prices') {
+    return 'Satuan masih dipakai harga kontrak pelanggan dan tidak bisa dihapus. Pertahankan satuan lama sebagai satuan sekunder.';
+  }
+  if (code === 'product_in_active_opname') {
+    return 'Satuan dasar belum bisa diubah karena barang sedang masuk sesi opname aktif.';
+  }
+  if (status === 403) {
+    return 'Akses ubah cepat khusus Owner atau Manager.';
+  }
+  return err?.message || 'Gagal menyimpan cek cepat.';
 }
 
 /**
@@ -445,18 +519,32 @@ export function computeMoneyInputState(rawValue, caretPos, inputType = 'insertTe
 }
 
 /**
+ * Estimasi laba per satuan dengan HPP 4 desimal tanpa Math.round perantara.
+ */
+export function computeUnitMargin(retail, costPerBase, conversion = 1) {
+  const r = Number(retail) || 0;
+  const c = Number(costPerBase) || 0;
+  const conv = Number(conversion) > 0 ? Number(conversion) : 1;
+  const unitCost = roundCost4(c * conv);
+  if (!(r > 0) || !(unitCost > 0)) {
+    return { amount: 0, unitCost, marginPct: 0, ready: false, warning: false };
+  }
+  const diff = r - unitCost;
+  return {
+    amount: Math.round(diff),
+    unitCost,
+    marginPct: Math.round((diff / r) * 1000) / 10,
+    ready: true,
+    warning: r <= unitCost,
+  };
+}
+
+/**
  * Estimasi laba Cek Cepat. `costPerBase` adalah HPP per satuan dasar,
  * sehingga harus dikali konversi satuan jual terpilih sebelum dibandingkan.
  */
 export function computeQuickCheckMargin(retail, costPerBase, conversion = 1) {
-  const r = Number(retail) || 0;
-  const c = Number(costPerBase) || 0;
-  const conv = Number(conversion) > 0 ? Number(conversion) : 1;
-  const unitCost = Math.round(c * conv);
-  if (!(r > 0) || !(unitCost > 0)) {
-    return { amount: 0, ready: false, warning: false };
-  }
-  return { amount: r - unitCost, ready: true, warning: r <= unitCost };
+  return computeUnitMargin(retail, costPerBase, conversion);
 }
 
 export function isSameLocalDay(dateA, dateB = new Date()) {
@@ -2457,17 +2545,27 @@ export function createPosApp() {
       sku: '',
       product_name: '',
       base_unit: '',
+      orig_base_unit: '',
       unit_name: '',
       unit_label: '',
       units: [],
       rack: '',
       is_active: true,
       cost_price: '',
+      orig_cost_price: 0,
       cost_input_unit: '',
       cost_input_raw: '',
       retail_price: '',
       stock: '',
+      orig_stock: 0,
       system_stock: '',
+      has_receipt: false,
+      last_purchase_id: '',
+      last_purchase_date: '',
+      last_supplier_name: '',
+      last_receipt_unit: '',
+      last_receipt_unit_cost: 0,
+      last_receipt_photo_url: '',
       source: 'pos_quick_edit',
       saving: false,
       error: '',
@@ -7528,17 +7626,64 @@ export function createPosApp() {
     },
 
     // Margin live untuk Cek Cepat: netral sampai HPP & harga jual terisi,
-    // merah bila harga jual <= HPP.
+    // merah bila harga jual <= HPP. Mempertahankan presisi HPP 4 desimal.
     get quickCheckMargin() {
       const retail = parseRupiahInput(this.quickCheck.retail_price);
-      const cost = parseRupiahInput(this.quickCheck.cost_price);
+      const cost = parseCostInput(this.quickCheck.cost_price);
       const selected = (this.quickCheck.units || []).find(
         (u) =>
           String(u.unit ?? '').trim().toUpperCase() ===
           String(this.quickCheck.unit_name ?? '').trim().toUpperCase()
       );
-      const conv = selected ? Number(selected.conversion) || 1 : 1;
+      const conv = selected ? parseDecimalInput(String(selected.conversion ?? 1)) || 1 : 1;
       return computeQuickCheckMargin(retail, cost, conv);
+    },
+
+    quickCheckUnitMargin(row) {
+      if (!row) return computeUnitMargin(0, 0, 1);
+      const retail = parseRupiahInput(row.retail_price);
+      const cost = parseCostInput(this.quickCheck.cost_price);
+      const conv = parseDecimalInput(String(row.conversion ?? 1));
+      return computeUnitMargin(retail, cost, Number.isFinite(conv) && conv > 0 ? conv : 1);
+    },
+
+    get quickCheckLastReceiptLabel() {
+      const q = this.quickCheck || {};
+      const hasInfo = Boolean(
+        q.has_receipt ||
+        q.last_receipt_photo_url ||
+        q.last_supplier_name ||
+        q.last_purchase_date
+      );
+      if (!hasInfo) return 'Belum ada bukti nota';
+      const parts = [];
+      if (q.last_supplier_name) parts.push(String(q.last_supplier_name).trim());
+      if (q.last_purchase_date) {
+        const dt = formatIndonesianDate(q.last_purchase_date);
+        if (dt) parts.push(dt);
+      }
+      if (q.last_receipt_unit && Number(q.last_receipt_unit_cost) > 0) {
+        parts.push(`Rp ${formatCostInput(q.last_receipt_unit_cost)} / ${String(q.last_receipt_unit).toUpperCase()}`);
+      }
+      return parts.length > 0 ? parts.join(' · ') : 'Bukti nota tersedia';
+    },
+
+    openQuickCheckReceiptViewer() {
+      const q = this.quickCheck || {};
+      const photoUrl = String(q.last_receipt_photo_url || '').trim();
+      if (!photoUrl) return false;
+      const title = q.product_name ? `Nota · ${q.product_name}` : 'Bukti Nota';
+      const subtitle = this.quickCheckLastReceiptLabel;
+      return this.openPhotoViewer({
+        photos: [{ photo_url: photoUrl, note: subtitle }],
+        initialIndex: 0,
+        title,
+        subtitle,
+      });
+    },
+
+    formatCostInput(val) {
+      return formatCostInput(val);
     },
 
     // Ganti satuan Cek Cepat: hanya satuan terdaftar yang menimpa harga jual,
@@ -7573,27 +7718,81 @@ export function createPosApp() {
 
     openQuickCheckDialog(product, source = 'pos_quick_edit', continueFn = null) {
       if (!product) return;
-      const unit = this.quickCheckUnit(product);
+      const baseUnitName = String(product.base_unit || 'PCS').trim().toUpperCase();
+      const rawUnits = Array.isArray(product.units) && product.units.length > 0
+        ? product.units
+        : [{ unit: baseUnitName, conversion: 1, retail_price: 0 }];
+      let baseAssigned = false;
+      const mappedUnits = rawUnits.map((u) => {
+        const uName = String(u.unit || baseUnitName).trim().toUpperCase();
+        const conv = Number(u.conversion) > 0 ? Number(u.conversion) : 1;
+        const isBase = !baseAssigned && (uName === baseUnitName || Math.abs(conv - 1) < 0.0001);
+        if (isBase) baseAssigned = true;
+        const wsMin = u.wholesale_min_qty != null && Number(u.wholesale_min_qty) > 0
+          ? String(roundQty3(u.wholesale_min_qty)).replace('.', ',')
+          : '';
+        const wsPrice = u.wholesale_price != null && Number(u.wholesale_price) > 0
+          ? formatRupiahValue(u.wholesale_price)
+          : '';
+        return {
+          unit: uName,
+          conversion: String(roundQty3(conv)).replace('.', ','),
+          _orig_conversion: conv,
+          is_base: isBase,
+          barcode: u.barcode || null,
+          retail_price: formatRupiahValue(u.retail_price ?? 0),
+          wholesale_min_qty: wsMin,
+          wholesale_price: wsPrice,
+          grosir_open: Boolean(wsPrice || wsMin),
+        };
+      });
+      if (!baseAssigned && mappedUnits.length > 0) {
+        mappedUnits[0].is_base = true;
+        mappedUnits[0].conversion = '1';
+      }
+      const primaryUnit = mappedUnits.find((u) => u.is_base) || mappedUnits[0];
+      const costNum = roundCost4(product.cost_price ?? 0);
+      const stockNum = roundQty3(Number(product.stock ?? 0));
+      const fallbackBatch = Array.isArray(product.batches)
+        ? product.batches.find((b) => b && String(b.receipt_photo_url || '').trim())
+        : null;
+      const lastPhotoUrl = String(
+        product.last_receipt_photo_url || fallbackBatch?.receipt_photo_url || ''
+      ).trim();
+
       this.quickCheck = {
         open: true,
         product_id: String(product.id),
         sku: product.sku || '',
         product_name: product.name,
-        base_unit: product.base_unit || 'PCS',
-        unit_name: unit.unit,
-        unit_label: Number(unit.conversion) > 1 ? `${unit.unit} (${unit.conversion})` : unit.unit,
-        units: Array.isArray(product.units) ? product.units : [],
+        base_unit: baseUnitName,
+        orig_base_unit: baseUnitName,
+        unit_name: primaryUnit.unit,
+        unit_label: primaryUnit.unit,
+        units: mappedUnits,
         rack: product.rack || '',
         is_active: product.is_active !== false,
-        cost_price: formatRupiahValue(product.cost_price ?? 0),
-        cost_input_unit: String(product.base_unit || 'PCS').trim().toUpperCase(),
-        cost_input_raw: formatRupiahValue(product.cost_price ?? 0),
-        retail_price: formatRupiahValue(unit.retail_price ?? 0),
-        stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
-        system_stock: String(roundQty(Number(product.stock ?? 0))).replace('.', ','),
+        cost_price: formatCostInput(costNum),
+        orig_cost_price: costNum,
+        cost_input_unit: baseUnitName,
+        cost_input_raw: formatCostInput(costNum),
+        retail_price: primaryUnit.retail_price,
+        stock: String(stockNum).replace('.', ','),
+        orig_stock: stockNum,
+        system_stock: String(stockNum).replace('.', ','),
+        has_receipt: Boolean(product.has_receipt || lastPhotoUrl),
+        last_purchase_id: String(product.last_purchase_id || fallbackBatch?.purchase_id || ''),
+        last_purchase_date: String(product.last_purchase_date || fallbackBatch?.purchase_date || ''),
+        last_supplier_name: String(product.last_supplier_name || fallbackBatch?.supplier_name || ''),
+        last_receipt_unit: String(product.last_receipt_unit || ''),
+        last_receipt_unit_cost: roundCost4(product.last_receipt_unit_cost || 0),
+        last_receipt_photo_url: lastPhotoUrl,
         source,
         saving: false,
         error: '',
+        queue_index: 0,
+        queue_total: 0,
+        queue_remaining: 0,
       };
       this._quickCheckContinue = typeof continueFn === 'function' ? continueFn : null;
       this.openDialog('quickCheckDialog');
@@ -7634,36 +7833,46 @@ export function createPosApp() {
         return;
       }
       f.error = '';
-      const cost = parseRupiahInput(f.cost_price);
-      const retail = parseRupiahInput(f.retail_price);
-      const stockNum = parseStockInput(f.stock);
+      const cost = parseCostInput(f.cost_price);
       if (!(cost > 0)) {
         f.error = 'HPP/Modal wajib diisi lebih dari 0.';
         return;
       }
-      if (!(retail > 0)) {
-        f.error = 'Harga Jual wajib diisi lebih dari 0.';
-        return;
-      }
+      const stockNum = parseStockInput(f.stock);
       if (Number.isNaN(stockNum)) {
         f.error = 'Stok fisik harus angka valid (mis. 10 atau 1,5).';
         return;
       }
-      const stock = Math.max(0, roundQty(stockNum));
+      const parsedUnits = parseAndValidateUnits(f.units);
+      if (parsedUnits.error) {
+        f.error = parsedUnits.error;
+        return;
+      }
+      for (const u of parsedUnits.units) {
+        if (u.wholesale_price && u.wholesale_price > 0 && !(Number(u.wholesale_min_qty) > 0)) {
+          f.error = `Minimal beli grosir ${u.unit} wajib lebih dari 0 bila harga grosir diisi.`;
+          return;
+        }
+      }
+      const baseMeta = computeBaseUnitSwitchMeta(f);
+      const baseRow = parsedUnits.units.find((u) => u.unit === parsedUnits.baseUnit) || parsedUnits.units[0];
+      const stock = Math.max(0, roundQty3(stockNum));
+      const payload = {
+        unit_name: baseRow.unit,
+        base_unit: parsedUnits.baseUnit,
+        units: parsedUnits.units,
+        cost_price: cost,
+        retail_price: baseRow.retail_price,
+        stock,
+        rack: String(f.rack ?? '').trim(),
+        is_active: f.is_active !== false,
+      };
+      if (baseMeta.converted) {
+        payload.base_unit_conversion_factor = baseMeta.factor;
+      }
       f.saving = true;
       try {
-        const updated = await apiClient.quickEditProduct(
-          prod.id,
-          {
-            unit_name: f.unit_name,
-            cost_price: cost,
-            retail_price: retail,
-            stock,
-            rack: String(f.rack ?? '').trim(),
-            is_active: f.is_active !== false,
-          },
-          f.source
-        );
+        const updated = await apiClient.quickEditProduct(prod.id, payload, f.source);
         this.products = this.products.map((x) => (String(x.id) === String(updated.id) ? updated : x));
         if (this.activeProductDetail && String(this.activeProductDetail.id) === String(updated.id)) {
           this.activeProductDetail = updated;
@@ -7687,7 +7896,11 @@ export function createPosApp() {
         this.closeDialog('quickCheckDialog');
         if (typeof next === 'function') next();
       } catch (err) {
-        this.quickCheck = { ...this.quickCheck, saving: false, error: err.message || 'Gagal menyimpan cek cepat.' };
+        this.quickCheck = {
+          ...this.quickCheck,
+          saving: false,
+          error: formatQuickEditErrorMessage(err),
+        };
       }
     },
 
