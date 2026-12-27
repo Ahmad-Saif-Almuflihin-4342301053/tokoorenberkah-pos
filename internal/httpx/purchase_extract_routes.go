@@ -15,7 +15,48 @@ func registerPurchaseExtractRoutes(pr chi.Router, svc *purchases.Service) {
 	pr.Get("/{id}/extraction", handleGetLatestPurchaseExtraction(svc))
 	pr.Get("/{id}/extractions", handleListPurchaseExtractions(svc))
 	pr.Post("/{id}/commit", handleCommitPurchase(svc))
+	pr.Post("/{id}/reopen", handleReopenPurchase(svc))
 	pr.Post("/{id}/split-documents", handleSplitPurchaseDocuments(svc))
+}
+
+func handleReopenPurchase(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		var body purchases.ReopenPurchaseInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+			return
+		}
+		res, err := svc.ReopenPurchase(r.Context(), p.TenantID, purchaseID, p.UserID, body)
+		if err != nil {
+			writePurchaseReopenError(w, "reopen_purchase_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func writePurchaseReopenError(w http.ResponseWriter, fallbackCode string, err error) {
+	var usedErr *purchases.BatchAlreadyUsedError
+	switch {
+	case errors.As(err, &usedErr):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "purchase_batch_already_used",
+			"message": usedErr.Error(),
+			"details": usedErr.Details,
+		})
+	case errors.Is(err, purchases.ErrPurchaseBatchAlreadyUsed):
+		writeError(w, http.StatusConflict, "purchase_batch_already_used", err.Error())
+	case errors.Is(err, purchases.ErrPurchaseNotCompleted):
+		writeError(w, http.StatusConflict, "purchase_not_completed", err.Error())
+	default:
+		writePurchaseError(w, fallbackCode, err)
+	}
 }
 
 func handleCommitPurchase(svc *purchases.Service) http.HandlerFunc {

@@ -56,6 +56,8 @@ type CommitPurchaseInput struct {
 	SalesName           *string                   `json:"sales_name,omitempty"`
 	DueDate             *string                   `json:"due_date,omitempty"`
 	Notes               *string                   `json:"notes,omitempty"`
+	TaxMode             *string                   `json:"tax_mode,omitempty"`
+	PPNAmount           *int64                    `json:"ppn_amount,omitempty"`
 	ExtraMetadata       map[string]any            `json:"extra_metadata,omitempty"`
 	UpdateHPP           *bool                     `json:"update_hpp,omitempty"`
 	IdempotencyKey      string                    `json:"idempotency_key,omitempty"`
@@ -220,6 +222,19 @@ func (s *Service) CommitPurchase(
 		productsCreated    int
 	)
 
+	if err := applyCommitTaxMetadata(meta, in.TaxMode, in.PPNAmount); err != nil {
+		return CommitPurchaseResult{}, err
+	}
+
+	if len(items) > 0 {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM purchase_items
+			WHERE purchase_id = $1 AND tenant_id = $2
+		`, purchaseID, tenantID); err != nil {
+			return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
+		}
+	}
+
 	for _, it := range items {
 		stats, err := commitSingleItemTx(
 			ctx, tx, tenantID, actorID, purchaseID, cur, invoiceLabel,
@@ -236,6 +251,9 @@ func (s *Service) CommitPurchase(
 
 	for k, v := range in.ExtraMetadata {
 		meta[k] = v
+	}
+	if err := applyCommitTaxMetadata(meta, in.TaxMode, in.PPNAmount); err != nil {
+		return CommitPurchaseResult{}, err
 	}
 	if idemKey != "" {
 		meta["commit_idempotency_key"] = idemKey

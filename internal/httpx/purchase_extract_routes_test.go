@@ -47,3 +47,44 @@ func TestWritePurchaseExtractErrorUnitHasCustomerPricesReturns409(t *testing.T) 
 		t.Fatalf("expected error unit_has_customer_prices, got %q", payload["error"])
 	}
 }
+
+func TestWritePurchaseReopenErrorMappings(t *testing.T) {
+	t.Run("not_completed_409", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		writePurchaseReopenError(rec, "reopen_purchase_failed", purchases.ErrPurchaseNotCompleted)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected 409, got %d", rec.Code)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if payload["error"] != "purchase_not_completed" {
+			t.Fatalf("expected purchase_not_completed, got %v", payload["error"])
+		}
+	})
+
+	t.Run("batch_already_used_409_with_details", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		err := &purchases.BatchAlreadyUsedError{
+			Details: []purchases.UsedBatchDetail{
+				{BatchCode: "B-01", ProductName: "Gula 1kg", Reason: "sudah terjual di transaksi POS", InitialQty: 10, Remaining: 8},
+			},
+		}
+		writePurchaseReopenError(rec, "reopen_purchase_failed", err)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected 409, got %d", rec.Code)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if payload["error"] != "purchase_batch_already_used" {
+			t.Fatalf("expected purchase_batch_already_used, got %v", payload["error"])
+		}
+		details, ok := payload["details"].([]any)
+		if !ok || len(details) != 1 {
+			t.Fatalf("expected 1 detail item, got %v", payload["details"])
+		}
+	})
+}
