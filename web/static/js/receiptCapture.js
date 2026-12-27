@@ -2028,10 +2028,14 @@ export function createReceiptCaptureMethods(deps) {
       this.markAiReviewDirty();
     },
 
-    onAiPpnAmountInput(val) {
+    onAiPpnAmountInput(val, event) {
       if (!this.aiReviewDlg?.header) return;
-      this.aiReviewDlg.header.ppn_amount_display = val;
-      const num = Math.max(0, Math.round(parseAiNumericInput(val)));
+      const clean = String(val ?? '').replace(/[^0-9.]/g, '');
+      if (event?.target && event.target.value !== clean) {
+        event.target.value = clean;
+      }
+      this.aiReviewDlg.header.ppn_amount_display = clean;
+      const num = Math.max(0, Math.round(parseAiNumericInput(clean)));
       this.aiReviewDlg.header.ppn_amount = num;
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
@@ -2311,10 +2315,14 @@ export function createReceiptCaptureMethods(deps) {
       this.markAiReviewDirty();
     },
 
-    onAiRowLineTotalInput(row, val) {
+    onAiRowLineTotalInput(row, val, event) {
       if (!row) return;
-      row.line_total_display = val;
-      const total = Math.max(0, parseAiNumericInput(val));
+      const clean = String(val ?? '').replace(/[^0-9.]/g, '');
+      if (event?.target && event.target.value !== clean) {
+        event.target.value = clean;
+      }
+      row.line_total_display = clean;
+      const total = Math.max(0, parseAiNumericInput(clean));
       row.line_total = total;
       row.line_subtotal = total;
       if (Number(row.qty || 0) > 0) {
@@ -2344,10 +2352,14 @@ export function createReceiptCaptureMethods(deps) {
       this.markAiReviewDirty();
     },
 
-    onAiRowPriceInput(row, val) {
+    onAiRowPriceInput(row, val, event) {
       if (!row) return;
-      row.unit_price_display = val;
-      row.unit_price = parseAiNumericInput(val);
+      const clean = String(val ?? '').replace(/[^0-9.,]/g, '');
+      if (event?.target && event.target.value !== clean) {
+        event.target.value = clean;
+      }
+      row.unit_price_display = clean;
+      row.unit_price = parseAiNumericInput(clean);
       const sub = Math.round(Math.max(0, Number(row.qty || 0) * Number(row.unit_price || 0) - Math.abs(Number(row.line_discount || 0))));
       row.line_subtotal = sub;
       row.line_total = sub;

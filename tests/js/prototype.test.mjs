@@ -3071,7 +3071,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3162,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'));
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3187,7 +3187,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227i');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227j');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3280,7 +3280,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'));
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3289,7 +3289,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
   assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
 
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227i');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227j');
   const app = createPosApp();
   app.role = 'OWNER';
   app.dataSource = 'api';
@@ -3442,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'));
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3483,7 +3483,7 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
   assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'));
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
 
   // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
   const draft = {
@@ -3702,7 +3702,7 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     createReceiptCaptureMethods,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227i');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227j');
   const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
 
   // 1. Hidrasi nama asli nota (raw_item_name/raw_name) tidak jatuh ke 'Baris baru' & jaga urutan asli
@@ -3776,14 +3776,14 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
 
 test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-satuan katalog', async () => {
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('app.css?v=20261227i') && html.includes('app.js?v=20261227i'), 'Cache-buster ?v=20261227i harus aktif');
+  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'), 'Cache-buster ?v=20261227j harus aktif');
 
   const {
     createReceiptCaptureMethods,
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     estimateCatalogUnitConversions,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227i');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227j');
 
   // (A) 3 label PPN baru + input Nominal PPN (Rp) + Hitung 11%
   const dlgStart = html.indexOf('x-ref="aiReviewDialog"');
@@ -3932,4 +3932,34 @@ test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-sat
   catCtx.clearAiRowProduct(row);
   assert.equal(row.product_id, '');
   assert.equal(row.units.length, 0);
+});
+
+test('Global numeric sanitizer: sanitizeDecimalText, sanitizeIntegerText & audit prototype.html', async () => {
+  const { sanitizeDecimalText, sanitizeIntegerText } = await import('../../web/static/js/app.js?v=20261227j');
+  const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+
+  // sanitizeDecimalText
+  assert.equal(sanitizeDecimalText('350mmm'), '350');
+  assert.equal(sanitizeDecimalText('12,5abc'), '12,5');
+  assert.equal(sanitizeDecimalText('1.2.3'), '1.23');
+  assert.equal(sanitizeDecimalText('-10e5'), '105');
+  assert.equal(sanitizeDecimalText('0'), '0');
+  assert.equal(sanitizeDecimalText('2,'), '2,');
+  assert.equal(sanitizeDecimalText('0.5'), '0.5');
+
+  // sanitizeIntegerText
+  assert.equal(sanitizeIntegerText('12pcs'), '12');
+  assert.equal(sanitizeIntegerText('2,5'), '25');
+  assert.equal(sanitizeIntegerText('-99e+1'), '991');
+
+  // Static check prototype.html
+  assert.ok(!html.includes('type="number"'), 'Tidak boleh ada <input type="number"> liar pada form operasional');
+  assert.ok(
+    html.includes("@input=\"sanitizeDecimalField(row, 'unit_conversion', $event); onAiRowConvInput(row, row.unit_conversion)\""),
+    'Input konversi satuan Olah Nota wajib memakai sanitizeDecimalField'
+  );
+  assert.ok(
+    html.includes("@input=\"sanitizeDecimalField(opnameCounts[item.id], 'counted_qty', $event)\""),
+    'Input blind count opname wajib memakai sanitizeDecimalField'
+  );
 });

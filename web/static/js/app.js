@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227i';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227j';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261227i';
+} from './receiptCapture.js?v=20261227j';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -387,6 +387,26 @@ export function formatQuickEditErrorMessage(err) {
  * Mengembalikan NaN untuk input rusak ("10,,5", "10 pcs") agar tidak diam-diam
  * menjadi 0/null dan mereset stok di backend.
  */
+export function sanitizeDecimalText(raw) {
+  const str = String(raw ?? '');
+  let out = '';
+  let hasSep = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch >= '0' && ch <= '9') {
+      out += ch;
+    } else if ((ch === ',' || ch === '.') && !hasSep) {
+      hasSep = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+export function sanitizeIntegerText(raw) {
+  return String(raw ?? '').replace(/[^0-9]/g, '');
+}
+
 export function parseDecimalInput(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return NaN;
@@ -3981,6 +4001,26 @@ export function createPosApp() {
           if (el.value !== state.value) el.value = state.value;
           try { el.setSelectionRange(state.caret, state.caret); } catch {}
         });
+      }
+    },
+
+    sanitizeDecimalField(obj, key, event) {
+      if (!obj || !key) return;
+      const raw = event?.target ? event.target.value : obj[key];
+      const clean = sanitizeDecimalText(raw);
+      obj[key] = clean;
+      if (event?.target && event.target.value !== clean) {
+        event.target.value = clean;
+      }
+    },
+
+    sanitizeIntegerField(obj, key, event) {
+      if (!obj || !key) return;
+      const raw = event?.target ? event.target.value : obj[key];
+      const clean = sanitizeIntegerText(raw);
+      obj[key] = clean;
+      if (event?.target && event.target.value !== clean) {
+        event.target.value = clean;
       }
     },
 

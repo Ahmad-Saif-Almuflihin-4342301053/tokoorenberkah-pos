@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227i">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227j">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227i"></script>
+  <script type="module" src="./static/js/app.js?v=20261227j"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -178,7 +178,7 @@
                 </div>
                 <div>
                   <label for="auth-pin" class="block text-xs font-medium text-[var(--text-muted)]">PIN (6 Digit)</label>
-                  <input id="auth-pin" x-model="authForm.pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="••••••" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 font-mono text-base tracking-widest">
+                  <input id="auth-pin" x-model="authForm.pin" @input="sanitizeIntegerField(authForm, 'pin', $event)" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="••••••" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 font-mono text-base tracking-widest">
                 </div>
               </div>
 
@@ -2697,8 +2697,9 @@
                                   <input
                                     id="cm-pct"
                                     x-model="customerPriceForm.percent_value"
+                                    @input="sanitizeDecimalField(customerPriceForm, 'percent_value', $event)"
                                     type="text"
-                                    inputmode="numeric"
+                                    inputmode="decimal"
                                     placeholder="10"
                                     class="min-h-[38px] w-20 rounded-xl bg-[var(--canvas-subtle)] px-3 text-right text-sm font-extrabold tabular-nums">
                                   <span class="text-xs font-bold text-[var(--text-muted)]">%</span>
@@ -2902,7 +2903,7 @@
                     <form @submit.prevent="submitCreateStaff()" class="grid grid-cols-2 gap-2 text-xs">
                       <input x-model="staffForm.full_name" type="text" required placeholder="Nama lengkap kasir" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
                       <input x-model="staffForm.username" type="text" required placeholder="username (mis. kasir1)" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3">
-                      <input x-model="staffForm.pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN 6 digit" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3 font-mono">
+                      <input x-model="staffForm.pin" @input="sanitizeIntegerField(staffForm, 'pin', $event)" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN 6 digit" class="min-h-[38px] rounded-xl bg-[var(--canvas-subtle)] px-3 font-mono">
                       <button type="submit" class="min-h-[38px] rounded-full bg-[#9FE870] font-bold text-[#163300]">+ Tambah Kasir</button>
                     </form>
                     <template x-if="staffForm.error">
@@ -3441,6 +3442,7 @@
                                 type="text"
                                 inputmode="decimal"
                                 x-model="opnameCounts[item.id].counted_qty"
+                                @input="sanitizeDecimalField(opnameCounts[item.id], 'counted_qty', $event)"
                                 placeholder="0"
                                 class="min-h-[42px] w-24 rounded-2xl bg-[var(--canvas-subtle)] px-3 text-right text-sm tabular-nums">
                               <span class="w-10 text-[10px] text-[var(--text-muted)]" x-text="item.base_unit"></span>
@@ -5251,12 +5253,12 @@
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label for="ap-cost" class="block text-xs font-medium text-[var(--text-muted)]">HPP (Modal)</label>
-            <input id="ap-cost" x-model="addProductForm.cost_price" type="text" inputmode="decimal" placeholder="10.210,3333" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
+            <input id="ap-cost" x-model="addProductForm.cost_price" @input="sanitizeDecimalField(addProductForm, 'cost_price', $event)" type="text" inputmode="decimal" placeholder="10.210,3333" data-clarity-mask="true" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
           <div>
             <label for="ap-stock" class="block text-xs font-medium text-[var(--text-muted)]">Stok Awal</label>
             <template x-if="!addProductForm.batches.length">
-              <input id="ap-stock" x-model="addProductForm.stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
+              <input id="ap-stock" x-model="addProductForm.stock" @input="sanitizeDecimalField(addProductForm, 'stock', $event)" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
             </template>
             <template x-if="addProductForm.batches.length">
               <div class="mt-1 flex min-h-[42px] items-center rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-extrabold tabular-nums text-[#163300] dark:text-[#9FE870]" x-text="formBatchesTotalStock(addProductForm) + ' (auto)'"></div>
@@ -5264,7 +5266,7 @@
           </div>
           <div>
             <label for="ap-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Menipis</label>
-            <input id="ap-min" x-model="addProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
+            <input id="ap-min" x-model="addProductForm.min_stock" @input="sanitizeDecimalField(addProductForm, 'min_stock', $event)" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-3 tabular-nums min-h-[42px] text-sm font-semibold">
           </div>
         </div>
 
@@ -5292,7 +5294,7 @@
                     </div>
                     <div>
                       <label :for="'ap-b-qty-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa Stok</label>
-                      <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                      <input :id="'ap-b-qty-' + bIdx" x-model="b.remaining_qty" @input="sanitizeDecimalField(b, 'remaining_qty', $event)" type="text" inputmode="decimal" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                     </div>
                     <div>
                       <label :for="'ap-b-cost-' + bIdx" class="block text-xs font-medium text-[var(--text-muted)]">HPP Batch</label>
@@ -5354,7 +5356,7 @@
                   </div>
                   <div>
                     <label :for="'ap-u-conv-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Isi / Konversi *</label>
-                    <input :id="'ap-u-conv-' + idx" x-model="u.conversion" type="text" inputmode="decimal" placeholder="1" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    <input :id="'ap-u-conv-' + idx" x-model="u.conversion" @input="sanitizeDecimalField(u, 'conversion', $event)" type="text" inputmode="decimal" placeholder="1" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
                     <label :for="'ap-u-ret-' + idx" class="block text-xs font-medium text-[var(--text-muted)]" x-text="Number(u.conversion) > 1 ? 'Harga Normal (Otomatis)' : 'Harga Normal *'"></label>
@@ -5370,7 +5372,7 @@
                 <div class="grid grid-cols-2 gap-2">
                   <div>
                     <label :for="'ap-u-min-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Min. Beli Grosir (opsional)</label>
-                    <input :id="'ap-u-min-' + idx" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
+                    <input :id="'ap-u-min-' + idx" x-model="u.wholesale_min_qty" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event)" type="text" inputmode="numeric" placeholder="Kosong = tanpa grosir" class="mt-1 w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 tabular-nums min-h-[42px] text-sm font-semibold">
                   </div>
                   <div>
                     <label :for="'ap-u-ws-' + idx" class="block text-xs font-medium text-[var(--text-muted)]">Harga Grosir (opsional)</label>
@@ -5793,7 +5795,7 @@
                   </div>
                   <div>
                     <label for="ep-min" class="block text-xs font-medium text-[var(--text-muted)]">Batas Stok Tipis</label>
-                    <input id="ep-min" x-model="editProductForm.min_stock" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
+                    <input id="ep-min" x-model="editProductForm.min_stock" @input="sanitizeDecimalField(editProductForm, 'min_stock', $event)" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3.5 text-sm font-semibold tabular-nums">
                   </div>
                 </div>
               </div>
@@ -5829,7 +5831,7 @@
                         </template>
                       </div>
                       <div class="flex items-center gap-2">
-                        <input aria-label="Isi" x-model="u.conversion" @input="syncDerivedUnitPrices(editProductForm)" :readonly="Boolean(u.is_base)" :class="u.is_base ? 'opacity-70' : ''" type="text" inputmode="decimal" placeholder="Isi" class="min-h-[40px] w-20 shrink-0 rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                        <input aria-label="Isi" x-model="u.conversion" @input="sanitizeDecimalField(u, 'conversion', $event); syncDerivedUnitPrices(editProductForm)" :readonly="Boolean(u.is_base)" :class="u.is_base ? 'opacity-70' : ''" type="text" inputmode="decimal" placeholder="Isi" class="min-h-[40px] w-20 shrink-0 rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
                         <div class="relative min-w-0 flex-1">
                           <input aria-label="Harga Jual" x-model="u.retail_price" @input="onUnitRetailInput(editProductForm, u, $event)" @blur="onUnitRetailBlur(editProductForm, u)" type="text" inputmode="numeric" placeholder="Harga Jual" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 pr-12 text-sm font-semibold tabular-nums">
                           <span x-show="!u.is_base" class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px] font-semibold text-[var(--text-muted)]" x-text="u._retail_auto ? 'auto' : 'manual'"></span>
@@ -5844,7 +5846,7 @@
                       </div>
                       <div x-show="u.grosir_open" class="space-y-1.5 pt-1">
                         <div class="grid grid-cols-2 gap-2">
-                          <input aria-label="Min. beli grosir" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Min" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-semibold tabular-nums">
+                          <input aria-label="Min. beli grosir" x-model="u.wholesale_min_qty" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event)" type="text" inputmode="numeric" placeholder="Min" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-semibold tabular-nums">
                           <input aria-label="Harga grosir" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Harga / satuan" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-semibold tabular-nums">
                         </div>
                         <p x-show="wholesaleTotalPreview(u)" class="text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="wholesaleTotalPreview(u)"></p>
@@ -5893,7 +5895,7 @@
                             </div>
                           </td>
                           <td class="py-2.5 pr-2">
-                            <input :id="'ep-u-conv-' + idx" aria-label="Isi" x-model="u.conversion" @input="syncDerivedUnitPrices(editProductForm)" :readonly="Boolean(u.is_base)" :class="u.is_base ? 'opacity-70' : ''" type="text" inputmode="decimal" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                            <input :id="'ep-u-conv-' + idx" aria-label="Isi" x-model="u.conversion" @input="sanitizeDecimalField(u, 'conversion', $event); syncDerivedUnitPrices(editProductForm)" :readonly="Boolean(u.is_base)" :class="u.is_base ? 'opacity-70' : ''" type="text" inputmode="decimal" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
                           </td>
                           <td class="py-2.5 pr-2">
                             <div class="relative">
@@ -5928,7 +5930,7 @@
                   <template x-for="(u, idx) in editProductForm.units" :key="'ep-unit-grosir-' + idx">
                     <div x-show="u.grosir_open" class="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-subtle)]/50 px-3 py-2">
                       <span class="text-[11px] font-semibold text-[var(--text-muted)]" x-text="'Grosir ' + (u.unit || ('Satuan ' + (idx + 1))) + ':'"></span>
-                      <input :id="'ep-min-' + idx" aria-label="Min. beli grosir" x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="Min" class="min-h-[34px] w-20 rounded-lg bg-[var(--canvas-surface)] px-2 text-xs font-semibold tabular-nums">
+                      <input :id="'ep-min-' + idx" aria-label="Min. beli grosir" x-model="u.wholesale_min_qty" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event)" type="text" inputmode="numeric" placeholder="Min" class="min-h-[34px] w-20 rounded-lg bg-[var(--canvas-surface)] px-2 text-xs font-semibold tabular-nums">
                       <input :id="'ep-ws-' + idx" aria-label="Harga grosir" x-model="u.wholesale_price" @input="formatMoneyInput(u, 'wholesale_price', $event)" type="text" inputmode="numeric" placeholder="Harga / satuan" class="min-h-[34px] w-32 rounded-lg bg-[var(--canvas-surface)] px-2 text-xs font-semibold tabular-nums">
                       <span x-show="wholesaleTotalPreview(u)" class="text-[11px] font-medium text-[var(--text-muted)] tabular-nums" x-text="wholesaleTotalPreview(u)"></span>
                     </div>
@@ -6005,7 +6007,7 @@
                             </div>
                             <div>
                               <label :for="'ep-b-qty-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">Sisa (<span x-text="editProductForm.base_unit"></span>)</label>
-                              <input :id="'ep-b-qty-' + row.idx" x-model="row.b.remaining_qty" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
+                              <input :id="'ep-b-qty-' + row.idx" x-model="row.b.remaining_qty" @input="sanitizeDecimalField(row.b, 'remaining_qty', $event)" type="text" inputmode="decimal" class="mt-1 min-h-[42px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-sm font-semibold tabular-nums">
                             </div>
                             <div>
                               <label :for="'ep-b-cost-' + row.idx" class="block text-xs font-medium text-[var(--text-muted)]">HPP</label>
@@ -6206,7 +6208,7 @@
           </div>
           <div>
             <label for="si-qty" class="block text-xs font-medium text-[var(--text-muted)]">Jumlah</label>
-            <input id="si-qty" x-model="stockInForm.qty" type="text" inputmode="decimal" placeholder="1" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 font-bold tabular-nums">
+            <input id="si-qty" x-model="stockInForm.qty" @input="sanitizeDecimalField(stockInForm, 'qty', $event)" type="text" inputmode="decimal" placeholder="1" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-3 font-bold tabular-nums">
           </div>
           <div>
             <label for="si-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Harga / ' + (stockInConversionPreview.unitName || 'Satuan')"></label>
@@ -6216,7 +6218,7 @@
         <template x-if="stockInIsNewUnit">
           <div class="rounded-2xl bg-[var(--canvas-subtle)] p-3">
             <label for="si-new-conv" class="block text-xs font-semibold text-[#163300] dark:text-[#9FE870]" x-text="'Satuan baru: 1 ' + stockInForm.unit_name.trim().toUpperCase() + ' = berapa ' + (stockInSelectedProduct?.base_unit || 'PCS') + ' ?'"></label>
-            <input id="si-new-conv" x-model="stockInForm.new_unit_conversion" type="text" inputmode="decimal" placeholder="Mis. 10" class="mt-1.5 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm font-bold tabular-nums text-[var(--text-primary)]">
+            <input id="si-new-conv" x-model="stockInForm.new_unit_conversion" @input="sanitizeDecimalField(stockInForm, 'new_unit_conversion', $event)" type="text" inputmode="decimal" placeholder="Mis. 10" class="mt-1.5 min-h-[42px] w-full rounded-xl border border-[var(--border-strong)] bg-[var(--canvas-surface)] px-3 text-sm font-bold tabular-nums text-[var(--text-primary)]">
           </div>
         </template>
         <div class="flex items-center justify-between rounded-2xl bg-[var(--canvas-subtle)] px-3.5 py-2.5 text-xs">
@@ -6278,11 +6280,11 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label for="qc-cost" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'HPP / Modal per ' + (quickCheck.base_unit || 'PCS') + ' *'"></label>
-            <input id="qc-cost" x-model="quickCheck.cost_price" data-clarity-mask="true" type="text" inputmode="decimal" placeholder="10.210,3333" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
+            <input id="qc-cost" x-model="quickCheck.cost_price" @input="sanitizeDecimalField(quickCheck, 'cost_price', $event)" data-clarity-mask="true" type="text" inputmode="decimal" placeholder="10.210,3333" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
           </div>
           <div>
             <label for="qc-stock" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Stok Fisik (Sistem: ' + (quickCheck.system_stock || '0') + ') *'"></label>
-            <input id="qc-stock" x-model="quickCheck.stock" type="text" inputmode="decimal" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
+            <input id="qc-stock" x-model="quickCheck.stock" @input="sanitizeDecimalField(quickCheck, 'stock', $event)" type="text" inputmode="decimal" class="mt-1 min-h-[44px] w-full rounded-xl bg-[var(--canvas-subtle)] px-3 text-sm font-bold tabular-nums">
           </div>
           <div class="relative" @click="openComboMenu('qc-rack')" @click.outside="closeComboMenu('qc-rack')">
             <label for="qc-rack" class="block text-xs font-medium text-[var(--text-muted)]">Lokasi Rak</label>
@@ -6325,11 +6327,11 @@
                   </div>
                   <div class="col-span-3 sm:col-span-3">
                     <label class="block text-[11px] text-[var(--text-muted)]">Isi / Dasar</label>
-                    <input x-model="u.conversion" :readonly="u.is_base" type="text" inputmode="decimal" placeholder="1" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums" :class="u.is_base ? 'opacity-60' : ''">
+                    <input x-model="u.conversion" @input="sanitizeDecimalField(u, 'conversion', $event)" :readonly="u.is_base" type="text" inputmode="decimal" placeholder="1" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums" :class="u.is_base ? 'opacity-60' : ''">
                   </div>
                   <div class="col-span-4 sm:col-span-4">
                     <label class="block text-[11px] text-[var(--text-muted)]">Harga Jual</label>
-                    <input :value="u.retail_price" @input="u.retail_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums">
+                    <input :value="u.retail_price" @input="u.retail_price = formatRupiahInput($event.target.value); $event.target.value = u.retail_price" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums">
                   </div>
                 </div>
 
@@ -6352,11 +6354,11 @@
                 <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2 pt-1">
                   <div>
                     <label class="block text-[11px] text-[var(--text-muted)]">Min. Qty Grosir</label>
-                    <input x-model="u.wholesale_min_qty" type="text" inputmode="decimal" placeholder="mis. 5" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <input x-model="u.wholesale_min_qty" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event)" type="text" inputmode="numeric" placeholder="mis. 5" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
                   </div>
                   <div>
                     <label class="block text-[11px] text-[var(--text-muted)]">Harga Grosir / Satuan</label>
-                    <input :value="u.wholesale_price" @input="u.wholesale_price = formatRupiahInput($event.target.value)" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
+                    <input :value="u.wholesale_price" @input="u.wholesale_price = formatRupiahInput($event.target.value); $event.target.value = u.wholesale_price" type="text" inputmode="numeric" placeholder="0" class="mt-0.5 min-h-[38px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 text-xs tabular-nums">
                   </div>
                   <p x-show="wholesaleTotalPreview(u)" class="col-span-2 text-[11px] text-[var(--text-muted)]" x-text="wholesaleTotalPreview(u)"></p>
                 </div>
@@ -6603,7 +6605,7 @@
 
         <div>
           <label for="wo-qty" class="block text-xs font-medium text-[var(--text-muted)]" x-text="'Jumlah Keluar (maks ' + writeOffForm.max_qty + ' ' + writeOffForm.base_unit + ')'"></label>
-          <input id="wo-qty" x-model="writeOffForm.qty" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 font-bold tabular-nums">
+          <input id="wo-qty" x-model="writeOffForm.qty" @input="sanitizeDecimalField(writeOffForm, 'qty', $event)" type="text" inputmode="decimal" class="mt-1 min-h-[46px] w-full rounded-2xl bg-[var(--canvas-subtle)] px-4 font-bold tabular-nums">
         </div>
 
         <div>
@@ -7595,7 +7597,7 @@
                                   inputmode="numeric"
                                   :disabled="isOlahNotaReadOnly"
                                   :value="row.line_total_display"
-                                  @input="onAiRowLineTotalInput(row, $event.target.value)"
+                                  @input="sanitizeIntegerField(row, 'line_total_display', $event); onAiRowLineTotalInput(row, $event.target.value)"
                                   placeholder="mis. 495000"
                                   class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] disabled:opacity-60 sm:text-xs">
                               </label>
@@ -7621,10 +7623,10 @@
                                       <input type="text" x-model="u.unit" :disabled="isOlahNotaReadOnly" @input="row._unitsEditedManual = true; markAiReviewDirty()" placeholder="PCS" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 font-mono text-xs font-bold uppercase disabled:opacity-60">
                                     </div>
                                     <div class="col-span-3">
-                                      <input type="text" x-model="u.conversion" :readonly="u.is_base || isOlahNotaReadOnly" @input="row._unitsEditedManual = true; markAiReviewDirty()" inputmode="decimal" placeholder="Isi" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
+                                      <input type="text" x-model="u.conversion" :readonly="u.is_base || isOlahNotaReadOnly" @input="sanitizeDecimalField(u, 'conversion', $event); row._unitsEditedManual = true; markAiReviewDirty()" inputmode="decimal" placeholder="Isi" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
                                     </div>
                                     <div class="col-span-3">
-                                      <input type="text" :value="u.retail_price" :disabled="isOlahNotaReadOnly" @input="u.retail_price = formatRupiahInput($event.target.value); row._unitsEditedManual = true; markAiReviewDirty()" inputmode="numeric" placeholder="Jual (0=Cek)" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
+                                      <input type="text" :value="u.retail_price" :disabled="isOlahNotaReadOnly" @input="u.retail_price = formatRupiahInput($event.target.value); $event.target.value = u.retail_price; row._unitsEditedManual = true; markAiReviewDirty()" inputmode="numeric" placeholder="Jual (0=Cek)" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
                                     </div>
                                   </div>
                                   <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]" data-clarity-mask="true">
@@ -7640,8 +7642,8 @@
                                     </div>
                                   </div>
                                   <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2 pt-1">
-                                    <input type="text" x-model="u.wholesale_min_qty" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" inputmode="decimal" placeholder="Min. Qty Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
-                                    <input type="text" :value="u.wholesale_price" :disabled="isOlahNotaReadOnly" @input="u.wholesale_price = formatRupiahInput($event.target.value); markAiReviewDirty()" inputmode="numeric" placeholder="Harga Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
+                                    <input type="text" x-model="u.wholesale_min_qty" :disabled="isOlahNotaReadOnly" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event); markAiReviewDirty()" inputmode="numeric" placeholder="Min. Qty Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
+                                    <input type="text" :value="u.wholesale_price" :disabled="isOlahNotaReadOnly" @input="u.wholesale_price = formatRupiahInput($event.target.value); $event.target.value = u.wholesale_price; markAiReviewDirty()" inputmode="numeric" placeholder="Harga Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
                                   </div>
                                 </div>
                               </template>
@@ -7654,9 +7656,9 @@
                               <span class="font-semibold text-[var(--text-muted)]">Qty</span>
                               <input
                                 type="text"
-                                inputmode="numeric"
+                                inputmode="decimal"
                                 :value="row.qty_display"
-                                @input="onAiRowQtyInput(row, $event.target.value)"
+                                @input="sanitizeDecimalField(row, 'qty_display', $event); onAiRowQtyInput(row, row.qty_display)"
                                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
                             <label class="space-y-1">
@@ -7680,7 +7682,7 @@
                                 inputmode="numeric"
                                 data-clarity-mask="true"
                                 :value="row.unit_price_display"
-                                @input="onAiRowPriceInput(row, $event.target.value)"
+                                @input="onAiRowPriceInput(row, $event.target.value, $event)"
                                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
                             <div x-show="row.use_line_total_for_hpp" class="space-y-1" data-clarity-mask="true">
@@ -7695,11 +7697,11 @@
                               <span class="font-semibold text-rose-700" x-text="'Satuan ' + row.unit_name + ' belum terdaftar. Isi 1 ' + row.unit_name + ' = berapa ' + ((row.unit_options[0] && row.unit_options[0].unit_name) || 'PCS') + '?'"></span>
                               <input
                                 type="text"
-                                inputmode="numeric"
+                                inputmode="decimal"
                                 placeholder="mis. 8"
                                 :data-ai-invalid="Boolean(aiReviewDlg.fieldErrors['conv_' + row._key]) ? 'true' : null"
                                 :value="row.unit_conversion"
-                                @input="onAiRowConvInput(row, $event.target.value)"
+                                @input="sanitizeDecimalField(row, 'unit_conversion', $event); onAiRowConvInput(row, row.unit_conversion)"
                                 class="min-h-[44px] w-full rounded-xl border border-rose-400 bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
                             <p x-show="formatAiRowConversionTeaser(row)" class="text-[11px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="formatAiRowConversionTeaser(row)"></p>
@@ -7926,7 +7928,7 @@
                       inputmode="numeric"
                       data-clarity-mask="true"
                       :value="aiReviewDlg.header.ppn_amount_display"
-                      @input="onAiPpnAmountInput($event.target.value)"
+                      @input="onAiPpnAmountInput($event.target.value, $event)"
                       placeholder="0"
                       class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                   </div>
