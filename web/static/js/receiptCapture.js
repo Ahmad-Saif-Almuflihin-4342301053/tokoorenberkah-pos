@@ -1861,6 +1861,8 @@ export function createReceiptCaptureMethods(deps) {
           paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
           siblings: Array.isArray(purchase?.siblings) ? purchase.siblings : [],
           infoEditing: false,
+          itemFilter: 'all',
+          activeItemKey: '',
         };
       } catch (err) {
         this.aiReviewDlg.loading = false;
@@ -1997,6 +1999,7 @@ export function createReceiptCaptureMethods(deps) {
 
     filteredAiReviewItems() {
       const items = this.aiReviewDlg?.items || [];
+      if (this.isOlahNotaReadOnly) return items;
       const f = this.aiReviewDlg?.itemFilter || 'all';
       if (f === 'unlinked') return items.filter((r) => !r?.product_id);
       if (f === 'warn') return items.filter((r) => this.aiReviewItemNeedsCheck(r));
@@ -2004,7 +2007,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     toggleAiReviewItem(key) {
-      if (!this.aiReviewDlg) return;
+      if (!this.aiReviewDlg || this.isOlahNotaReadOnly) return;
       this.aiReviewDlg.activeItemKey = this.aiReviewDlg.activeItemKey === key ? '' : key;
     },
 

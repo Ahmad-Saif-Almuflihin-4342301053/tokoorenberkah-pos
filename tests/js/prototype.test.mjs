@@ -3071,7 +3071,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227g') && html.includes('app.js?v=20261227g'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227h') && html.includes('app.js?v=20261227h'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3162,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227g') && html.includes('app.js?v=20261227g'));
+  assert.ok(html.includes('app.css?v=20261227h') && html.includes('app.js?v=20261227h'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3187,7 +3187,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227g');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227h');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3280,7 +3280,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227g') && html.includes('app.js?v=20261227g'));
+  assert.ok(html.includes('app.css?v=20261227h') && html.includes('app.js?v=20261227h'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3289,7 +3289,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
   assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
 
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227g');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227h');
   const app = createPosApp();
   app.role = 'OWNER';
   app.dataSource = 'api';
@@ -3442,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227g') && html.includes('app.js?v=20261227g'));
+  assert.ok(html.includes('app.css?v=20261227h') && html.includes('app.js?v=20261227h'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3483,7 +3483,7 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
   assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
-  assert.ok(html.includes('app.css?v=20261227g') && html.includes('app.js?v=20261227g'));
+  assert.ok(html.includes('app.css?v=20261227h') && html.includes('app.js?v=20261227h'));
 
   // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
   const draft = {
@@ -3702,7 +3702,7 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     createReceiptCaptureMethods,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227g');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227h');
   const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
 
   // 1. Hidrasi nama asli nota (raw_item_name/raw_name) tidak jatuh ke 'Baris baru' & jaga urutan asli
@@ -3766,4 +3766,10 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
   const dlgSlice = html.slice(dlgStart, dlgEnd);
   assert.ok(dlgSlice.includes('>Total Nota</div>'), 'Header kanan dekat Simpan harus menampilkan Total Nota menonjol');
   assert.ok(dlgSlice.includes("'Total Nota: ' + formatRp(aiReviewDlg.header.grand_total || 0)"), 'Ringkasan bawah daftar barang harus menampilkan Total Nota');
+  assert.ok(!dlgSlice.includes("+ ' · ' + formatRp(aiReviewDlg.header.grand_total || 0)"), 'Subjudul kiri atas tidak boleh mengulang nominal Total Nota');
+  assert.ok(dlgSlice.includes('x-show="!isOlahNotaReadOnly" class="flex flex-wrap items-center justify-between gap-2"'), 'Bar chip filter draft harus tersembunyi saat isOlahNotaReadOnly');
+  assert.ok(dlgSlice.includes('x-show="!isOlahNotaReadOnly && !row.product_id"'), 'Badge Belum tertaut harus tersembunyi saat isOlahNotaReadOnly');
+  assert.ok(dlgSlice.includes('x-show="!isOlahNotaReadOnly && row.product_id && row.unit_conversion_required"'), 'Badge Isi konversi harus tersembunyi saat isOlahNotaReadOnly');
+  assert.ok(dlgSlice.includes('x-show="!isOlahNotaReadOnly" class="text-xs text-[var(--text-muted)]" x-text="aiReviewDlg.activeItemKey === row._key'), 'Panah expand harus tersembunyi saat isOlahNotaReadOnly');
+  assert.ok(dlgSlice.includes(':disabled="isOlahNotaReadOnly"'), 'Baris item harus disabled saat isOlahNotaReadOnly');
 });
