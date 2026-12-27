@@ -232,15 +232,29 @@ export function getAiExtractionBadgeInfo(status) {
   return { status: key, label, tone };
 }
 
+export function computeAiRowLineSubtotal(item) {
+  if (!item) return 0;
+  if (item.use_line_total_for_hpp) {
+    const rawTotal = Number(item.line_total ?? item.line_subtotal ?? item.subtotal ?? 0);
+    if (Number.isFinite(rawTotal) && rawTotal >= 0) {
+      return Math.round(rawTotal);
+    }
+  }
+  const qty = Number(item.qty || 0);
+  const price = Number(item.unit_price || 0);
+  const disc = Math.abs(Number(item.line_discount || 0));
+  return Math.round(Math.max(0, qty * price - disc));
+}
+
 export function computeAiRowEffectiveHpp(item, header = {}) {
   if (!item?._hppDirty && item?.effective_unit_hpp_backend != null && Number.isFinite(Number(item.effective_unit_hpp_backend))) {
-    return Math.round(Number(item.effective_unit_hpp_backend) * 100) / 100;
+    return Math.round(Number(item.effective_unit_hpp_backend) * 10000) / 10000;
   }
   const qty = Number(item?.qty || 0);
-  const price = Number(item?.unit_price || 0);
-  const lineDisc = Math.abs(Number(item?.line_discount || 0));
   if (!(qty > 0)) return 0;
-  const lineNet = Math.max(0, qty * price - lineDisc);
+  const lineNet = item?.use_line_total_for_hpp
+    ? Math.max(0, Number(item?.line_total ?? item?.line_subtotal ?? item?.subtotal ?? 0))
+    : Math.max(0, qty * Number(item?.unit_price || 0) - Math.abs(Number(item?.line_discount || 0)));
   const baseUnitNet = lineNet / qty;
   const taxMode = normalizeTaxModeChoice(header?.tax_mode);
   const ppn = taxMode === 'EXCLUDED' && !header?.items_already_gross
@@ -251,22 +265,17 @@ export function computeAiRowEffectiveHpp(item, header = {}) {
   if (sumRef > 0 && (ppn > 0 || headerDisc > 0)) {
     const ratio = lineNet / sumRef;
     const allocatedNet = Math.max(0, lineNet - headerDisc * ratio + ppn * ratio);
-    return Math.round((allocatedNet / qty) * 100) / 100;
+    return Math.round((allocatedNet / qty) * 10000) / 10000;
   }
-  return Math.round(baseUnitNet * 100) / 100;
+  return Math.round(baseUnitNet * 10000) / 10000;
 }
 
 export function computeAiReviewTotalDiff(header, items) {
   const list = Array.isArray(items) ? items : [];
   if (list.length === 0) return { total: 0, itemsTotal: 0, diff: 0 };
+  const itemsTotal = list.reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
   const total = Number(header?.grand_total || 0);
-  if (total <= 0) return { total: 0, itemsTotal: 0, diff: 0 };
-  const itemsTotal = list.reduce((sum, it) => {
-    const qty = Number(it?.qty || 0);
-    const price = Number(it?.unit_price || 0);
-    const disc = Math.abs(Number(it?.line_discount || 0));
-    return sum + Math.max(0, qty * price - disc);
-  }, 0);
+  if (total <= 0) return { total: 0, itemsTotal: Math.round(itemsTotal), diff: 0 };
   const diff = Math.round(total - itemsTotal);
   return { total, itemsTotal: Math.round(itemsTotal), diff };
 }
@@ -372,7 +381,7 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
       }
       if (it?.use_line_total_for_hpp) {
         itemPayload.use_line_total_for_hpp = true;
-        const sub = Math.round(Number(it?.line_total ?? it?.subtotal ?? (Number(it?.qty || 0) * rawUnitCost)));
+        const sub = Math.round(computeAiRowLineSubtotal(it));
         if (sub > 0) itemPayload.subtotal = sub;
       }
       if (Array.isArray(it?.units) && it.units.length > 0) {
@@ -1362,18 +1371,31 @@ export function createReceiptCaptureMethods(deps) {
 
       const rawItems = Array.isArray(result?.items) && result.items.length > 0
         ? result.items
-        : (Array.isArray(purchase?.items) ? purchase.items.map((pi) => ({
-            product_id: pi?.product_id || '',
-            matched_product_name: pi?.product_name || '',
-            raw_name: pi?.product_name || pi?.raw_name || pi?.name || '',
-            unit_name: pi?.unit_name || 'PCS',
-            qty: Number(pi?.qty || 0),
-            unit_price: Number(pi?.unit_cost ?? pi?.unit_price ?? 0),
-            line_discount: 0,
-            note: pi?.notes || '',
-          })) : []);
+        : (Array.isArray(purchase?.items) ? purchase.items.map((pi) => {
+            const rawLabel = String(
+              pi?.raw_name || pi?.raw_item_name || pi?.item_name || pi?.product_name || pi?.name || ''
+            ).trim();
+            const sub = Number(pi?.subtotal ?? pi?.line_subtotal ?? 0);
+            return {
+              product_id: pi?.product_id || '',
+              matched_product_name: pi?.product_name || '',
+              raw_name: rawLabel,
+              raw_item_name: String(pi?.raw_item_name || rawLabel).trim(),
+              item_name: String(pi?.item_name || '').trim(),
+              product_name: String(pi?.product_name || '').trim(),
+              unit_name: pi?.unit_name || 'PCS',
+              qty: Number(pi?.qty || 0),
+              unit_price: Number(pi?.unit_cost ?? pi?.unit_price ?? 0),
+              line_subtotal: sub,
+              subtotal: sub,
+              line_discount: 0,
+              note: pi?.notes || '',
+            };
+          }) : []);
       const backendEffectiveItems = Array.isArray(ext?.effective_items) ? ext.effective_items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
+        const sub = Number(it?.line_subtotal ?? it?.subtotal ?? 0);
+        if (sub > 0) return sum + sub;
         const q = Number(it?.qty || 0);
         const pr = Number(it?.unit_price || 0);
         const d = Math.abs(Number(it?.line_discount || 0));
@@ -1474,13 +1496,22 @@ export function createReceiptCaptureMethods(deps) {
         const needsConv = Boolean(matchedProd && unitName && !unitOptions.some((u) => u.unit_name === unitName));
         const beEff = backendEffectiveItems[idx]?.effective_unit_hpp;
         const qty = Number(it?.qty || 0);
-        const unitPrice = Number(it?.unit_price || 0);
+        const unitPrice = Number(it?.unit_price ?? it?.unit_cost ?? 0);
+        const lineDisc = Math.abs(Number(it?.line_discount || 0));
+        const rawLineSub = Number(it?.line_subtotal ?? it?.subtotal ?? it?.line_total ?? 0);
+        const lineTotal = rawLineSub > 0 ? Math.round(rawLineSub) : Math.round(Math.max(0, qty * unitPrice - lineDisc));
+        const resolvedRawName = String(
+          it?.raw_name || it?.raw_item_name || it?.name || it?.item_name || it?.product_name || ''
+        ).trim();
+        const resolvedProdQuery = String(
+          matchedProd?.name || it?.matched_product_name || (it?.product_id ? it?.product_name : '') || ''
+        ).trim();
         const row = {
           _key: `ai-row-${idx}-${Math.random().toString(36).slice(2, 6)}`,
           _hppDirty: false,
-          raw_name: it?.raw_name || it?.name || '',
+          raw_name: resolvedRawName,
           product_id: matchedProd?.id || it?.product_id || '',
-          product_query: matchedProd?.name || it?.matched_product_name || '',
+          product_query: resolvedProdQuery,
           match_suggestions: suggestions,
           unit_name: unitName,
           unit_options: unitOptions,
@@ -1491,7 +1522,11 @@ export function createReceiptCaptureMethods(deps) {
           qty_display: formatAiNumericDisplay(qty),
           unit_price: unitPrice,
           unit_price_display: formatAiNumericDisplay(unitPrice),
-          line_discount: Math.abs(Number(it?.line_discount || 0)),
+          line_subtotal: lineTotal,
+          line_total: lineTotal,
+          line_total_display: lineTotal > 0 ? formatAiNumericDisplay(lineTotal) : '',
+          use_line_total_for_hpp: Boolean(it?.use_line_total_for_hpp),
+          line_discount: lineDisc,
           effective_unit_hpp_backend: beEff != null ? Number(beEff) : null,
           effective_hpp: 0,
           save_alias: Boolean(matchedProd?.id || it?.product_id),
@@ -1992,6 +2027,10 @@ export function createReceiptCaptureMethods(deps) {
         qty_display: '1',
         unit_price: 0,
         unit_price_display: '',
+        line_subtotal: 0,
+        line_total: 0,
+        line_total_display: '',
+        use_line_total_for_hpp: false,
         line_discount: 0,
         effective_unit_hpp_backend: null,
         effective_hpp: 0,
@@ -2113,16 +2152,15 @@ export function createReceiptCaptureMethods(deps) {
       }
     },
 
+    computeAiRowLineSubtotal(row) {
+      return computeAiRowLineSubtotal(row);
+    },
+
     recalcAllAiRowsHpp(forceDirty = false) {
       const d = this.aiReviewDlg;
       if (!d) return;
       const items = d.items || [];
-      const subtotalRef = items.reduce((sum, it) => {
-        const q = Number(it?.qty || 0);
-        const pr = Number(it?.unit_price || 0);
-        const disc = Math.abs(Number(it?.line_discount || 0));
-        return sum + Math.max(0, q * pr - disc);
-      }, 0);
+      const subtotalRef = items.reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
       d.header.subtotal_ref = subtotalRef;
       for (const it of items) {
         if (forceDirty) it._hppDirty = true;
@@ -2136,10 +2174,47 @@ export function createReceiptCaptureMethods(deps) {
       this.recalcAllAiRowsHpp(true);
     },
 
+    onAiRowUseLineTotalToggle(row) {
+      if (!row) return;
+      if (row.use_line_total_for_hpp && !(Number(row.line_total) > 0)) {
+        const seeded = Math.round(Math.max(0, Number(row.qty || 0) * Number(row.unit_price || 0) - Math.abs(Number(row.line_discount || 0))));
+        row.line_total = seeded;
+        row.line_subtotal = seeded;
+        row.line_total_display = seeded > 0 ? formatAiNumericDisplay(seeded) : '';
+      }
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    onAiRowLineTotalInput(row, val) {
+      if (!row) return;
+      row.line_total_display = val;
+      const total = Math.max(0, parseAiNumericInput(val));
+      row.line_total = total;
+      row.line_subtotal = total;
+      if (Number(row.qty || 0) > 0) {
+        const unitPrice = Math.round((total / Number(row.qty)) * 10000) / 10000;
+        row.unit_price = unitPrice;
+        row.unit_price_display = formatAiNumericDisplay(unitPrice);
+      }
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
     onAiRowQtyInput(row, val) {
       if (!row) return;
       row.qty_display = val;
       row.qty = parseAiNumericInput(val);
+      if (row.use_line_total_for_hpp && Number(row.line_total || 0) > 0 && Number(row.qty || 0) > 0) {
+        const unitPrice = Math.round((Number(row.line_total) / Number(row.qty)) * 10000) / 10000;
+        row.unit_price = unitPrice;
+        row.unit_price_display = formatAiNumericDisplay(unitPrice);
+      } else {
+        const sub = Math.round(Math.max(0, Number(row.qty || 0) * Number(row.unit_price || 0) - Math.abs(Number(row.line_discount || 0))));
+        row.line_subtotal = sub;
+        row.line_total = sub;
+        row.line_total_display = sub > 0 ? formatAiNumericDisplay(sub) : '';
+      }
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
@@ -2148,6 +2223,10 @@ export function createReceiptCaptureMethods(deps) {
       if (!row) return;
       row.unit_price_display = val;
       row.unit_price = parseAiNumericInput(val);
+      const sub = Math.round(Math.max(0, Number(row.qty || 0) * Number(row.unit_price || 0) - Math.abs(Number(row.line_discount || 0))));
+      row.line_subtotal = sub;
+      row.line_total = sub;
+      row.line_total_display = sub > 0 ? formatAiNumericDisplay(sub) : '';
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },

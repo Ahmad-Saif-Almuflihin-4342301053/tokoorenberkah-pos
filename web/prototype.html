@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227f">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227g">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227f"></script>
+  <script type="module" src="./static/js/app.js?v=20261227g"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7110,8 +7110,12 @@
           </div>
         </div>
 
-        <!-- Kanan Header: Read-only label saat COMPLETED, atau Split Button Simpan | ▾ saat draft -->
-        <div class="flex shrink-0 items-center gap-2">
+        <!-- Kanan Header: Total Nota menonjol + Read-only label saat COMPLETED, atau Split Button Simpan | ▾ saat draft -->
+        <div class="flex shrink-0 items-center gap-3">
+          <div class="hidden text-right sm:block" data-clarity-mask="true">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Total Nota</div>
+            <div class="text-sm font-extrabold tabular-nums text-[var(--text-primary)] leading-tight" x-text="formatRp(aiReviewDlg.header.grand_total || 0)"></div>
+          </div>
           <template x-if="isOlahNotaReadOnly">
             <span class="text-xs font-semibold text-[var(--text-muted)]" x-text="'Tersimpan' + (aiReviewDlg.committedAt ? ' · ' + formatIndonesianDateShort(aiReviewDlg.committedAt) : '')"></span>
           </template>
@@ -7500,10 +7504,10 @@
                             <span x-show="!row.product_id" class="shrink-0 border-l-2 border-amber-500 pl-1 text-[10px] font-bold text-amber-700">Belum tertaut</span>
                             <span x-show="row.product_id && row.unit_conversion_required" class="shrink-0 border-l-2 border-rose-500 pl-1 text-[10px] font-bold text-rose-700">Isi konversi</span>
                           </div>
-                          <p class="truncate text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="(row.qty || 0) + ' ' + (row.unit_name || 'PCS') + ' × ' + formatRp(row.unit_price || 0) + (row.product_query && row.raw_name && row.product_query !== row.raw_name ? ' · ' + row.raw_name : '')"></p>
+                          <p class="truncate text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="(row.qty || 0) + ' ' + (row.unit_name || 'PCS') + ' × ' + formatRp(row.unit_price || 0) + ' · HPP Rp ' + formatCostInput(row.effective_hpp || 0) + '/' + (row.unit_name || 'PCS') + (row.product_query && row.raw_name && row.product_query !== row.raw_name ? ' · ' + row.raw_name : '')"></p>
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
-                          <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(row.effective_hpp || 0)"></span>
+                          <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="formatRp(computeAiRowLineSubtotal(row))"></span>
                           <span class="text-xs text-[var(--text-muted)]" x-text="aiReviewDlg.activeItemKey === row._key ? '▴' : '▾'"></span>
                         </div>
                       </button>
@@ -7568,9 +7572,23 @@
                                 <input type="text" x-model="row.rack_location" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" placeholder="RAK A1" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs uppercase disabled:opacity-60">
                               </label>
                               <label class="flex items-center gap-2 pt-5 text-xs text-[var(--text-body)]" data-clarity-mask="true">
-                                <input type="checkbox" x-model="row.use_line_total_for_hpp" :disabled="isOlahNotaReadOnly" @change="markAiReviewDirty()" class="h-4 w-4 accent-[#163300]">
+                                <input type="checkbox" x-model="row.use_line_total_for_hpp" :disabled="isOlahNotaReadOnly" @change="onAiRowUseLineTotalToggle(row)" class="h-4 w-4 accent-[#163300]">
                                 <span>Hitung HPP dari Total Bayar Baris</span>
                               </label>
+                            </div>
+                            <div x-show="row.use_line_total_for_hpp" class="space-y-1 pt-1" data-clarity-mask="true">
+                              <label class="block space-y-1">
+                                <span class="font-semibold text-[var(--text-muted)]">Total Bayar Baris (Rp)</span>
+                                <input
+                                  type="text"
+                                  inputmode="numeric"
+                                  :disabled="isOlahNotaReadOnly"
+                                  :value="row.line_total_display"
+                                  @input="onAiRowLineTotalInput(row, $event.target.value)"
+                                  placeholder="mis. 495000"
+                                  class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] disabled:opacity-60 sm:text-xs">
+                              </label>
+                              <p class="text-[11px] text-[var(--text-muted)] tabular-nums" x-text="'Harga Beli / ' + (row.unit_name || 'PCS') + ' = ' + (Number(row.qty || 0) > 0 ? ('Rp ' + formatCostInput((Number(row.line_total || 0)) / Number(row.qty))) : '-')"></p>
                             </div>
                             <p x-show="!aiReviewDlg.affectStock" class="text-[11px] text-[var(--text-muted)]">Arsip lama — stok tetap aman.</p>
                             <p x-show="!row.product_id" class="text-[11px] text-[var(--text-muted)]">Harga jual boleh kosong dulu — masuk Cek Cepat.</p>
@@ -7639,7 +7657,7 @@
                                 </template>
                               </datalist>
                             </label>
-                            <label class="space-y-1">
+                            <label x-show="!row.use_line_total_for_hpp" class="space-y-1">
                               <span class="font-semibold text-[var(--text-muted)]">Harga Beli</span>
                               <input
                                 type="text"
@@ -7649,6 +7667,10 @@
                                 @input="onAiRowPriceInput(row, $event.target.value)"
                                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
+                            <div x-show="row.use_line_total_for_hpp" class="space-y-1" data-clarity-mask="true">
+                              <span class="block font-semibold text-[var(--text-muted)]">Subtotal Baris</span>
+                              <div class="flex min-h-[44px] items-center rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums text-[var(--text-primary)]" x-text="formatRp(computeAiRowLineSubtotal(row))"></div>
+                            </div>
                           </div>
 
                           <!-- Inline Unit Conversion jika satuan nota belum terdaftar -->
@@ -7667,7 +7689,7 @@
                           </div>
 
                           <div class="flex items-center justify-between pt-1">
-                            <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="'HPP Efektif: ' + formatRp(row.effective_hpp || 0) + ' / ' + (row.unit_name || 'PCS')"></span>
+                            <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" data-clarity-mask="true" x-text="'HPP Efektif: Rp ' + formatCostInput(row.effective_hpp || 0) + ' / ' + (row.unit_name || 'PCS')"></span>
                             <button
                               type="button"
                               @click="removeAiReviewItem(row._key)"
@@ -7679,6 +7701,12 @@
                       </template>
                     </div>
                   </template>
+                </div>
+
+                <!-- Ringkasan Jumlah Baris vs Total Nota (Polos) -->
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs tabular-nums" data-clarity-mask="true">
+                  <span class="text-[var(--text-muted)]" x-text="'Jumlah ' + aiReviewDlg.items.length + ' baris: ' + formatRp(aiReviewTotalDiff.itemsTotal || 0)"></span>
+                  <span class="font-extrabold text-[var(--text-primary)]" x-text="'Total Nota: ' + formatRp(aiReviewDlg.header.grand_total || 0)"></span>
                 </div>
 
                 <!-- Status Pelunasan Nota Tersimpan (COMPLETED) -->
