@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227j">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227k">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227j"></script>
+  <script type="module" src="./static/js/app.js?v=20261227k"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7632,8 +7632,8 @@
                                   <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]" data-clarity-mask="true">
                                     <div class="flex flex-wrap items-center gap-2 tabular-nums">
                                       <span class="text-[var(--text-muted)]" x-text="'Modal baru: Rp ' + formatCostInput(getAiRowUnitLiveModal(row, u))"></span>
-                                      <template x-if="getAiRowUnitLiveMargin(row, u) !== null">
-                                        <span :class="getAiRowUnitLiveMargin(row, u) < 0 ? 'font-semibold text-rose-600' : 'text-[var(--text-muted)]'" x-text="'· Laba: Rp ' + formatCostInput(getAiRowUnitLiveMargin(row, u))"></span>
+                                      <template x-if="Number(String(u.retail_price ?? '0').replace(/[^0-9]/g, '') || 0) > 0 && getAiRowUnitLiveMargin(row, u) !== null">
+                                        <span :class="getAiRowUnitLiveMargin(row, u) < 0 ? 'font-semibold text-rose-600' : 'text-[var(--text-muted)]'" x-text="'· Laba: ' + (getAiRowUnitLiveMargin(row, u) < 0 ? '-Rp ' + formatCostInput(Math.abs(getAiRowUnitLiveMargin(row, u))) : (getAiRowUnitLiveMargin(row, u) === 0 ? 'Rp 0' : 'Rp ' + formatCostInput(getAiRowUnitLiveMargin(row, u))))"></span>
                                       </template>
                                     </div>
                                     <div class="flex items-center gap-3">
@@ -7694,7 +7694,8 @@
                           <!-- Inline Unit Conversion jika satuan nota belum terdaftar -->
                           <div x-show="row.product_id && row.unit_conversion_required" class="space-y-1 border-l-2 border-rose-500 pl-3">
                             <label class="block space-y-1">
-                              <span class="font-semibold text-rose-700" x-text="'Satuan ' + row.unit_name + ' belum terdaftar. Isi 1 ' + row.unit_name + ' = berapa ' + ((row.unit_options[0] && row.unit_options[0].unit_name) || 'PCS') + '?'"></span>
+                              <span class="font-semibold text-rose-700" x-text="'Satuan ' + row.unit_name + ' belum terdaftar. Isi 1 ' + row.unit_name + ' = berapa ' + getAiRowBaseUnitName(row) + '?'"></span>
+                              <p x-show="formatAiRowConversionTeaser(row)" class="text-[11px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="formatAiRowConversionTeaser(row)"></p>
                               <input
                                 type="text"
                                 inputmode="decimal"
@@ -7704,7 +7705,6 @@
                                 @input="sanitizeDecimalField(row, 'unit_conversion', $event); onAiRowConvInput(row, row.unit_conversion)"
                                 class="min-h-[44px] w-full rounded-xl border border-rose-400 bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
-                            <p x-show="formatAiRowConversionTeaser(row)" class="text-[11px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="formatAiRowConversionTeaser(row)"></p>
                           </div>
 
                           <div class="space-y-1 pt-1">
@@ -7717,6 +7717,12 @@
                                 Hapus baris
                               </button>
                             </div>
+                            <p
+                              x-show="getAiRowTaxHppNotice(row)"
+                              class="text-xs tabular-nums"
+                              :class="aiReviewDlg.header.tax_mode === 'EXCLUDED' ? 'font-semibold text-blue-700' : 'text-[var(--text-muted)]'"
+                              data-clarity-mask="true"
+                              x-text="getAiRowTaxHppNotice(row)"></p>
                             <p x-show="getAiRowOverpricedUnits(row).length > 0" class="text-xs font-semibold text-rose-600" data-clarity-mask="true" x-text="'Modal baru melebihi harga jual pada: ' + getAiRowOverpricedUnits(row).join(', ')"></p>
                           </div>
                         </div>
@@ -7726,9 +7732,17 @@
                 </div>
 
                 <!-- Ringkasan Jumlah Baris vs Total Nota (Polos) -->
-                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs tabular-nums" data-clarity-mask="true">
-                  <span class="text-[var(--text-muted)]" x-text="'Jumlah ' + aiReviewDlg.items.length + ' baris: ' + formatRp(aiReviewTotalDiff.itemsTotal || 0)"></span>
-                  <span class="font-extrabold text-[var(--text-primary)]" x-text="'Total Nota: ' + formatRp(aiReviewDlg.header.grand_total || 0)"></span>
+                <div class="space-y-1 border-t border-[var(--border-subtle)] pt-2.5 text-xs tabular-nums" data-clarity-mask="true">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <template x-if="Number(aiReviewDlg.header.ppn_amount || 0) > 0 && aiReviewDlg.header.tax_mode === 'EXCLUDED'">
+                      <span class="text-[var(--text-muted)]" x-text="'Subtotal ' + aiReviewDlg.items.length + ' baris: ' + formatRp(aiReviewTotalDiff.itemsTotal || 0) + ' · Pajak/PPN: ' + formatRp(aiReviewDlg.header.ppn_amount || 0)"></span>
+                    </template>
+                    <template x-if="!(Number(aiReviewDlg.header.ppn_amount || 0) > 0 && aiReviewDlg.header.tax_mode === 'EXCLUDED')">
+                      <span class="text-[var(--text-muted)]" x-text="'Jumlah ' + aiReviewDlg.items.length + ' baris: ' + formatRp(aiReviewTotalDiff.itemsTotal || 0)"></span>
+                    </template>
+                    <span class="font-extrabold text-[var(--text-primary)]" x-text="'Total Nota: ' + formatRp(aiReviewDlg.header.grand_total || 0)"></span>
+                  </div>
+                  <p class="text-[11px] text-[var(--text-muted)]" x-text="getAiHppBasisSummary()"></p>
                 </div>
 
                 <!-- Status Pelunasan Nota Tersimpan (COMPLETED) -->
@@ -7828,9 +7842,14 @@
                       </div>
                     </template>
                     <div class="flex justify-between gap-3 py-2.5">
+                      <dt class="text-[var(--text-muted)]">Pajak / PPN</dt>
+                      <dd class="text-right font-semibold tabular-nums text-[var(--text-primary)]" x-text="Number(aiReviewDlg.header.ppn_amount || 0) > 0 ? formatRp(aiReviewDlg.header.ppn_amount || 0) : 'Tanpa pajak'"></dd>
+                    </div>
+                    <div class="flex justify-between gap-3 py-2.5">
                       <dt class="text-[var(--text-muted)]">Total Nota</dt>
                       <dd class="text-right font-bold tabular-nums text-[var(--text-primary)]" x-text="formatRp(aiReviewDlg.header.grand_total || 0)"></dd>
                     </div>
+                    <div class="py-2 text-[11px] text-[var(--text-muted)] tabular-nums" x-text="getAiHppBasisSummary()"></div>
                     <template x-if="aiReviewDlg.notes">
                       <div class="space-y-1 py-2.5">
                         <dt class="text-[var(--text-muted)]">Catatan</dt>
@@ -7899,48 +7918,62 @@
                   </div>
                 </div>
 
-                <!-- Pajak / PPN -->
+                <!-- Pajak / PPN (Sederhana, Tarif Bebas) -->
                 <div class="space-y-2 border-b border-[var(--border-subtle)] pb-4">
-                  <label class="block space-y-1">
-                    <span class="font-semibold text-[var(--text-muted)]">Pajak / PPN</span>
-                    <select
-                      :value="aiReviewDlg.taxMode"
-                      :disabled="isOlahNotaReadOnly"
-                      @change="setAiTaxMode($event.target.value)"
-                      class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base font-semibold text-[var(--text-primary)] disabled:opacity-60 sm:text-xs">
-                      <option value="NONE">Tanpa PPN</option>
-                      <option value="INCLUDED">Sudah termasuk PPN (modal tetap)</option>
-                      <option value="EXCLUDED">PPN terpisah di bawah (tambah ke modal/HPP)</option>
-                    </select>
-                  </label>
-                  <div x-show="aiReviewDlg.taxMode === 'EXCLUDED' && !isOlahNotaReadOnly" class="space-y-1">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-xs font-semibold text-[var(--text-muted)]">Nominal PPN (Rp)</span>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-semibold text-[var(--text-muted)]">Pajak / PPN (Rp)</span>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        aria-label="Tarif pajak persen"
+                        :value="aiReviewDlg.header.ppn_rate_input ?? '11'"
+                        @input="sanitizeDecimalField(aiReviewDlg.header, 'ppn_rate_input', $event)"
+                        placeholder="11"
+                        class="min-h-[32px] w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 text-right text-xs tabular-nums text-[var(--text-primary)]">
+                      <span class="text-xs text-[var(--text-muted)]">%</span>
                       <button
                         type="button"
-                        @click="applyAiPpn11Percent()"
+                        @click="applyAiPpnByRate()"
                         class="text-xs font-semibold text-[var(--status-verify)] hover:underline">
-                        Hitung 11%
+                        Hitung
                       </button>
                     </div>
-                    <input
-                      type="text"
-                      inputmode="numeric"
-                      data-clarity-mask="true"
-                      :value="aiReviewDlg.header.ppn_amount_display"
-                      @input="onAiPpnAmountInput($event.target.value, $event)"
-                      placeholder="0"
-                      class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                   </div>
-                  <p x-show="aiReviewDlg.taxMode === 'EXCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'PPN Rp ' + formatAiNumericDisplay(aiReviewDlg.header.ppn_amount) + ' dibagi proporsional ke modal (HPP) tiap barang.'"></p>
-                  <p x-show="aiReviewDlg.taxMode === 'EXCLUDED' && !(Number(aiReviewDlg.header.ppn_amount || 0) > 0)" class="text-xs text-[var(--text-muted)]">
-                    Isi nominal PPN dari bagian bawah nota agar masuk ke modal.
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    data-clarity-mask="true"
+                    :value="aiReviewDlg.header.ppn_amount_display"
+                    @input="onAiPpnAmountInput($event.target.value, $event)"
+                    placeholder="0 (kosong = tanpa pajak)"
+                    class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
+                  <button
+                    type="button"
+                    x-show="getAiPpnGrandTotalDiff() > 5 && !(Number(aiReviewDlg.header.ppn_amount || 0) > 0)"
+                    @click="applyAiPpnDiffFromGrandTotal()"
+                    data-clarity-mask="true"
+                    class="text-xs font-semibold text-[var(--status-verify)] hover:underline tabular-nums"
+                    x-text="'Pakai selisih ' + formatRp(getAiPpnGrandTotalDiff()) + ' sebagai pajak'"></button>
+                  <label
+                    x-show="shouldShowAiPpnIncludedOverride()"
+                    class="flex items-center gap-2 pt-0.5 text-xs text-[var(--text-body)]">
+                    <input
+                      type="checkbox"
+                      x-model="aiReviewDlg.header.ppn_included_override"
+                      @change="onAiPpnIncludedToggle()"
+                      class="h-4 w-4 accent-[#163300]">
+                    <span>Harga baris sudah termasuk pajak ini</span>
+                  </label>
+                  <p x-show="aiReviewDlg.header.tax_mode === 'EXCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'Subtotal barang ' + formatRp(aiReviewTotalDiff.itemsTotal || 0) + ' + Pajak ' + formatRp(aiReviewDlg.header.ppn_amount || 0) + ' = ' + formatRp((aiReviewTotalDiff.itemsTotal || 0) + Number(aiReviewDlg.header.ppn_amount || 0)) + ' (dibagi proporsional ke modal tiap barang).'"></p>
+                  <p x-show="aiReviewDlg.header.tax_mode === 'INCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)]">
+                    Harga barang sudah termasuk pajak — modal tidak ditambah lagi.
                   </p>
-                  <p x-show="aiReviewDlg.taxMode === 'INCLUDED'" class="text-xs text-[var(--text-muted)]">
-                    Harga per baris sudah termasuk pajak — modal tidak ditambah PPN lagi.
+                  <p x-show="!(Number(aiReviewDlg.header.ppn_amount || 0) > 0) || aiReviewDlg.header.tax_mode === 'NONE'" class="text-xs text-[var(--text-muted)]">
+                    Tanpa pajak tambahan pada modal.
                   </p>
                   <p x-show="aiReviewDlg.taxConflict" class="border-l-2 border-amber-500 pl-2 text-xs text-amber-800">
-                    Periksa kembali pilihan PPN — hitungan nota sedikit berbeda dari total akhir.
+                    Periksa kembali nominal pajak — hitungan nota sedikit berbeda dari total akhir.
                   </p>
                 </div>
 

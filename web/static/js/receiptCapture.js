@@ -81,6 +81,53 @@ export function normalizeTaxModeChoice(raw) {
   return 'NONE';
 }
 
+export function deriveAiTaxMode(sumLines, grandTotal, ppnAmount, includedOverride = false) {
+  const ppn = Number(ppnAmount || 0);
+  if (!(ppn > 0)) return 'NONE';
+  if (includedOverride === true) return 'INCLUDED';
+  const sum = Number(sumLines || 0);
+  const grand = Number(grandTotal || 0);
+  if (grand > 0 && Math.abs(sum - grand) <= 5) return 'INCLUDED';
+  return 'EXCLUDED';
+}
+
+export function formatAiRowTaxHppNotice(item, header = {}, fmtCost = formatAiNumericDisplay) {
+  const taxMode = normalizeTaxModeChoice(header?.tax_mode);
+  const ppn = Math.max(0, Number(header?.ppn_amount || 0));
+  if (!(ppn > 0)) return '';
+  if (taxMode === 'INCLUDED') {
+    return 'Harga nota sudah termasuk pajak — HPP tidak ditambah lagi.';
+  }
+  if (taxMode !== 'EXCLUDED') return '';
+  const eff = Number(item?.effective_hpp || 0);
+  if (!(eff > 0)) return '';
+  const qty = Number(item?.qty || 0);
+  const lineNet = item?.use_line_total_for_hpp
+    ? Math.max(0, Number(item?.line_total ?? item?.line_subtotal ?? item?.subtotal ?? 0))
+    : Math.max(0, qty * Number(item?.unit_price || 0) - Math.abs(Number(item?.line_discount || 0)));
+  const rawPerUnit = qty > 0 ? Math.round((lineNet / qty) * 10000) / 10000 : Number(item?.unit_price || 0);
+  const taxPart = Math.round(Math.max(0, eff - rawPerUnit) * 10000) / 10000;
+  const unitName = String(item?.unit_name || 'PCS').trim().toUpperCase();
+  const fmt = (v) => {
+    const n = Number(v || 0);
+    if (!(n > 0)) return '0';
+    return fmtCost(n) || formatAiNumericDisplay(n) || '0';
+  };
+  return `Nota ada pajak — HPP seharusnya Rp ${fmt(eff)} / ${unitName} (harga nota Rp ${fmt(rawPerUnit)} + pajak Rp ${fmt(taxPart)})`;
+}
+
+export function formatAiHppBasisSummary(header = {}, fmtCost = formatAiNumericDisplay) {
+  const taxMode = normalizeTaxModeChoice(header?.tax_mode);
+  const ppn = Math.max(0, Number(header?.ppn_amount || 0));
+  if (taxMode === 'EXCLUDED' && ppn > 0) {
+    return `Dasar HPP: harga nota + pajak Rp ${fmtCost(ppn) || formatAiNumericDisplay(ppn)} dibagi proporsional.`;
+  }
+  if (taxMode === 'INCLUDED') {
+    return 'Dasar HPP: harga nota (sudah termasuk pajak/PPN).';
+  }
+  return 'Dasar HPP: harga nota (tanpa pajak/Non-PPN).';
+}
+
 export function formatSiblingRelayLabel(sib, fallbackIdx = 0, total = 0) {
   const idx = Number(sib?.index) > 0 ? Number(sib.index) : fallbackIdx + 1;
   const tot = Number(sib?.total) > 0 ? Number(sib.total) : total;
@@ -212,6 +259,8 @@ export function createAiReviewState() {
       items_already_gross: false,
       ppn_amount: 0,
       ppn_amount_display: '',
+      ppn_rate_input: '11',
+      ppn_included_override: false,
       discount_total: 0,
       rounding: 0,
       grand_total: 0,
@@ -1534,11 +1583,13 @@ export function createReceiptCaptureMethods(deps) {
       const rawDue = String(result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || purchase?.due_date || '').trim();
       const rawTerm = String(extraMetaObj.payment_term || extraMetaObj.term || extraMetaObj.top || (!normalizeIsoDate(rawDue) ? rawDue : '')).trim();
       const dueDate = normalizeIsoDate(rawDue);
-      const taxMode = normalizeTaxModeChoice(ext?.tax_mode || result?.tax_mode);
+      const rawTaxMode = normalizeTaxModeChoice(ext?.tax_mode || result?.tax_mode);
       const discountTotal = Math.abs(Number(ext?.discount_total ?? result?.discount_total ?? 0));
       const rounding = Number(ext?.rounding ?? result?.rounding ?? 0);
       const ppnAmount = Number(ext?.ppn_amount ?? result?.ppn_amount ?? 0);
       const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0) || Number(purchase?.total_amount ?? 0);
+      const ppnIncludedOverride = rawTaxMode === 'INCLUDED';
+      const taxMode = ppnAmount > 0 ? deriveAiTaxMode(subtotalRef, grandTotal, ppnAmount, ppnIncludedOverride) : 'NONE';
       const itemsAlreadyGross = grandTotal > 0 && Math.abs(subtotalRef - discountTotal + rounding - grandTotal) <= 50;
       const taxConflict = hardFlags.some((fl) => AI_TAX_CONFLICT_FLAGS.has(String(typeof fl === 'string' ? fl : fl?.code || '').toLowerCase()));
 
@@ -1563,6 +1614,8 @@ export function createReceiptCaptureMethods(deps) {
         items_already_gross: itemsAlreadyGross,
         ppn_amount: ppnAmount,
         ppn_amount_display: ppnAmount > 0 ? formatAiNumericDisplay(ppnAmount) : '',
+        ppn_rate_input: '11',
+        ppn_included_override: ppnIncludedOverride,
         discount_total: discountTotal,
         rounding,
         grand_total: grandTotal,
@@ -2022,8 +2075,11 @@ export function createReceiptCaptureMethods(deps) {
 
     setAiTaxMode(mode) {
       const norm = normalizeTaxModeChoice(mode);
+      if (this.aiReviewDlg?.header) {
+        this.aiReviewDlg.header.ppn_included_override = norm === 'INCLUDED';
+        this.aiReviewDlg.header.tax_mode = norm;
+      }
       this.aiReviewDlg.taxMode = norm;
-      this.aiReviewDlg.header.tax_mode = norm;
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
@@ -2041,15 +2097,54 @@ export function createReceiptCaptureMethods(deps) {
       this.markAiReviewDirty();
     },
 
-    applyAiPpn11Percent() {
+    onAiPpnIncludedToggle() {
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    applyAiPpnByRate(rawRate) {
       const d = this.aiReviewDlg;
       if (!d?.header) return;
+      const rateStr = rawRate !== undefined ? rawRate : (d.header.ppn_rate_input ?? '11');
+      const rate = parseAiNumericInput(rateStr);
       const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
-      const ppn = Math.round(itemsSub * 0.11);
+      const ppn = rate > 0 ? Math.round(itemsSub * (rate / 100)) : 0;
       d.header.ppn_amount = ppn;
       d.header.ppn_amount_display = ppn > 0 ? formatAiNumericDisplay(ppn) : '';
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
+    },
+
+    applyAiPpn11Percent() {
+      this.applyAiPpnByRate(11);
+    },
+
+    applyAiPpnDiffFromGrandTotal() {
+      const d = this.aiReviewDlg;
+      if (!d?.header) return;
+      const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
+      const diff = Math.round(Number(d.header.grand_total || 0) - itemsSub);
+      if (!(diff > 5)) return;
+      d.header.ppn_included_override = false;
+      d.header.ppn_amount = diff;
+      d.header.ppn_amount_display = formatAiNumericDisplay(diff);
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    getAiPpnGrandTotalDiff() {
+      const d = this.aiReviewDlg;
+      if (!d?.header) return 0;
+      const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
+      return Math.round(Number(d.header.grand_total || 0) - itemsSub);
+    },
+
+    shouldShowAiPpnIncludedOverride() {
+      const d = this.aiReviewDlg;
+      if (!d?.header || !(Number(d.header.ppn_amount || 0) > 0)) return false;
+      const grand = Number(d.header.grand_total || 0);
+      const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
+      return !(grand > 0) || Math.abs(itemsSub - grand) > 5;
     },
 
     applyAiPaymentTerm(days, label) {
@@ -2291,6 +2386,14 @@ export function createReceiptCaptureMethods(deps) {
       const items = d.items || [];
       const subtotalRef = items.reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
       d.header.subtotal_ref = subtotalRef;
+      const nextTaxMode = deriveAiTaxMode(
+        subtotalRef,
+        d.header?.grand_total,
+        d.header?.ppn_amount,
+        Boolean(d.header?.ppn_included_override),
+      );
+      d.header.tax_mode = nextTaxMode;
+      d.taxMode = nextTaxMode;
       for (const it of items) {
         if (forceDirty) it._hppDirty = true;
         it.effective_hpp = computeAiRowEffectiveHpp(it, d.header);
@@ -2534,6 +2637,26 @@ export function createReceiptCaptureMethods(deps) {
       }
       const parts = est.entries.map((e) => `~${fmtQty(e.approx_qty)} ${e.unit_name}`);
       return `Acuan harga jual lama → kisaran ${parts.join(' · ')} — tetap cek fisik`;
+    },
+
+    getAiRowBaseUnitName(row) {
+      if (Array.isArray(row?.units)) {
+        const activeBase = row.units.find((u) => u?.is_base && String(u?.unit || '').trim());
+        if (activeBase) return String(activeBase.unit).trim().toUpperCase();
+      }
+      const prod = this.getAiRowCatalogProduct?.(row);
+      if (prod?.base_unit) return String(prod.base_unit).trim().toUpperCase();
+      if (row?.unit_options?.[0]?.unit_name) return String(row.unit_options[0].unit_name).trim().toUpperCase();
+      return 'PCS';
+    },
+
+    getAiRowTaxHppNotice(row) {
+      const fmt = typeof this.formatCostInput === 'function' ? this.formatCostInput : formatAiNumericDisplay;
+      return formatAiRowTaxHppNotice(row, this.aiReviewDlg?.header, fmt);
+    },
+
+    getAiHppBasisSummary() {
+      return formatAiHppBasisSummary(this.aiReviewDlg?.header, formatAiNumericDisplay);
     },
 
     formatAiRowEffectiveHppSummary(row) {

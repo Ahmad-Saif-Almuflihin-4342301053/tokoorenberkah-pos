@@ -3071,7 +3071,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3162,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3187,7 +3187,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227j');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227k');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3280,7 +3280,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3289,7 +3289,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
   assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
 
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227j');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227k');
   const app = createPosApp();
   app.role = 'OWNER';
   app.dataSource = 'api';
@@ -3442,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3483,7 +3483,7 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
   assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'));
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
 
   // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
   const draft = {
@@ -3702,7 +3702,7 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     createReceiptCaptureMethods,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227j');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
   const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
 
   // 1. Hidrasi nama asli nota (raw_item_name/raw_name) tidak jatuh ke 'Baris baru' & jaga urutan asli
@@ -3776,23 +3776,22 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
 
 test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-satuan katalog', async () => {
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('app.css?v=20261227j') && html.includes('app.js?v=20261227j'), 'Cache-buster ?v=20261227j harus aktif');
+  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'), 'Cache-buster ?v=20261227k harus aktif');
 
   const {
     createReceiptCaptureMethods,
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     estimateCatalogUnitConversions,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227j');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
 
-  // (A) 3 label PPN baru + input Nominal PPN (Rp) + Hitung 11%
+  // (A) Input Pajak / PPN sederhana tanpa dropdown 3 opsi + tarif bebas %
   const dlgStart = html.indexOf('x-ref="aiReviewDialog"');
   const dlgEnd = html.indexOf('</dialog>', dlgStart);
   const dlgSlice = html.slice(dlgStart, dlgEnd);
-  assert.ok(dlgSlice.includes('<option value="NONE">Tanpa PPN</option>'));
-  assert.ok(dlgSlice.includes('<option value="INCLUDED">Sudah termasuk PPN (modal tetap)</option>'));
-  assert.ok(dlgSlice.includes('<option value="EXCLUDED">PPN terpisah di bawah (tambah ke modal/HPP)</option>'));
-  assert.ok(dlgSlice.includes('Nominal PPN (Rp)') && dlgSlice.includes('Hitung 11%'));
+  assert.ok(!dlgSlice.includes('<option value="EXCLUDED">'), 'Dropdown 3 opsi PPN lama harus sudah diganti');
+  assert.ok(dlgSlice.includes('Pajak / PPN (Rp)') && dlgSlice.includes('applyAiPpnByRate()'));
+  assert.ok(dlgSlice.includes('Pakai selisih') && dlgSlice.includes('Harga baris sudah termasuk pajak ini'));
 
   const methods = createReceiptCaptureMethods({});
   const ppnCtx = {
@@ -3818,6 +3817,7 @@ test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-sat
   ppnCtx.recalcAllAiRowsHpp = methods.recalcAllAiRowsHpp.bind(ppnCtx);
   ppnCtx.setAiTaxMode = methods.setAiTaxMode.bind(ppnCtx);
   ppnCtx.onAiPpnAmountInput = methods.onAiPpnAmountInput.bind(ppnCtx);
+  ppnCtx.applyAiPpnByRate = methods.applyAiPpnByRate.bind(ppnCtx);
   ppnCtx.applyAiPpn11Percent = methods.applyAiPpn11Percent.bind(ppnCtx);
 
   ppnCtx.setAiTaxMode('EXCLUDED');
@@ -3935,7 +3935,7 @@ test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-sat
 });
 
 test('Global numeric sanitizer: sanitizeDecimalText, sanitizeIntegerText & audit prototype.html', async () => {
-  const { sanitizeDecimalText, sanitizeIntegerText } = await import('../../web/static/js/app.js?v=20261227j');
+  const { sanitizeDecimalText, sanitizeIntegerText } = await import('../../web/static/js/app.js?v=20261227k');
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
 
   // sanitizeDecimalText
@@ -3962,4 +3962,102 @@ test('Global numeric sanitizer: sanitizeDecimalText, sanitizeIntegerText & audit
     html.includes("@input=\"sanitizeDecimalField(opnameCounts[item.id], 'counted_qty', $event)\""),
     'Input blind count opname wajib memakai sanitizeDecimalField'
   );
+});
+
+test('Olah Nota F3c: deriveAiTaxMode, tarif pajak bebas satu-arah, Dasar HPP & mini fixes', async () => {
+  const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const {
+    deriveAiTaxMode,
+    formatAiRowTaxHppNotice,
+    formatAiHppBasisSummary,
+    createReceiptCaptureMethods,
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
+
+  // 1) deriveAiTaxMode
+  assert.equal(deriveAiTaxMode(100000, 111000, 0, false), 'NONE');
+  assert.equal(deriveAiTaxMode(100000, 100000, 11000, false), 'INCLUDED');
+  assert.equal(deriveAiTaxMode(100000, 100004, 11000, false), 'INCLUDED');
+  assert.equal(deriveAiTaxMode(100000, 111000, 11000, false), 'EXCLUDED');
+  assert.equal(deriveAiTaxMode(100000, 0, 11000, false), 'EXCLUDED');
+  assert.equal(deriveAiTaxMode(100000, 111000, 11000, true), 'INCLUDED');
+
+  // 2) Kalkulator tarif bebas (12,4%) + satu-arah (tidak menimpa unit_price/line_total)
+  const methods = createReceiptCaptureMethods({});
+  const ctx = {
+    aiReviewDlg: {
+      taxMode: 'NONE',
+      dirty: false,
+      header: {
+        tax_mode: 'NONE',
+        items_already_gross: false,
+        ppn_amount: 0,
+        ppn_amount_display: '',
+        ppn_rate_input: '12,4',
+        ppn_included_override: false,
+        grand_total: 112400,
+        subtotal_ref: 100000,
+      },
+      items: [
+        {
+          _key: 'r1',
+          unit_name: 'PCS',
+          qty: 10,
+          unit_price: 10000,
+          line_total: 100000,
+          line_discount: 0,
+          effective_hpp: 10000,
+          _hppDirty: false,
+          units: [{ unit: 'PAK', is_base: true, conversion: '1', retail_price: '0' }],
+        },
+      ],
+    },
+    markAiReviewDirty() { this.aiReviewDlg.dirty = true; },
+  };
+  ctx.recalcAllAiRowsHpp = methods.recalcAllAiRowsHpp.bind(ctx);
+  ctx.applyAiPpnByRate = methods.applyAiPpnByRate.bind(ctx);
+  ctx.getAiRowBaseUnitName = methods.getAiRowBaseUnitName.bind(ctx);
+
+  ctx.applyAiPpnByRate();
+  assert.equal(ctx.aiReviewDlg.header.ppn_amount, 12400);
+  assert.equal(ctx.aiReviewDlg.header.tax_mode, 'EXCLUDED');
+  assert.equal(ctx.aiReviewDlg.items[0].effective_hpp, 11240);
+  // Satu-arah: input user tidak ditimpa
+  assert.equal(ctx.aiReviewDlg.items[0].unit_price, 10000);
+  assert.equal(ctx.aiReviewDlg.items[0].line_total, 100000);
+
+  // 3) Pemberitahuan HPP pajak & Dasar HPP
+  const noticeExcl = formatAiRowTaxHppNotice(ctx.aiReviewDlg.items[0], ctx.aiReviewDlg.header);
+  assert.ok(noticeExcl.includes('Nota ada pajak — HPP seharusnya Rp 11.240 / PCS'));
+  assert.ok(noticeExcl.includes('harga nota Rp 10.000 + pajak Rp 1.240'));
+
+  const noticeIncl = formatAiRowTaxHppNotice(ctx.aiReviewDlg.items[0], { tax_mode: 'INCLUDED', ppn_amount: 12400 });
+  assert.equal(noticeIncl, 'Harga nota sudah termasuk pajak — HPP tidak ditambah lagi.');
+
+  assert.equal(
+    formatAiHppBasisSummary({ tax_mode: 'EXCLUDED', ppn_amount: 12400 }),
+    'Dasar HPP: harga nota + pajak Rp 12.400 dibagi proporsional.'
+  );
+  assert.equal(
+    formatAiHppBasisSummary({ tax_mode: 'INCLUDED', ppn_amount: 12400 }),
+    'Dasar HPP: harga nota (sudah termasuk pajak/PPN).'
+  );
+  assert.equal(
+    formatAiHppBasisSummary({ tax_mode: 'NONE', ppn_amount: 0 }),
+    'Dasar HPP: harga nota (tanpa pajak/Non-PPN).'
+  );
+
+  // 4) Mini fix: label satuan dasar mengikuti radio (•) Dasar aktif
+  assert.equal(ctx.getAiRowBaseUnitName(ctx.aiReviewDlg.items[0]), 'PAK');
+
+  // 5) Static checks prototype.html: COMPLETED summary, Laba guard, teaser di atas input
+  const dlgStart = html.indexOf('x-ref="aiReviewDialog"');
+  const dlgEnd = html.indexOf('</dialog>', dlgStart);
+  const dlgSlice = html.slice(dlgStart, dlgEnd);
+  assert.ok(dlgSlice.includes("Subtotal ' + aiReviewDlg.items.length + ' baris:"));
+  assert.ok(dlgSlice.includes('getAiHppBasisSummary()'));
+  assert.ok(dlgSlice.includes("Number(String(u.retail_price ?? '0').replace(/[^0-9]/g, '') || 0) > 0 && getAiRowUnitLiveMargin(row, u) !== null"));
+  assert.ok(dlgSlice.includes('getAiRowBaseUnitName(row)'));
+  const teaserIdx = dlgSlice.indexOf('formatAiRowConversionTeaser(row)');
+  const convInputIdx = dlgSlice.indexOf("sanitizeDecimalField(row, 'unit_conversion', $event)");
+  assert.ok(teaserIdx > 0 && convInputIdx > teaserIdx, 'Teaser konversi harus berada di atas input');
 });
