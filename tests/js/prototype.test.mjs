@@ -3071,7 +3071,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227f') && html.includes('app.js?v=20261227f'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3162,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
+  assert.ok(html.includes('app.css?v=20261227f') && html.includes('app.js?v=20261227f'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3280,7 +3280,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
+  assert.ok(html.includes('app.css?v=20261227f') && html.includes('app.js?v=20261227f'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3442,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
+  assert.ok(html.includes('app.css?v=20261227f') && html.includes('app.js?v=20261227f'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3483,7 +3483,7 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
   assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
-  assert.ok(html.includes('app.css?v=20261227e') && html.includes('app.js?v=20261227e'));
+  assert.ok(html.includes('app.css?v=20261227f') && html.includes('app.js?v=20261227f'));
 
   // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
   const draft = {
@@ -3569,4 +3569,127 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.equal(catalogRefreshed, true, 'Katalog harus di-refresh setelah commit sukses');
   assert.equal(ctx._productsEtag, '');
   assert.equal(openedNextId, 'pur-2', 'Simpan & Lanjut harus membuka sibling berikutnya');
+});
+
+test('Patch F3c Final: Daftar Nota, Olah Nota COMPLETED/Draft, 5 Guard UI Lapis 1, Cek Cepat & Edit Barang Desktop', async () => {
+  const {
+    computeAiReviewTotalDiff,
+    countNewCatalogProductsInAiReview,
+    findPotentialDuplicatePurchase,
+    formatAiCommitErrorMessage,
+    createReceiptCaptureMethods,
+  } = await import('../../web/static/js/receiptCapture.js');
+  const { groupPartyPurchasesByDate } = await import('../../web/static/js/app.js');
+
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+
+  // 1. Daftar Nota Level 2: tanpa tombol Baca Nota (AI), pakai 'nota' bukan 'sesi', tanpa jam 16:00, subtotal harian
+  const lvl2Start = html.indexOf('<!-- LEVEL 2: Daftar Nota');
+  const lvl2Slice = lvl2Start >= 0 ? html.slice(lvl2Start, lvl2Start + 15000) : '';
+  assert.ok(!lvl2Slice.includes('triggerPurchaseAiExtract'), 'Level 2 daftar nota tidak boleh punya tombol Baca Nota (AI)');
+  assert.ok(!lvl2Slice.includes("' sesi"), 'Level 2 tidak boleh pakai istilah sesi');
+  assert.ok(!lvl2Slice.includes('_timeLabel'), 'Level 2 tidak boleh menampilkan jam import palsu');
+  assert.ok(lvl2Slice.includes('dg.totalAmount'), 'Header grup tanggal Level 2 harus menampilkan subtotal harian');
+
+  const dateGroups = groupPartyPurchasesByDate([
+    { id: 'p1', purchase_date: '2026-12-18', total_amount: 1450000, created_at: '2026-12-18T09:00:00Z' },
+    { id: 'p2', purchase_date: '2026-12-18', total_amount: 395000, created_at: '2026-12-18T09:00:00Z' },
+  ]);
+  assert.equal(dateGroups.length, 1);
+  assert.equal(dateGroups[0].totalAmount, 1845000);
+  assert.equal(dateGroups[0].purchases[0]._timeLabel, '');
+
+  // 2. Olah Nota COMPLETED: hidrasi total_amount & items, infoEditing=false, read-only polos, Tandai Lunas & Batalkan Lunas, due_date
+  assert.ok(html.includes('Tandai Lunas'), 'Olah Nota COMPLETED belum lunas harus punya tombol Tandai Lunas');
+  assert.ok(html.includes('Batalkan Lunas'), 'Olah Nota COMPLETED lunas harus punya Batalkan Lunas');
+  assert.ok(html.includes('Catatan arsip tersimpan (rincian barang tidak dicatat)'), 'Empty state arsip COMPLETED harus polos');
+  assert.ok(html.includes('Jatuh Tempo'), 'Ringkasan read-only COMPLETED harus menampilkan due_date bila ada');
+
+  let patchedCalls = [];
+  const methods = createReceiptCaptureMethods({
+    apiClient: {
+      updatePurchase: async (id, payload) => {
+        patchedCalls.push({ id, payload });
+        return { id, ...payload };
+      },
+      deletePurchasePhoto: async () => ({}),
+      triggerPurchaseExtraction: async () => ({ extraction: { status: 'QUEUED' } }),
+    },
+    normalizeRotationDeg: (d) => d,
+    compressImageFile: async () => ({}),
+    toLocalDateKey: () => '2026-12-27',
+  });
+
+  const hydratedCompleted = methods._hydrateAiReviewFromExtraction.call(
+    { suppliers: [], products: [] },
+    {
+      id: 'pur-done',
+      status: 'COMPLETED',
+      total_amount: 1450000,
+      supplier_name: 'CV. Cahaya Gemilang',
+      purchase_date: '2026-12-18',
+      due_date: '2026-12-30',
+      payment_status: 'UNPAID',
+      notes: 'Tempo 14 hari',
+      items: [{ product_id: 'prod-1', product_name: 'Gula Pasir', unit_name: 'KG', qty: 10, unit_cost: 15000 }],
+    },
+    {}
+  );
+  assert.equal(hydratedCompleted.header.grand_total, 1450000, 'Nominal COMPLETED tidak boleh Rp 0');
+  assert.equal(hydratedCompleted.items.length, 1, 'Items COMPLETED harus terhidrasi dari purchase.items');
+  assert.equal(hydratedCompleted.infoEditing, false, 'infoEditing awal harus false');
+  assert.equal(hydratedCompleted.header.due_date, '2026-12-30');
+
+  // Pelunasan & Batal Lunas
+  const payCtx = {
+    dataSource: 'api',
+    purchases: [{ id: 'pur-done', payment_status: 'UNPAID', notes: '' }],
+    aiReviewDlg: { ...hydratedCompleted, purchaseId: 'pur-done', paymentStatus: 'UNPAID', markPaidNote: 'Transfer BCA' },
+    _upsertPurchaseLocal() {},
+    pushToast() {},
+  };
+  await methods.submitAiReviewMarkPaid.call(payCtx);
+  assert.equal(payCtx.aiReviewDlg.paymentStatus, 'PAID');
+  assert.equal(patchedCalls[0].payload.payment_status, 'PAID');
+  await methods.submitAiReviewMarkUnpaid.call(payCtx);
+  assert.equal(payCtx.aiReviewDlg.paymentStatus, 'UNPAID');
+  assert.equal(patchedCalls[1].payload.payment_status, 'UNPAID');
+
+  // 3. Draft: + Tambah Foto & Hapus Foto + 5 Guard UI Lapis 1
+  assert.ok(html.includes('+ Tambah Foto'), 'Draft panel foto harus punya + Tambah Foto');
+  assert.ok(html.includes('Hapus Foto'), 'Draft panel foto harus punya Hapus Foto');
+  assert.ok(html.includes('Ini foto terakhir — nota akan tersimpan tanpa bukti foto'), 'Peringatan hapus foto terakhir harus ada');
+
+  const diffRes = computeAiReviewTotalDiff({ grand_total: 100000 }, [{ qty: 2, unit_price: 45000, line_discount: 0 }]);
+  assert.equal(diffRes.diff, 10000);
+  assert.equal(countNewCatalogProductsInAiReview([{ product_id: '' }, { product_id: 'p1' }, { product_id: '' }]), 2);
+
+  const dup = findPotentialDuplicatePurchase(
+    [{ id: 'p-old', supplier_id: 'sup-1', supplier_name: 'CV. Kantja', purchase_date: '2026-12-18', total_amount: 395000, invoice_no: '' }],
+    { purchaseId: 'p-new', supplier_id: 'sup-1', supplier_name: 'CV. Kantja', purchase_date: '2026-12-18', total_amount: 395000 }
+  );
+  assert.ok(dup && dup.id === 'p-old', 'Harus mendeteksi nota kembar tanpa nomor');
+
+  const extractCtx = {
+    isOlahNotaReadOnly: false,
+    isPurchaseAiBusy: () => false,
+    aiReviewDlg: { purchaseId: 'p-new', items: [{ raw_name: 'Item 1' }], dirty: true, confirmExtractOpen: false, headerMenuOpen: false },
+    confirmAiReviewExtract: () => { throw new Error('Should ask confirmation first'); },
+  };
+  methods.requestAiReviewExtract.call(extractCtx);
+  assert.equal(extractCtx.aiReviewDlg.confirmExtractOpen, true, 'Baca Nota (AI) ulang harus minta konfirmasi bila sudah ada isian');
+
+  assert.match(formatAiCommitErrorMessage({ status: 409 }), /admin lain/i, 'Error 409 harus memakai bahasa toko');
+
+  // 4. quickCheckDialog (+ Grosir adalah <button type="button">) & editProductDialog desktop (productFormUnitMargin)
+  const qcStart = html.indexOf('x-ref="quickCheckDialog"');
+  const qcEnd = html.indexOf('</dialog>', qcStart);
+  const qcSlice = html.slice(qcStart, qcEnd);
+  assert.match(qcSlice, /<button[^>]*type="button"[^>]*>\s*<\/button>|<button[^>]*type="button"[^>]*grosir_open[^>]*>/i);
+
+  const epStart = html.indexOf('x-ref="editProductDialog"');
+  const epEnd = html.indexOf('</dialog>', epStart);
+  const epSlice = html.slice(epStart, epEnd);
+  assert.ok(epSlice.includes('productFormUnitMargin(editProductForm, u)'), 'editProductDialog desktop harus menampilkan Modal & Laba via productFormUnitMargin');
 });

@@ -155,6 +155,15 @@ export function createAiReviewState() {
     dirty: false,
     confirmDiscardOpen: false,
     confirmCommitOpen: false,
+    confirmExtractOpen: false,
+    confirmDeletePhotoOpen: false,
+    uploadingPhoto: false,
+    deletingPhoto: false,
+    markPaidOpen: false,
+    markPaidNote: '',
+    confirmUnpaidOpen: false,
+    updatingPayment: false,
+    notes: '',
     error: '',
     fieldErrors: {},
     activeTab: 'items',
@@ -247,17 +256,63 @@ export function computeAiRowEffectiveHpp(item, header = {}) {
   return Math.round(baseUnitNet * 100) / 100;
 }
 
+export function computeAiReviewTotalDiff(header, items) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return { total: 0, itemsTotal: 0, diff: 0 };
+  const total = Number(header?.grand_total || 0);
+  if (total <= 0) return { total: 0, itemsTotal: 0, diff: 0 };
+  const itemsTotal = list.reduce((sum, it) => {
+    const qty = Number(it?.qty || 0);
+    const price = Number(it?.unit_price || 0);
+    const disc = Math.abs(Number(it?.line_discount || 0));
+    return sum + Math.max(0, qty * price - disc);
+  }, 0);
+  const diff = Math.round(total - itemsTotal);
+  return { total, itemsTotal: Math.round(itemsTotal), diff };
+}
+
+export function countNewCatalogProductsInAiReview(items) {
+  const list = Array.isArray(items) ? items : [];
+  return list.filter((it) => it && !String(it.product_id || '').trim()).length;
+}
+
+export function findPotentialDuplicatePurchase(purchases, candidate) {
+  const list = Array.isArray(purchases) ? purchases : [];
+  if (!candidate) return null;
+  const selfId = String(candidate.purchaseId || candidate.id || '').trim();
+  const candDate = String(candidate.purchase_date || '').trim();
+  const candTotal = Number(candidate.total_amount || 0);
+  if (!candDate || candTotal <= 0) return null;
+  const normSup = (v) => String(v || '').toLowerCase().replace(/^(pt\.?|cv\.?|ud\.?|toko)\s+/i, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const candSupId = String(candidate.supplier_id || '').trim();
+  const candSupNorm = normSup(candidate.supplier_name || candidate.supplier_query || '');
+  if (!candSupId && !candSupNorm) return null;
+
+  for (const p of list) {
+    if (!p || String(p.id || '').trim() === selfId) continue;
+    const pDate = String(p.purchase_date || '').trim();
+    const pTotal = Number(p.total_amount || 0);
+    if (pDate !== candDate || pTotal <= 0 || Math.abs(pTotal - candTotal) > 1) continue;
+    const pSupId = String(p.supplier_id || '').trim();
+    const pSupNorm = normSup(p.supplier_name || '');
+    const sameSupplier = (candSupId && pSupId && candSupId === pSupId)
+      || (candSupNorm && pSupNorm && candSupNorm === pSupNorm);
+    if (sameSupplier) return p;
+  }
+  return null;
+}
+
 export function formatAiCommitErrorMessage(err) {
   const code = String(err?.code || '').trim();
   const status = Number(err?.status) || 0;
-  if (code === 'purchase_already_committed') {
-    return 'Nota ini sudah disimpan sebelumnya dan tidak bisa diubah lagi.';
-  }
   if (code === 'unit_has_customer_prices') {
     return 'Satuan masih dipakai harga kontrak pelanggan dan tidak bisa dihapus. Pertahankan satuan lama sebagai satuan sekunder.';
   }
   if (code === 'product_in_active_opname') {
     return 'Satuan dasar belum bisa diubah karena barang sedang masuk sesi opname aktif.';
+  }
+  if (code === 'purchase_already_committed' || status === 409) {
+    return 'Nota ini sudah disimpan oleh admin lain. Tutup lalu muat ulang daftar nota.';
   }
   if (status === 403) {
     return 'Akses simpan nota khusus Owner atau Manager.';
@@ -1305,7 +1360,18 @@ export function createReceiptCaptureMethods(deps) {
           value: value == null ? '' : String(value),
         }));
 
-      const rawItems = Array.isArray(result?.items) ? result.items : [];
+      const rawItems = Array.isArray(result?.items) && result.items.length > 0
+        ? result.items
+        : (Array.isArray(purchase?.items) ? purchase.items.map((pi) => ({
+            product_id: pi?.product_id || '',
+            matched_product_name: pi?.product_name || '',
+            raw_name: pi?.product_name || pi?.raw_name || pi?.name || '',
+            unit_name: pi?.unit_name || 'PCS',
+            qty: Number(pi?.qty || 0),
+            unit_price: Number(pi?.unit_cost ?? pi?.unit_price ?? 0),
+            line_discount: 0,
+            note: pi?.notes || '',
+          })) : []);
       const backendEffectiveItems = Array.isArray(ext?.effective_items) ? ext.effective_items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
         const q = Number(it?.qty || 0);
@@ -1314,7 +1380,7 @@ export function createReceiptCaptureMethods(deps) {
         return sum + Math.max(0, q * pr - d);
       }, 0);
 
-      const detectedSupplierName = String(result?.supplier_name || result?.supplier || '').trim();
+      const detectedSupplierName = String(result?.supplier_name || result?.supplier || purchase?.supplier_name || '').trim();
       let resolvedSupplierId = purchase?.supplier_id || '';
       let resolvedSupplierQuery = '';
       if (resolvedSupplierId) {
@@ -1351,7 +1417,7 @@ export function createReceiptCaptureMethods(deps) {
       const discountTotal = Math.abs(Number(ext?.discount_total ?? result?.discount_total ?? 0));
       const rounding = Number(ext?.rounding ?? result?.rounding ?? 0);
       const ppnAmount = Number(ext?.ppn_amount ?? result?.ppn_amount ?? 0);
-      const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0);
+      const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0) || Number(purchase?.total_amount ?? 0);
       const itemsAlreadyGross = grandTotal > 0 && Math.abs(subtotalRef - discountTotal + rounding - grandTotal) <= 50;
       const taxConflict = hardFlags.some((fl) => AI_TAX_CONFLICT_FLAGS.has(String(typeof fl === 'string' ? fl : fl?.code || '').toLowerCase()));
 
@@ -1468,6 +1534,7 @@ export function createReceiptCaptureMethods(deps) {
         taxConflict,
         affectStock: intentMode === 'NEW',
         updateHppMaster: intentMode === 'NEW',
+        notes: String(purchase?.notes || ''),
         header,
         items,
       };
@@ -1486,6 +1553,181 @@ export function createReceiptCaptureMethods(deps) {
 
     get olahNotaNextSibling() {
       return getNextSiblingPurchase(this.aiReviewDlg?.siblings, this.aiReviewDlg?.purchaseId);
+    },
+
+    get aiReviewTotalDiff() {
+      return computeAiReviewTotalDiff(this.aiReviewDlg?.header, this.aiReviewDlg?.items);
+    },
+
+    get aiReviewNewProductCount() {
+      return countNewCatalogProductsInAiReview(this.aiReviewDlg?.items);
+    },
+
+    get aiReviewDuplicateWarning() {
+      const d = this.aiReviewDlg;
+      if (!d) return null;
+      return findPotentialDuplicatePurchase(this.purchases, {
+        purchaseId: d.purchaseId,
+        supplier_id: d.header?.supplier_id,
+        supplier_name: d.header?.supplier_query || d.header?.supplier_name,
+        purchase_date: d.header?.purchase_date,
+        total_amount: d.header?.grand_total,
+      });
+    },
+
+    requestAiReviewExtract() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || this.isPurchaseAiBusy(d.purchaseId)) return;
+      d.headerMenuOpen = false;
+      if ((Array.isArray(d.items) && d.items.length > 0) || d.dirty) {
+        d.confirmExtractOpen = true;
+        return;
+      }
+      return this.confirmAiReviewExtract();
+    },
+
+    cancelAiReviewExtract() {
+      if (this.aiReviewDlg) this.aiReviewDlg.confirmExtractOpen = false;
+    },
+
+    confirmAiReviewExtract() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId) return;
+      d.confirmExtractOpen = false;
+      return this.triggerPurchaseAiExtract(d.purchaseId);
+    },
+
+    async addPhotosToAiReview(files) {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || d.uploadingPhoto) return;
+      const list = Array.from(files || []).filter(Boolean);
+      if (list.length === 0) return;
+      d.uploadingPhoto = true;
+      d.error = '';
+      try {
+        for (const file of list) {
+          const compressed = await compressReceiptImageToWebp(file);
+          if (this.dataSource === 'api' && typeof apiClient.addPurchasePhoto === 'function') {
+            const fd = new FormData();
+            fd.append('photo', compressed, compressed.name || 'nota.webp');
+            const res = await apiClient.addPurchasePhoto(d.purchaseId, fd);
+            const photo = res?.photo || res;
+            if (photo && photo.photo_url) {
+              d.photos = [...(d.photos || []), photo];
+              d.activePhotoIndex = d.photos.length - 1;
+              d.photoZoom = 1;
+            }
+          }
+        }
+        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        if (p) {
+          p.photos = [...(d.photos || [])];
+          p.photo_count = d.photos.length;
+        }
+        this.pushToast('Foto nota ditambahkan');
+      } catch (err) {
+        d.error = err?.message || 'Gagal mengunggah foto nota.';
+      } finally {
+        d.uploadingPhoto = false;
+      }
+    },
+
+    requestDeleteAiReviewPhoto() {
+      const d = this.aiReviewDlg;
+      if (!d || this.isOlahNotaReadOnly || !d.photos?.length) return;
+      d.confirmDeletePhotoOpen = true;
+    },
+
+    cancelDeleteAiReviewPhoto() {
+      if (this.aiReviewDlg) this.aiReviewDlg.confirmDeletePhotoOpen = false;
+    },
+
+    async confirmDeleteAiReviewPhoto() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || d.deletingPhoto) return;
+      const idx = Math.max(0, Number(d.activePhotoIndex) || 0);
+      const photo = d.photos?.[idx];
+      if (!photo) {
+        d.confirmDeletePhotoOpen = false;
+        return;
+      }
+      d.deletingPhoto = true;
+      d.error = '';
+      try {
+        if (this.dataSource === 'api' && photo.id && typeof apiClient.deletePurchasePhoto === 'function') {
+          await apiClient.deletePurchasePhoto(d.purchaseId, photo.id);
+        }
+        const nextPhotos = (d.photos || []).filter((_, i) => i !== idx);
+        d.photos = nextPhotos;
+        d.activePhotoIndex = Math.max(0, Math.min(idx, nextPhotos.length - 1));
+        d.photoZoom = 1;
+        d.confirmDeletePhotoOpen = false;
+        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        if (p) {
+          p.photos = [...nextPhotos];
+          p.photo_count = nextPhotos.length;
+        }
+        this.pushToast('Foto nota dihapus');
+      } catch (err) {
+        d.error = err?.message || 'Gagal menghapus foto nota.';
+      } finally {
+        d.deletingPhoto = false;
+      }
+    },
+
+    async submitAiReviewMarkPaid() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || d.updatingPayment) return;
+      d.updatingPayment = true;
+      d.error = '';
+      try {
+        const extraNote = String(d.markPaidNote || '').trim();
+        const mergedNotes = extraNote
+          ? (d.notes ? `${d.notes}\nPelunasan: ${extraNote}` : `Pelunasan: ${extraNote}`)
+          : (d.notes || '');
+        const payload = { payment_status: 'PAID', notes: mergedNotes };
+        const updated = this.dataSource === 'api'
+          ? await apiClient.updatePurchase(d.purchaseId, payload)
+          : { id: d.purchaseId, ...payload };
+        if (updated && updated.id) this._upsertPurchaseLocal(updated);
+        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        if (p) {
+          p.payment_status = 'PAID';
+          p.notes = mergedNotes;
+        }
+        d.paymentStatus = 'PAID';
+        d.notes = mergedNotes;
+        d.markPaidOpen = false;
+        d.markPaidNote = '';
+        this.pushToast('Nota ditandai Lunas');
+      } catch (err) {
+        d.error = err?.message || 'Gagal menandai nota lunas.';
+      } finally {
+        d.updatingPayment = false;
+      }
+    },
+
+    async submitAiReviewMarkUnpaid() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || d.updatingPayment) return;
+      d.updatingPayment = true;
+      d.error = '';
+      try {
+        const payload = { payment_status: 'UNPAID' };
+        const updated = this.dataSource === 'api'
+          ? await apiClient.updatePurchase(d.purchaseId, payload)
+          : { id: d.purchaseId, ...payload };
+        if (updated && updated.id) this._upsertPurchaseLocal(updated);
+        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        if (p) p.payment_status = 'UNPAID';
+        d.paymentStatus = 'UNPAID';
+        d.confirmUnpaidOpen = false;
+        this.pushToast('Status Lunas dibatalkan');
+      } catch (err) {
+        d.error = err?.message || 'Gagal membatalkan status lunas.';
+      } finally {
+        d.updatingPayment = false;
+      }
     },
 
     formatSiblingRelayLabel(sib, idx = 0, total = 0) {

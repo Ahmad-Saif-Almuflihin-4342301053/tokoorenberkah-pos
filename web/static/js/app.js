@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227e';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261227f';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261227e';
+} from './receiptCapture.js?v=20261227f';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2008,7 +2008,7 @@ export function groupPartyPurchasesByDate(purchases, opts = {}) {
     if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
     buckets.get(bucketKey).push({
       ...p,
-      _timeLabel: purchaseFormatTimeWib(p.created_at),
+      _timeLabel: '',
       _photoCount: purchasePhotoCount(p),
       _firstPhoto: (Array.isArray(p.photos) && p.photos[0]) || null,
     });
@@ -2032,9 +2032,11 @@ export function groupPartyPurchasesByDate(purchases, opts = {}) {
       if (tb) return 1;
       return String(b.id || '').localeCompare(String(a.id || ''));
     });
+    const totalAmount = items.reduce((sum, item) => sum + (Number(item?.total_amount) || 0), 0);
     return {
       dateKey,
       dateLabel: dateKey === 'Tanggal belum diisi' ? dateKey : (formatShortDate(`${dateKey}T00:00:00`) || dateKey),
+      totalAmount,
       purchases: items,
     };
   });
