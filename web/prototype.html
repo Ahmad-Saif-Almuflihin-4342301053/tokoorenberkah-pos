@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227k">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261227l">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227k"></script>
+  <script type="module" src="./static/js/app.js?v=20261227l"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7119,7 +7119,16 @@
             <div class="text-sm font-extrabold tabular-nums text-[var(--text-primary)] leading-tight" x-text="formatRp(aiReviewDlg.header.grand_total || 0)"></div>
           </div>
           <template x-if="isOlahNotaReadOnly">
-            <span class="text-xs font-semibold text-[var(--text-muted)]" x-text="'Tersimpan' + (aiReviewDlg.committedAt ? ' · ' + formatIndonesianDateShort(aiReviewDlg.committedAt) : '')"></span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-[var(--text-muted)]" x-text="'Tersimpan' + (aiReviewDlg.committedAt ? ' · ' + formatIndonesianDateShort(aiReviewDlg.committedAt) : '')"></span>
+              <button
+                type="button"
+                x-show="canReopenCurrentPurchase"
+                @click="requestReopenPurchase()"
+                class="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+                Buka Ulang
+              </button>
+            </div>
           </template>
           <template x-if="!isOlahNotaReadOnly && olahNotaNextSibling">
             <button
@@ -7159,6 +7168,59 @@
               </button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Konfirmasi Buka Ulang Nota ke Draft (Inline, Default Polos) -->
+      <div
+        x-show="aiReviewDlg.reopenConfirmOpen"
+        class="shrink-0 space-y-2.5 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 text-xs text-[var(--text-primary)]">
+        <p class="leading-relaxed text-[var(--text-body)]">
+          Buka ulang nota ke Draft untuk koreksi harga, pajak, atau barang. Stok ditarik sementara bila belum terjual; status bayar tetap terjaga.
+        </p>
+        <div class="space-y-1">
+          <label for="ai-reopen-reason-input" class="block text-[11px] font-semibold text-[var(--text-muted)]">Alasan buka ulang (wajib, min. 3 karakter)</label>
+          <input
+            id="ai-reopen-reason-input"
+            type="text"
+            x-model="aiReviewDlg.reopenReason"
+            :disabled="aiReviewDlg.reopenSubmitting"
+            @keydown.enter.prevent="submitReopenPurchase()"
+            placeholder="mis. Koreksi PPN Rp 148.676 belum masuk"
+            class="min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs text-[var(--text-primary)] disabled:opacity-50">
+        </div>
+        <div
+          x-show="aiReviewDlg.reopenError"
+          data-clarity-mask="true"
+          class="space-y-1.5 border-l-2 border-[var(--status-unpaid)] pl-2.5 text-xs text-[var(--text-primary)]">
+          <p class="font-semibold text-[var(--status-unpaid)]" x-text="aiReviewDlg.reopenError"></p>
+          <template x-if="aiReviewDlg.reopenUsedDetails && aiReviewDlg.reopenUsedDetails.length > 0">
+            <div class="space-y-1 text-[11px] text-[var(--text-body)]">
+              <ul class="list-disc space-y-0.5 pl-4">
+                <template x-for="(det, di) in aiReviewDlg.reopenUsedDetails" :key="(det.batch_id || di)">
+                  <li x-text="(det.product_name || det.batch_code || 'Batch') + (det.reason ? ' — ' + det.reason : '') + (det.remaining_qty != null && det.initial_qty != null ? ' (sisa ' + det.remaining_qty + '/' + det.initial_qty + ')' : '')"></li>
+                </template>
+              </ul>
+              <p class="font-medium text-[var(--text-muted)]">Koreksi modal lewat Barang → Edit Barang → Stok &amp; Batch</p>
+            </div>
+          </template>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            @click="cancelReopenPurchase()"
+            :disabled="aiReviewDlg.reopenSubmitting"
+            class="min-h-[36px] rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3.5 font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+            Batal
+          </button>
+          <button
+            type="button"
+            @click="submitReopenPurchase()"
+            :disabled="aiReviewDlg.reopenSubmitting"
+            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-4 font-bold text-[var(--canvas-surface)] hover:opacity-90 disabled:opacity-50">
+            <span x-show="aiReviewDlg.reopenSubmitting" class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+            <span x-text="aiReviewDlg.reopenSubmitting ? 'Membuka...' : 'Ya, Buka Ulang'"></span>
+          </button>
         </div>
       </div>
 
@@ -7849,7 +7911,7 @@
                       <dt class="text-[var(--text-muted)]">Total Nota</dt>
                       <dd class="text-right font-bold tabular-nums text-[var(--text-primary)]" x-text="formatRp(aiReviewDlg.header.grand_total || 0)"></dd>
                     </div>
-                    <div class="py-2 text-[11px] text-[var(--text-muted)] tabular-nums" x-text="getAiHppBasisSummary()"></div>
+                    <div class="py-2 text-[11px] text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="getAiHppBasisSummary()"></div>
                     <template x-if="aiReviewDlg.notes">
                       <div class="space-y-1 py-2.5">
                         <dt class="text-[var(--text-muted)]">Catatan</dt>

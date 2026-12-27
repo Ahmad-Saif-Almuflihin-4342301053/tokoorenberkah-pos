@@ -116,7 +116,7 @@ export function formatAiRowTaxHppNotice(item, header = {}, fmtCost = formatAiNum
   return `Nota ada pajak — HPP seharusnya Rp ${fmt(eff)} / ${unitName} (harga nota Rp ${fmt(rawPerUnit)} + pajak Rp ${fmt(taxPart)})`;
 }
 
-export function formatAiHppBasisSummary(header = {}, fmtCost = formatAiNumericDisplay) {
+export function formatAiHppBasisSummary(header = {}, fmtCost = formatAiNumericDisplay, opts = {}) {
   const taxMode = normalizeTaxModeChoice(header?.tax_mode);
   const ppn = Math.max(0, Number(header?.ppn_amount || 0));
   if (taxMode === 'EXCLUDED' && ppn > 0) {
@@ -124,6 +124,12 @@ export function formatAiHppBasisSummary(header = {}, fmtCost = formatAiNumericDi
   }
   if (taxMode === 'INCLUDED') {
     return 'Dasar HPP: harga nota (sudah termasuk pajak/PPN).';
+  }
+  const grandTotal = Number(header?.grand_total || 0);
+  const sumLines = opts?.sumLines != null ? Number(opts.sumLines) : Number(header?.subtotal_ref || 0);
+  if (grandTotal > 0 && sumLines > 0 && Math.abs(grandTotal - sumLines) > 5) {
+    const diff = Math.round(Math.abs(grandTotal - sumLines));
+    return `Dasar HPP: harga nota (belum ada rincian pajak — ada selisih Rp ${fmtCost(diff) || formatAiNumericDisplay(diff)} terhadap Total Nota; cek pajak/ongkir/diskon).`;
   }
   return 'Dasar HPP: harga nota (tanpa pajak/Non-PPN).';
 }
@@ -204,6 +210,11 @@ export function createAiReviewState() {
     confirmCommitOpen: false,
     confirmExtractOpen: false,
     confirmDeletePhotoOpen: false,
+    reopenConfirmOpen: false,
+    reopenReason: '',
+    reopenSubmitting: false,
+    reopenError: '',
+    reopenUsedDetails: [],
     uploadingPhoto: false,
     deletingPhoto: false,
     markPaidOpen: false,
@@ -485,6 +496,8 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
 
   const dueDate = normalizeIsoDate(d?.header?.due_date);
   const purchaseDate = normalizeIsoDate(d?.header?.purchase_date) || nowDateKey;
+  const taxMode = normalizeTaxModeChoice(d?.header?.tax_mode);
+  const ppnAmount = Math.max(0, Math.round(Number(d?.header?.ppn_amount || 0)));
 
   const payload = {
     applied_extraction_id: d?.extractionId || undefined,
@@ -496,6 +509,8 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
     accounting_role: isReference ? 'REFERENCE_ONLY' : 'PRIMARY',
     affect_stock: isNew,
     update_hpp: isNew,
+    tax_mode: taxMode,
+    ppn_amount: ppnAmount,
     extra_metadata: extraMetadata,
     items: (d?.items || []).map((it) => {
       const convNum = parseAiNumericInput(it?.unit_conversion);
@@ -1583,13 +1598,25 @@ export function createReceiptCaptureMethods(deps) {
       const rawDue = String(result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || purchase?.due_date || '').trim();
       const rawTerm = String(extraMetaObj.payment_term || extraMetaObj.term || extraMetaObj.top || (!normalizeIsoDate(rawDue) ? rawDue : '')).trim();
       const dueDate = normalizeIsoDate(rawDue);
-      const rawTaxMode = normalizeTaxModeChoice(ext?.tax_mode || result?.tax_mode);
+      const purchaseMeta = purchase?.extra_metadata && typeof purchase.extra_metadata === 'object'
+        ? purchase.extra_metadata
+        : {};
+      const hasPurchaseMetaTaxMode = purchaseMeta.tax_mode !== undefined && purchaseMeta.tax_mode !== null && String(purchaseMeta.tax_mode).trim() !== '';
+      const hasPurchaseMetaPpn = purchaseMeta.ppn_amount !== undefined && purchaseMeta.ppn_amount !== null;
+      const rawTaxMode = normalizeTaxModeChoice(
+        hasPurchaseMetaTaxMode ? purchaseMeta.tax_mode : (ext?.tax_mode || result?.tax_mode)
+      );
       const discountTotal = Math.abs(Number(ext?.discount_total ?? result?.discount_total ?? 0));
       const rounding = Number(ext?.rounding ?? result?.rounding ?? 0);
-      const ppnAmount = Number(ext?.ppn_amount ?? result?.ppn_amount ?? 0);
+      const ppnAmount = Math.max(
+        0,
+        Number(hasPurchaseMetaPpn ? purchaseMeta.ppn_amount : (ext?.ppn_amount ?? result?.ppn_amount ?? 0))
+      );
       const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0) || Number(purchase?.total_amount ?? 0);
       const ppnIncludedOverride = rawTaxMode === 'INCLUDED';
-      const taxMode = ppnAmount > 0 ? deriveAiTaxMode(subtotalRef, grandTotal, ppnAmount, ppnIncludedOverride) : 'NONE';
+      const taxMode = ppnAmount > 0
+        ? deriveAiTaxMode(subtotalRef, grandTotal, ppnAmount, ppnIncludedOverride)
+        : (ppnIncludedOverride ? 'INCLUDED' : 'NONE');
       const itemsAlreadyGross = grandTotal > 0 && Math.abs(subtotalRef - discountTotal + rounding - grandTotal) <= 50;
       const taxConflict = hardFlags.some((fl) => AI_TAX_CONFLICT_FLAGS.has(String(typeof fl === 'string' ? fl : fl?.code || '').toLowerCase()));
 
@@ -1734,6 +1761,14 @@ export function createReceiptCaptureMethods(deps) {
       const d = this.aiReviewDlg;
       if (!d) return false;
       return String(d.purchaseStatus || '').toUpperCase() === 'COMPLETED' || Boolean(d.committedAt);
+    },
+
+    get canReopenCurrentPurchase() {
+      const d = this.aiReviewDlg;
+      if (!d || !this.isOlahNotaReadOnly) return false;
+      if (!d.purchaseId || this.dataSource !== 'api') return false;
+      const role = String(this.role || this.apiUser?.role || '').toUpperCase();
+      return role === 'OWNER' || role === 'MANAGER';
     },
 
     get olahNotaInfoSummary() {
@@ -2018,6 +2053,11 @@ export function createReceiptCaptureMethods(deps) {
           infoEditing: false,
           itemFilter: 'all',
           activeItemKey: '',
+          reopenConfirmOpen: false,
+          reopenReason: '',
+          reopenSubmitting: false,
+          reopenError: '',
+          reopenUsedDetails: [],
         };
       } catch (err) {
         this.aiReviewDlg.loading = false;
@@ -2030,6 +2070,10 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     closeAiReview(force = false) {
+      if (!force && this.aiReviewDlg?.reopenConfirmOpen) {
+        this.cancelReopenPurchase();
+        return;
+      }
       if (!force && this.aiReviewDlg?.dirty && !this.aiReviewDlg?.committing) {
         this.aiReviewDlg.confirmDiscardOpen = true;
         return;
@@ -2063,6 +2107,72 @@ export function createReceiptCaptureMethods(deps) {
 
     cancelCommitAiReview() {
       if (this.aiReviewDlg) this.aiReviewDlg.confirmCommitOpen = false;
+    },
+
+    requestReopenPurchase() {
+      const d = this.aiReviewDlg;
+      if (!d || !this.canReopenCurrentPurchase || d.reopenSubmitting) return;
+      d.reopenConfirmOpen = true;
+      d.reopenReason = '';
+      d.reopenError = '';
+      d.reopenUsedDetails = [];
+    },
+
+    cancelReopenPurchase() {
+      const d = this.aiReviewDlg;
+      if (!d || d.reopenSubmitting) return;
+      d.reopenConfirmOpen = false;
+      d.reopenReason = '';
+      d.reopenError = '';
+      d.reopenUsedDetails = [];
+    },
+
+    async submitReopenPurchase() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || d.reopenSubmitting) return;
+      const reason = String(d.reopenReason || '').trim();
+      if (reason.length < 3) {
+        d.reopenError = 'Alasan buka ulang minimal 3 karakter.';
+        d.reopenUsedDetails = [];
+        return;
+      }
+      d.reopenSubmitting = true;
+      d.reopenError = '';
+      d.reopenUsedDetails = [];
+      try {
+        const res = await apiClient.reopenPurchase(d.purchaseId, reason);
+        const updated = res?.purchase || null;
+        if (updated && updated.id) {
+          this._upsertPurchaseLocal(updated);
+        }
+        const rolledBack = Number(res?.rolled_back_batches || 0);
+        if (rolledBack > 0 && this.dataSource === 'api' && typeof this.syncApiCatalogAndCustomers === 'function') {
+          this._productsEtag = '';
+          await this.syncApiCatalogAndCustomers();
+        }
+        await this.openAiReviewForPurchase(updated || d.purchaseId);
+        const msg = rolledBack > 0
+          ? `Nota dibuka ulang ke Draft (${rolledBack} batch stok ditarik sementara).`
+          : 'Nota dibuka ulang ke Draft.';
+        this.pushToast?.(msg);
+      } catch (err) {
+        const code = String(err?.code || '').toLowerCase();
+        if (code === 'purchase_batch_already_used' || err?.status === 409) {
+          const details = Array.isArray(err?.details) ? err.details : [];
+          d.reopenUsedDetails = details;
+          if (code === 'purchase_not_completed') {
+            d.reopenError = err?.message || 'Nota ini tidak lagi berstatus tersimpan (COMPLETED).';
+          } else if (code === 'purchase_batch_already_used') {
+            d.reopenError = 'Sebagian batch dari nota ini sudah terpakai/berubah sehingga tidak bisa dibuka ulang.';
+          } else {
+            d.reopenError = err?.message || 'Nota tidak dapat dibuka ulang saat ini.';
+          }
+        } else {
+          d.reopenError = err?.message || 'Gagal membuka ulang nota.';
+        }
+      } finally {
+        if (this.aiReviewDlg) this.aiReviewDlg.reopenSubmitting = false;
+      }
     },
 
     setAiIntentMode(mode) {
@@ -2656,7 +2766,9 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     getAiHppBasisSummary() {
-      return formatAiHppBasisSummary(this.aiReviewDlg?.header, formatAiNumericDisplay);
+      return formatAiHppBasisSummary(this.aiReviewDlg?.header, formatAiNumericDisplay, {
+        sumLines: this.aiReviewTotalDiff?.itemsTotal,
+      });
     },
 
     formatAiRowEffectiveHppSummary(row) {

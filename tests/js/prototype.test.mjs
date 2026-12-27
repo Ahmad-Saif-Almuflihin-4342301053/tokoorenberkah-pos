@@ -2776,7 +2776,7 @@ test('Nota Pengeluaran: pure helpers for labels, party grouping, search, filter,
 
 test('Nota Pengeluaran HTML: uses human label and omits WebP jargon in kulakan tab', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   assert.ok(html.includes('Nota Pengeluaran'));
   const start = html.indexOf("activeTab === 'kulakan'");
   assert.ok(start >= 0);
@@ -2827,7 +2827,7 @@ test('Layar 5 buildPhotoPatchPayload only includes defined keys', () => {
 
 test('Layar 5 HTML: receiptViewerDialog exists, masks sensitive data, and avoids jargon', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   const start = html.indexOf('x-ref="receiptViewerDialog"');
   assert.ok(start >= 0, 'receiptViewerDialog must exist');
   const end = html.indexOf('</dialog>', start);
@@ -3064,14 +3064,14 @@ test('Sesi B: helper tanggal TOP dan arsip lama', async () => {
 
 test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target="_blank" struk, serta guard dirty & reset antrean Back LIFO', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   assert.ok(!html.includes('photoLightboxDialog'), 'photoLightboxDialog duplikat harus dihapus');
   assert.ok(!html.includes('target="_blank" rel="noopener noreferrer" @click.stop class="rounded-full bg-[var(--canvas-subtle)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--status-verify)] hover:underline">Lihat Struk</a>'), 'Link Lihat Struk target="_blank" harus diganti');
   assert.ok(!/<a[^>]*receiptLinkURL[^>]*target="_blank"/.test(html), 'Tidak boleh ada <a target="_blank"> untuk receiptLinkURL yang tertinggal');
   assert.ok(html.includes('openBatchReceiptViewer(row.b, editProductForm.name)'), 'Edit Barang Tab Batch harus memanggil viewer tunggal');
   assert.ok(html.includes("resetQuickCheckState()"), 'quickCheckDialog @close harus mereset state antrean');
   assert.ok(html.includes('receiptViewerDlg.readonly'), 'receiptViewerDialog harus mendukung mode readonly');
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'), 'Cache-buster ?v= harus dinaikkan');
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'), 'Cache-buster ?v= harus dinaikkan');
 
   const { createReceiptCaptureMethods, createReceiptViewerState } = await import('../../web/static/js/receiptCapture.js');
   const opened = [];
@@ -3151,7 +3151,7 @@ test('Sesi F1: viewer foto tunggal readonly, tanpa photoLightboxDialog & target=
 
 test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F1, source & error 409/403', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   const qcMatch = html.match(/<dialog x-ref="quickCheckDialog"[\s\S]*?<\/dialog>/);
   assert.ok(qcMatch, 'quickCheckDialog harus ada');
   const qcHtml = qcMatch[0];
@@ -3162,7 +3162,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.ok(qcHtml.includes('setBaseUnitRow(quickCheck, idx)'), 'Radio satuan dasar harus reuse setBaseUnitRow');
   assert.ok(qcHtml.includes('wholesaleTotalPreview(u)'), 'Pratinjau grosir harus reuse wholesaleTotalPreview');
   assert.ok(!qcHtml.includes('bg-amber-') && !qcHtml.includes('bg-rose-'), 'Tidak boleh ada pill/badge warna dekoratif baru');
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'));
 
   // (a) HPP 4 desimal tidak terpotong Math.round
   assert.equal(roundCost4(10210.33334), 10210.3333);
@@ -3187,7 +3187,7 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
   assert.match(formatQuickEditErrorMessage({ status: 403, code: 'forbidden' }), /Owner atau Manager/i);
 
   // (b) source kontekstual & (d) openPhotoViewer dipanggil dari Lihat Nota
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227k');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227l');
   const app = createPosApp();
   const openedViewers = [];
   app.openPhotoViewer = (opts) => { openedViewers.push(opts); return true; };
@@ -3273,14 +3273,14 @@ test('Sesi F2: quickCheckDialog multi-satuan, HPP 4 desimal, bukti nota viewer F
 
 test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukti nota viewer F1, error 409/403 & invarian batch', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   const apMatch = html.match(/<dialog x-ref="addProductDialog"[\s\S]*?<\/dialog>/);
   const epMatch = html.match(/<dialog x-ref="editProductDialog"[\s\S]*?<\/dialog>/);
   assert.ok(apMatch && epMatch, 'addProductDialog dan editProductDialog harus ada');
   const apHtml = apMatch[0];
   const epHtml = epMatch[0];
 
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'));
   assert.ok(apHtml.includes('inputmode="decimal"') && apHtml.includes('data-clarity-mask="true"'), 'ap-cost harus desimal & masked');
   assert.ok(apHtml.includes('productFormUnitMargin(addProductForm, u)'), 'addProductDialog harus reuse productFormUnitMargin');
   assert.ok(epHtml.includes('Bukti nota terakhir') && epHtml.includes('openEditProductReceiptViewer()'), 'editProductDialog harus punya strip Bukti nota terakhir + Lihat Nota');
@@ -3289,7 +3289,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
   assert.ok(epHtml.includes('data-clarity-mask="true"'), 'HPP/modal/nota editProductDialog harus di-mask');
   assert.ok(epHtml.includes('Batch habis'), 'Lipatan Batch habis harus tetap utuh');
 
-  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227k');
+  const { apiClient: liveApi } = await import('../../web/static/js/api.js?v=20261227l');
   const app = createPosApp();
   app.role = 'OWNER';
   app.dataSource = 'api';
@@ -3380,7 +3380,7 @@ test('Sesi F2b: addProductDialog & editProductDialog presisi HPP 4 desimal, bukt
 
 test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris tenang, bar estafet Nota 1/N & mode read-only COMPLETED', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   const {
     formatSiblingRelayLabel,
     getNextSiblingPurchase,
@@ -3442,7 +3442,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
   assert.equal(ctx.aiReviewDlg.confirmDiscardOpen, true);
 
   // (d) & (e) Cek statis HTML: split button, 1 tombol pisah, Info 1 baris tenang, read-only, clarity mask
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'));
   assert.ok(html.includes('openManualOlahNota()'), 'Split button dropdown harus punya Catat Manual -> Olah Nota');
   assert.ok(html.includes('@click="openAiReviewForPurchase(p)"'), 'Klik baris nota harus langsung membuka Olah Nota');
   const aiMatch = html.match(/<dialog[\s\S]*?x-ref="aiReviewDialog"[\s\S]*?<\/dialog>/);
@@ -3461,7 +3461,7 @@ test('Sesi F3a: daftar nota split button, kerangka Olah Nota 40:60, Info 1 baris
 
 test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, error 409, estafet Simpan & Lanjut, pensiun dialog kembar', async () => {
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
   const {
     buildAiCommitPayload,
     formatAiCommitErrorMessage,
@@ -3483,7 +3483,7 @@ test('Sesi F3b: Olah Nota atomik B2, combobox tanpa pil/+ Baru, multi-satuan, er
   assert.ok(/boleh kosong dulu — masuk Cek Cepat/i.test(aiHtml), 'Keterangan Q1 retail_price=0 harus ada');
   assert.ok(aiHtml.includes('Arsip lama — stok tetap aman'), 'Keterangan mode arsip lama harus ada');
   assert.ok(aiHtml.includes('data-clarity-mask="true"'), 'Total Bayar Baris/Modal harus di-mask');
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'));
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'));
 
   // (b) Payload commit atomik B2: barang baru inline + multi-satuan + HPP 4 desimal + retail_price=0
   const draft = {
@@ -3582,7 +3582,7 @@ test('Patch F3c Final: Daftar Nota, Olah Nota COMPLETED/Draft, 5 Guard UI Lapis 
   const { groupPartyPurchasesByDate } = await import('../../web/static/js/app.js');
 
   const { readFileSync } = await import('node:fs');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
 
   // 1. Daftar Nota Level 2: tanpa tombol Baca Nota (AI), pakai 'nota' bukan 'sesi', tanpa jam 16:00, subtotal harian
   const lvl2Start = html.indexOf('<!-- LEVEL 2: Daftar Nota');
@@ -3702,8 +3702,8 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     createReceiptCaptureMethods,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
-  const html = readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227l');
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
 
   // 1. Hidrasi nama asli nota (raw_item_name/raw_name) tidak jatuh ke 'Baris baru' & jaga urutan asli
   const methods = createReceiptCaptureMethods({
@@ -3776,14 +3776,14 @@ test('Patch F3c-4bug: judul baris raw_item_name & urutan, subtotal baris pojok k
 
 test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-satuan katalog', async () => {
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('app.css?v=20261227k') && html.includes('app.js?v=20261227k'), 'Cache-buster ?v=20261227k harus aktif');
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'), 'Cache-buster ?v=20261227l harus aktif');
 
   const {
     createReceiptCaptureMethods,
     computeAiReviewTotalDiff,
     buildAiCommitPayload,
     estimateCatalogUnitConversions,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227l');
 
   // (A) Input Pajak / PPN sederhana tanpa dropdown 3 opsi + tarif bebas %
   const dlgStart = html.indexOf('x-ref="aiReviewDialog"');
@@ -3829,10 +3829,11 @@ test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-sat
   const diffRes = computeAiReviewTotalDiff(ppnCtx.aiReviewDlg.header, ppnCtx.aiReviewDlg.items);
   assert.equal(diffRes.diff, 0);
 
-  // Anti-double-PPN di payload commit (unit_cost sudah 1.110.000, tanpa field ppn_amount terpisah)
+  // R1/R2: unit_cost tetap 1.110.000 (anti-double-PPN); tax_mode & ppn_amount hanya disimpan ke extra_metadata di backend
   const commitPayload = buildAiCommitPayload(ppnCtx.aiReviewDlg, '2026-12-27');
   assert.equal(commitPayload.items[0].unit_cost, 1110000);
-  assert.equal(commitPayload.ppn_amount, undefined);
+  assert.equal(commitPayload.tax_mode, 'EXCLUDED');
+  assert.equal(commitPayload.ppn_amount, 110000);
 
   // (B) Produk tertaut multi-satuan (BUNGKUS + PAK isi 10)
   const prod = {
@@ -3935,7 +3936,7 @@ test('Sesi F3c-final: PPN terpisah + Nominal PPN + Hitung 11% & teaser multi-sat
 });
 
 test('Global numeric sanitizer: sanitizeDecimalText, sanitizeIntegerText & audit prototype.html', async () => {
-  const { sanitizeDecimalText, sanitizeIntegerText } = await import('../../web/static/js/app.js?v=20261227k');
+  const { sanitizeDecimalText, sanitizeIntegerText } = await import('../../web/static/js/app.js?v=20261227l');
   const html = fs.readFileSync(new URL('../../web/prototype.html', import.meta.url), 'utf8');
 
   // sanitizeDecimalText
@@ -3971,7 +3972,7 @@ test('Olah Nota F3c: deriveAiTaxMode, tarif pajak bebas satu-arah, Dasar HPP & m
     formatAiRowTaxHppNotice,
     formatAiHppBasisSummary,
     createReceiptCaptureMethods,
-  } = await import('../../web/static/js/receiptCapture.js?v=20261227k');
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227l');
 
   // 1) deriveAiTaxMode
   assert.equal(deriveAiTaxMode(100000, 111000, 0, false), 'NONE');
@@ -4060,4 +4061,207 @@ test('Olah Nota F3c: deriveAiTaxMode, tarif pajak bebas satu-arah, Dasar HPP & m
   const teaserIdx = dlgSlice.indexOf('formatAiRowConversionTeaser(row)');
   const convInputIdx = dlgSlice.indexOf("sanitizeDecimalField(row, 'unit_conversion', $event)");
   assert.ok(teaserIdx > 0 && convInputIdx > teaserIdx, 'Teaser konversi harus berada di atas input');
+});
+
+test('reopen purchase R2: apiClient.reopenPurchase, tax_mode/ppn_amount payload & fallback, selisih jujur, dan alur submitReopenPurchase', async () => {
+  const { apiClient: liveApi, ApiError } = await import('../../web/static/js/api.js?v=20261227l');
+  const {
+    buildAiCommitPayload,
+    formatAiHppBasisSummary,
+    createAiReviewState,
+    createReceiptCaptureMethods,
+  } = await import('../../web/static/js/receiptCapture.js?v=20261227l');
+
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'web/prototype.html'), 'utf8');
+  assert.ok(html.includes('app.css?v=20261227l') && html.includes('app.js?v=20261227l'), 'Cache-buster ?v=20261227l harus aktif');
+  assert.ok(html.includes('Buka Ulang') && html.includes('reopenConfirmOpen'), 'UI Buka Ulang inline harus ada di prototype.html');
+  assert.ok(html.includes('Koreksi modal lewat Barang'), 'Petunjuk koreksi modal harus ada pada blok error batch terpakai');
+
+  // 1) apiClient.reopenPurchase: POST + credentials same-origin + preserve code/details on 409
+  const origFetch = globalThis.fetch;
+  try {
+    let seenUrl = '';
+    let seenOpts = null;
+    globalThis.fetch = async (url, opts) => {
+      seenUrl = url;
+      seenOpts = opts;
+      return new Response(
+        JSON.stringify({ purchase: { id: 'p-1', status: 'DRAFT' }, rolled_back_batches: 2, rolled_back_qty: 10 }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+    const okRes = await liveApi.reopenPurchase('p/1', 'Koreksi PPN');
+    assert.equal(seenUrl, '/api/v1/purchases/p%2F1/reopen');
+    assert.equal(seenOpts.method, 'POST');
+    assert.equal(seenOpts.credentials, 'same-origin');
+    assert.deepEqual(JSON.parse(seenOpts.body), { reason: 'Koreksi PPN' });
+    assert.equal(okRes.rolled_back_batches, 2);
+
+    const usedDetails = [
+      { batch_id: 'b-1', batch_code: 'B01', product_id: 'pr-1', product_name: 'Minyak 1L', reason: 'terjual sebagian', initial_qty: 10, remaining_qty: 6 },
+    ];
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ error: 'purchase_batch_already_used', message: 'Batch sudah terpakai', details: usedDetails }),
+      { status: 409, headers: { 'content-type': 'application/json' } }
+    );
+    let caught = null;
+    try {
+      await liveApi.reopenPurchase('p-1', 'Koreksi PPN');
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof ApiError);
+    assert.equal(caught.status, 409);
+    assert.equal(caught.code, 'purchase_batch_already_used');
+    assert.deepEqual(caught.details, usedDetails);
+
+    // 2) buildAiCommitPayload mengirim tax_mode & ppn_amount
+    const payload = buildAiCommitPayload({
+      purchaseId: 'p-1',
+      extractionId: 'ext-1',
+      intentMode: 'NEW',
+      header: {
+        supplier_id: 'sup-1',
+        invoice_no: '202612-SOK0165',
+        purchase_date: '2026-12-20',
+        tax_mode: 'EXCLUDED',
+        ppn_amount: 148676,
+      },
+      items: [],
+    }, '2026-12-27');
+    assert.equal(payload.tax_mode, 'EXCLUDED');
+    assert.equal(payload.ppn_amount, 148676);
+
+    // 3) formatAiHppBasisSummary: selisih jujur saat COMPLETED tanpa pajak tapi grandTotal !== sumLines
+    assert.equal(
+      formatAiHppBasisSummary({ tax_mode: 'NONE', ppn_amount: 0, grand_total: 1500000 }, undefined, { sumLines: 1351324 }),
+      'Dasar HPP: harga nota (belum ada rincian pajak — ada selisih Rp 148.676 terhadap Total Nota; cek pajak/ongkir/diskon).'
+    );
+    assert.equal(
+      formatAiHppBasisSummary({ tax_mode: 'NONE', ppn_amount: 0, grand_total: 100000 }, undefined, { sumLines: 100000 }),
+      'Dasar HPP: harga nota (tanpa pajak/Non-PPN).'
+    );
+
+    // 4) Hidrasi openAiReviewForPurchase fallback ke purchase.extra_metadata.tax_mode & ppn_amount saat ext kosong
+    const methods = createReceiptCaptureMethods({
+      apiClient: liveApi,
+      toLocalDateKey: () => '2026-12-27',
+    });
+    const makeCtx = (overrides = {}) => {
+      const ctx = {
+        dataSource: 'api',
+        role: 'OWNER',
+        purchases: [],
+        suppliers: [],
+        products: [],
+        aiExtractionsByPurchaseId: {},
+        aiReviewDlg: createAiReviewState(),
+        openDialog() {},
+        closeDialog() {},
+        _upsertPurchaseLocal(p) {
+          const i = this.purchases.findIndex((r) => r && r.id === p.id);
+          if (i >= 0) this.purchases[i] = p;
+          else this.purchases.push(p);
+        },
+        pushToast(msg) { this._toasts.push(msg); },
+        _toasts: [],
+        _refreshedCatalog: 0,
+        _productsEtag: 'etag-1',
+        async syncApiCatalogAndCustomers() { this._refreshedCatalog += 1; },
+        ...overrides,
+      };
+      for (const [k, desc] of Object.entries(Object.getOwnPropertyDescriptors(methods))) {
+        Object.defineProperty(ctx, k, desc);
+      }
+      return ctx;
+    };
+
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/extraction')) {
+        return new Response(JSON.stringify({ extraction: null }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (String(url).endsWith('/purchases/p-legacy')) {
+        return new Response(JSON.stringify({
+          id: 'p-legacy',
+          status: 'COMPLETED',
+          committed_at: '2026-12-20T00:00:00Z',
+          total_amount: 1500000,
+          extra_metadata: { tax_mode: 'EXCLUDED', ppn_amount: 148676 },
+          items: [],
+          photos: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+
+    const hydrateCtx = makeCtx({
+      purchases: [{
+        id: 'p-legacy',
+        status: 'COMPLETED',
+        committed_at: '2026-12-20T00:00:00Z',
+        total_amount: 1500000,
+        extra_metadata: { tax_mode: 'EXCLUDED', ppn_amount: 148676 },
+        items: [],
+        photos: [],
+      }],
+    });
+    await hydrateCtx.openAiReviewForPurchase('p-legacy');
+    assert.equal(hydrateCtx.aiReviewDlg.header.tax_mode, 'EXCLUDED');
+    assert.equal(hydrateCtx.aiReviewDlg.header.ppn_amount, 148676);
+    assert.equal(hydrateCtx.canReopenCurrentPurchase, true);
+
+    hydrateCtx.role = 'STAFF';
+    assert.equal(hydrateCtx.canReopenCurrentPurchase, false);
+
+    // 5) submitReopenPurchase: tolak reason < 3
+    const reopenCtx = makeCtx({
+      role: 'MANAGER',
+      purchases: [{ id: 'p-r', status: 'COMPLETED', committed_at: '2026-12-20T00:00:00Z', photos: [] }],
+    });
+    reopenCtx.aiReviewDlg = {
+      ...createAiReviewState(),
+      open: true,
+      purchaseId: 'p-r',
+      purchaseStatus: 'COMPLETED',
+      committedAt: '2026-12-20T00:00:00Z',
+    };
+    reopenCtx.requestReopenPurchase();
+    reopenCtx.aiReviewDlg.reopenReason = 'ab';
+    await reopenCtx.submitReopenPurchase();
+    assert.ok(reopenCtx.aiReviewDlg.reopenError.includes('minimal 3 karakter'));
+
+    // 6) submitReopenPurchase: tampilkan details saat 409 purchase_batch_already_used
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ error: 'purchase_batch_already_used', message: 'Batch terpakai', details: usedDetails }),
+      { status: 409, headers: { 'content-type': 'application/json' } }
+    );
+    reopenCtx.aiReviewDlg.reopenReason = 'Koreksi PPN Rp 148.676';
+    await reopenCtx.submitReopenPurchase();
+    assert.ok(reopenCtx.aiReviewDlg.reopenError.length > 0);
+    assert.deepEqual(reopenCtx.aiReviewDlg.reopenUsedDetails, usedDetails);
+
+    // 7) submitReopenPurchase: 200 OK dengan rolled_back_batches > 0 -> pindah Draft + refresh katalog
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).endsWith('/reopen') && opts?.method === 'POST') {
+        return new Response(JSON.stringify({
+          purchase: { id: 'p-r', status: 'DRAFT', committed_at: null, payment_status: 'PAID', photos: [] },
+          rolled_back_batches: 3,
+          rolled_back_qty: 12,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (String(url).includes('/extraction')) {
+        return new Response(JSON.stringify({ extraction: null }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ id: 'p-r', status: 'DRAFT', committed_at: null, payment_status: 'PAID', photos: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    await reopenCtx.submitReopenPurchase();
+    assert.equal(reopenCtx.aiReviewDlg.purchaseStatus, 'DRAFT');
+    assert.equal(reopenCtx.isOlahNotaReadOnly, false);
+    assert.equal(reopenCtx.aiReviewDlg.reopenConfirmOpen, false);
+    assert.equal(reopenCtx._refreshedCatalog, 1);
+    assert.equal(reopenCtx._productsEtag, '');
+    assert.ok(reopenCtx._toasts.some((t) => t.includes('3 batch')));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
