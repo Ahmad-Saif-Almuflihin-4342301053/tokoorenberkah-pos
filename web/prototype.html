@@ -7056,8 +7056,9 @@
             x-ref="viewerSupplierSearchInput"
             :value="receiptViewerDlg.supplierQuery"
             @input="receiptViewerDlg.supplierQuery = $event.target.value"
+            @keydown.enter.prevent="if (receiptViewerDlg.supplierQuery.trim() && !viewerSupplierExactMatch && !receiptViewerDlg.supplierCreating) createViewerSupplierFromQuery()"
             placeholder="Cari atau ketik nama PT baru..."
-            class="mb-2 w-full rounded-xl border border-white/15 bg-[#0b0d0a] px-3 py-2 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none">
+            class="mb-2 w-full rounded-xl border border-white/15 bg-[#0b0d0a] px-3 py-2 text-base text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none sm:text-xs">
           <div class="min-h-0 flex-1 overflow-y-auto">
             <button
               type="button"
@@ -7080,7 +7081,7 @@
               @click="createViewerSupplierFromQuery()"
               :disabled="receiptViewerDlg.supplierCreating"
               class="mt-1 flex w-full items-center rounded-lg bg-[#9FE870]/15 px-2.5 py-2 text-left font-semibold text-[#9FE870] hover:bg-[#9FE870]/25 disabled:opacity-50"
-              x-text="'+ Buat "' + receiptViewerDlg.supplierQuery.trim() + '"'"></button>
+              x-text="'+ Buat ' + receiptViewerDlg.supplierQuery.trim()"></button>
           </div>
         </div>
       </div>
