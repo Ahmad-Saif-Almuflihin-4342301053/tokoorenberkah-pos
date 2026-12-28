@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestAutoSplit_SeparateDrafts(t *testing.T) {
@@ -398,6 +400,44 @@ func TestAutoSplit_HardeningEdgeCases(t *testing.T) {
 		cat3, stock3 := resolveSplitExpenseAndStock("NOTA_BELI", ExpenseBarang, true)
 		if cat3 != ExpenseBarang || !stock3 {
 			t.Fatalf("NOTA_BELI expected BARANG/true, got %s/%v", cat3, stock3)
+		}
+	})
+}
+
+func TestAutoSplit_ExplicitParentSupplierInheritance(t *testing.T) {
+	parentSupID := pgtype.UUID{Bytes: [16]byte{0xAA, 0xBB}, Valid: true}
+
+	t.Run("explicit parent supplier inherited when child OCR supplier_name is empty", func(t *testing.T) {
+		got := resolveSplitChildFallbackSupplier(parentSupID, "")
+		if !got.Valid || got != parentSupID {
+			t.Fatalf("expected parent supplier %v to be inherited, got %v", parentSupID, got)
+		}
+		gotWS := resolveSplitChildFallbackSupplier(parentSupID, "   \t\n ")
+		if !gotWS.Valid || gotWS != parentSupID {
+			t.Fatalf("expected parent supplier %v to be inherited for whitespace OCR name, got %v", parentSupID, gotWS)
+		}
+	})
+
+	t.Run("no parent supplier keeps empty OCR supplier as NULL (NEEDS_SUPPLIER)", func(t *testing.T) {
+		got := resolveSplitChildFallbackSupplier(pgtype.UUID{}, "")
+		if got.Valid {
+			t.Fatalf("expected invalid/NULL UUID when parent has no supplier, got %v", got)
+		}
+	})
+
+	t.Run("non-empty child OCR supplier does not blindly inherit parent supplier", func(t *testing.T) {
+		got := resolveSplitChildFallbackSupplier(parentSupID, "CV BERKAH LAIN")
+		if got.Valid {
+			t.Fatalf("expected invalid/NULL fallback so OCR name resolves independently, got %v", got)
+		}
+		if shouldInheritParentSupplierByName("PT. SRIKANDI KENCANA UNGGUL", "CV BERKAH LAIN") {
+			t.Fatalf("expected different supplier name not to inherit parent supplier")
+		}
+	})
+
+	t.Run("non-empty child OCR supplier matching parent normalized name still inherits", func(t *testing.T) {
+		if !shouldInheritParentSupplierByName("PT. SRIKANDI KENCANA UNGGUL", "PT SRIKANDI KENCANA UNGGUL") {
+			t.Fatalf("expected normalized matching supplier name to inherit parent supplier")
 		}
 	})
 }

@@ -410,18 +410,19 @@ func createSplitChildDraft(
 	splitIdx int,
 	accountingRole string,
 ) (pgtype.UUID, error) {
-	prep, err := prepareSplitDocExtraction(ctx, tx, tenantID, pgtype.UUID{}, doc)
+	fallbackSupplierID := resolveSplitChildFallbackSupplier(src.supplierID, doc.SupplierName)
+	prep, err := prepareSplitDocExtraction(ctx, tx, tenantID, fallbackSupplierID, doc)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
-	// If OCR supplier name matches parent's supplier (ignoring PT./CV. punctuation), inherit parent supplier.
-	// Leave empty OCR supplier (nota polos) as NULL -> NEEDS_SUPPLIER without inventing a supplier.
+	// When parent already has an explicit supplier:
+	// - empty OCR supplier inherits via resolveSplitChildFallbackSupplier above (stays DRAFT)
+	// - non-empty OCR supplier matching parent's supplier name (normalized) also inherits
+	// - non-empty OCR supplier for a different/unknown PT stays as resolved (or NULL -> NEEDS_SUPPLIER)
 	if !prep.supplierID.Valid && src.supplierID.Valid {
 		var srcSupName string
 		_ = tx.QueryRow(ctx, `SELECT name FROM suppliers WHERE id = $1 AND tenant_id = $2`, src.supplierID, tenantID).Scan(&srcSupName)
-		docKey := normalizeSupplierLookupKey(prep.doc.SupplierName)
-		srcKey := normalizeSupplierLookupKey(srcSupName)
-		if docKey != "" && srcKey != "" && docKey == srcKey {
+		if shouldInheritParentSupplierByName(srcSupName, prep.doc.SupplierName) {
 			prep.supplierID = src.supplierID
 		}
 	}
@@ -786,6 +787,19 @@ func resolveSplitTotalAmount(grandTotal *float64) int64 {
 		return 0
 	}
 	return int64(math.Round(*grandTotal))
+}
+
+func resolveSplitChildFallbackSupplier(srcSupplierID pgtype.UUID, docSupplierName string) pgtype.UUID {
+	if srcSupplierID.Valid && strings.TrimSpace(docSupplierName) == "" {
+		return srcSupplierID
+	}
+	return pgtype.UUID{}
+}
+
+func shouldInheritParentSupplierByName(srcSupplierName, docSupplierName string) bool {
+	docKey := normalizeSupplierLookupKey(docSupplierName)
+	srcKey := normalizeSupplierLookupKey(srcSupplierName)
+	return docKey != "" && srcKey != "" && docKey == srcKey
 }
 
 func resolveSplitPaymentStatus(raw, fallback string) string {
