@@ -35,6 +35,7 @@ type ExtractedReceipt struct {
 	GrandTotal           any                    `json:"grand_total"`
 	ExtraCharges         []ExtractedExtraCharge `json:"extra_charges,omitempty"`
 	ExtraMetadata        map[string]any         `json:"extra_metadata,omitempty"`
+	PageNumbers          []int                  `json:"page_numbers,omitempty"`
 	Items                []ExtractedLineItem    `json:"items"`
 	Documents            []ExtractedReceipt     `json:"documents,omitempty"`
 	Notes                []string               `json:"notes"`

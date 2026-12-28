@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"log/slog"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1068,17 +1069,79 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 }
 
 func normalizeChunkDocuments(ch PageExtractionChunk) []ExtractedReceipt {
+	fallbackPages := chunkPageRange(ch)
 	r := ch.Receipt
-	r.Items = filterSubtotalLines(r.Items, ch.StartPage)
 	if len(r.Documents) == 0 {
+		r.PageNumbers = ensureDocPageNumbers(r, fallbackPages)
+		r.Items = filterSubtotalLines(r.Items, ch.StartPage)
 		return []ExtractedReceipt{r}
 	}
 	docs := make([]ExtractedReceipt, 0, len(r.Documents))
 	for _, d := range r.Documents {
+		d.PageNumbers = ensureDocPageNumbers(d, fallbackPages)
 		d.Items = filterSubtotalLines(d.Items, ch.StartPage)
 		docs = append(docs, d)
 	}
 	return docs
+}
+
+func chunkPageRange(ch PageExtractionChunk) []int {
+	start := ch.StartPage
+	end := ch.EndPage
+	if start <= 0 {
+		start = end
+	}
+	if start <= 0 {
+		return nil
+	}
+	if end < start {
+		end = start
+	}
+	pages := make([]int, 0, end-start+1)
+	for p := start; p <= end; p++ {
+		pages = append(pages, p)
+	}
+	return pages
+}
+
+func collectItemSourcePages(items []ExtractedLineItem) []int {
+	raw := make([]int, 0, len(items))
+	for _, it := range items {
+		if it.SourcePage > 0 {
+			raw = append(raw, it.SourcePage)
+		}
+	}
+	return mergePageNumbers(raw)
+}
+
+func ensureDocPageNumbers(doc ExtractedReceipt, fallback []int) []int {
+	if explicit := mergePageNumbers(doc.PageNumbers); len(explicit) > 0 {
+		return explicit
+	}
+	if fromItems := collectItemSourcePages(doc.Items); len(fromItems) > 0 {
+		return fromItems
+	}
+	return mergePageNumbers(fallback)
+}
+
+func mergePageNumbers(groups ...[]int) []int {
+	seen := make(map[int]struct{})
+	for _, g := range groups {
+		for _, p := range g {
+			if p > 0 {
+				seen[p] = struct{}{}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return out
 }
 
 func isDistinctDocument(prev, next ExtractedReceipt) bool {
@@ -1129,6 +1192,7 @@ func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
 	if next.MultiReceiptDetected {
 		base.MultiReceiptDetected = true
 	}
+	base.PageNumbers = mergePageNumbers(base.PageNumbers, next.PageNumbers)
 	base.ExtraCharges = append(base.ExtraCharges, next.ExtraCharges...)
 	if len(next.ExtraMetadata) > 0 {
 		if base.ExtraMetadata == nil {

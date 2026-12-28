@@ -46,6 +46,7 @@ var (
 	ErrStorageUnavailable       = errors.New("penyimpanan file bukti tidak tersedia")
 	ErrUnknownUnitConversion    = errors.New("satuan barang belum terdaftar di konversi produk")
 	ErrPurchaseAlreadyCommitted = errors.New("faktur pembelian sudah pernah di-commit")
+	ErrUnitHasCustomerPrices    = errors.New("satuan masih memiliki harga khusus pelanggan aktif dan tidak dapat dihapus")
 )
 
 // SupplierDTO represents a tenant-scoped supplier record.
@@ -95,33 +96,46 @@ type PurchaseItemDTO struct {
 	BatchID     string  `json:"batch_id,omitempty"`
 }
 
+// PurchaseSiblingDTO summarizes one member of a split purchase relay group (Nota 1/N .. N/N).
+type PurchaseSiblingDTO struct {
+	ID           string `json:"id"`
+	Index        int    `json:"index"`
+	Total        int    `json:"total"`
+	InvoiceNo    string `json:"invoice_no"`
+	SupplierName string `json:"supplier_name,omitempty"`
+	Status       string `json:"status"`
+	TotalAmount  int64  `json:"total_amount"`
+	PhotoCount   int    `json:"photo_count"`
+}
+
 // PurchaseDTO represents a purchase invoice with its supplier info and items.
 type PurchaseDTO struct {
-	ID                  string             `json:"id"`
-	SupplierID          string             `json:"supplier_id,omitempty"`
-	SupplierName        string             `json:"supplier_name,omitempty"`
-	ParentPurchaseID    string             `json:"parent_purchase_id,omitempty"`
-	AccountingRole      string             `json:"accounting_role"`
-	AppliedExtractionID string             `json:"applied_extraction_id,omitempty"`
-	CommittedAt         string             `json:"committed_at,omitempty"`
-	SalesName           string             `json:"sales_name,omitempty"`
-	DueDate             string             `json:"due_date,omitempty"`
-	InvoiceNo           string             `json:"invoice_no"`
-	PurchaseDate        string             `json:"purchase_date"`
-	TotalAmount         int64              `json:"total_amount"`
-	PaymentStatus       string             `json:"payment_status"`
-	Status              string             `json:"status"`
-	ReceiptPhotoURL     string             `json:"receipt_photo_url"`
-	ExpenseCategory     string             `json:"expense_category"`
-	AffectStock         bool               `json:"affect_stock"`
-	Notes               string             `json:"notes"`
-	ExtraMetadata       json.RawMessage    `json:"extra_metadata,omitempty"`
-	ExtractionStatus    string             `json:"extraction_status,omitempty"`
-	CreatedBy           string             `json:"created_by,omitempty"`
-	CreatedAt           string             `json:"created_at"`
-	UpdatedAt           string             `json:"updated_at"`
-	Items               []PurchaseItemDTO  `json:"items"`
-	Photos              []PurchasePhotoDTO `json:"photos"`
+	ID                  string               `json:"id"`
+	SupplierID          string               `json:"supplier_id,omitempty"`
+	SupplierName        string               `json:"supplier_name,omitempty"`
+	ParentPurchaseID    string               `json:"parent_purchase_id,omitempty"`
+	AccountingRole      string               `json:"accounting_role"`
+	AppliedExtractionID string               `json:"applied_extraction_id,omitempty"`
+	CommittedAt         string               `json:"committed_at,omitempty"`
+	SalesName           string               `json:"sales_name,omitempty"`
+	DueDate             string               `json:"due_date,omitempty"`
+	InvoiceNo           string               `json:"invoice_no"`
+	PurchaseDate        string               `json:"purchase_date"`
+	TotalAmount         int64                `json:"total_amount"`
+	PaymentStatus       string               `json:"payment_status"`
+	Status              string               `json:"status"`
+	ReceiptPhotoURL     string               `json:"receipt_photo_url"`
+	ExpenseCategory     string               `json:"expense_category"`
+	AffectStock         bool                 `json:"affect_stock"`
+	Notes               string               `json:"notes"`
+	ExtraMetadata       json.RawMessage      `json:"extra_metadata,omitempty"`
+	ExtractionStatus    string               `json:"extraction_status,omitempty"`
+	CreatedBy           string               `json:"created_by,omitempty"`
+	CreatedAt           string               `json:"created_at"`
+	UpdatedAt           string               `json:"updated_at"`
+	Items               []PurchaseItemDTO    `json:"items"`
+	Photos              []PurchasePhotoDTO   `json:"photos"`
+	Siblings            []PurchaseSiblingDTO `json:"siblings,omitempty"`
 }
 
 // ListPurchasesFilter filters GET /api/v1/purchases strictly within a tenant.
@@ -601,27 +615,11 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		return PurchaseDTO{}, fmt.Errorf("get purchase: %w", err)
 	}
 
-	itemRows, err := rq.Query(ctx, `
-		SELECT id, purchase_id, product_id, raw_item_name, unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
-		FROM purchase_items
-		WHERE tenant_id = $1 AND purchase_id = $2
-		ORDER BY id ASC
-	`, tenantID, purchaseID)
+	items, err := loadPurchaseItems(ctx, rq, tenantID, purchaseID)
 	if err != nil {
-		return PurchaseDTO{}, fmt.Errorf("list purchase items: %w", err)
+		return PurchaseDTO{}, err
 	}
-	defer itemRows.Close()
-
-	for itemRows.Next() {
-		item, err := scanPurchaseItemRow(itemRows)
-		if err != nil {
-			return PurchaseDTO{}, fmt.Errorf("scan purchase item: %w", err)
-		}
-		dto.Items = append(dto.Items, item)
-	}
-	if err := itemRows.Err(); err != nil {
-		return PurchaseDTO{}, fmt.Errorf("iterate purchase items: %w", err)
-	}
+	dto.Items = items
 	photosByPurchase, err := loadPhotosForPurchases(ctx, rq, tenantID, []pgtype.UUID{purchaseID}, s.store)
 	if err != nil {
 		return PurchaseDTO{}, err
@@ -629,7 +627,101 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 	if list := photosByPurchase[dto.ID]; len(list) > 0 {
 		dto.Photos = list
 	}
+	siblings, err := loadPurchaseSiblings(ctx, rq, tenantID, purchaseID, dto.ParentPurchaseID)
+	if err != nil {
+		return PurchaseDTO{}, err
+	}
+	if len(siblings) > 0 {
+		dto.Siblings = siblings
+	}
 	return dto, nil
+}
+
+func loadPurchaseItems(ctx context.Context, rq rowQuerier, tenantID, purchaseID pgtype.UUID) ([]PurchaseItemDTO, error) {
+	itemRows, err := rq.Query(ctx, `
+		SELECT id, purchase_id, product_id, raw_item_name, unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
+		FROM purchase_items
+		WHERE tenant_id = $1 AND purchase_id = $2
+		ORDER BY id ASC
+	`, tenantID, purchaseID)
+	if err != nil {
+		return nil, fmt.Errorf("list purchase items: %w", err)
+	}
+	defer itemRows.Close()
+
+	items := []PurchaseItemDTO{}
+	for itemRows.Next() {
+		item, err := scanPurchaseItemRow(itemRows)
+		if err != nil {
+			return nil, fmt.Errorf("scan purchase item: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := itemRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate purchase items: %w", err)
+	}
+	return items, nil
+}
+
+func loadPurchaseSiblings(
+	ctx context.Context,
+	rq rowQuerier,
+	tenantID, purchaseID pgtype.UUID,
+	parentPurchaseIDStr string,
+) ([]PurchaseSiblingDTO, error) {
+	rootID := purchaseID
+	if parentPurchaseIDStr != "" {
+		if parsed, err := db.ParseUUID(parentPurchaseIDStr); err == nil {
+			rootID = parsed
+		}
+	}
+
+	rows, err := rq.Query(ctx, `
+		SELECT
+		    p.id,
+		    p.invoice_no,
+		    COALESCE(NULLIF(s.name, ''), NULLIF(p.notes, ''), '') AS supplier_name,
+		    p.status,
+		    p.total_amount,
+		    (SELECT COUNT(*) FROM purchase_photos pp WHERE pp.tenant_id = p.tenant_id AND pp.purchase_id = p.id) AS photo_count
+		FROM purchases p
+		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
+		WHERE p.tenant_id = $1
+		  AND (p.id = $2 OR p.parent_purchase_id = $2)
+		ORDER BY (p.id = $2) DESC,
+		         COALESCE((p.extra_metadata->>'split_index')::int, 999999) ASC,
+		         p.created_at ASC,
+		         p.id ASC
+	`, tenantID, rootID)
+	if err != nil {
+		return nil, fmt.Errorf("list purchase siblings: %w", err)
+	}
+	defer rows.Close()
+
+	var siblings []PurchaseSiblingDTO
+	for rows.Next() {
+		var (
+			id  pgtype.UUID
+			dto PurchaseSiblingDTO
+		)
+		if err := rows.Scan(&id, &dto.InvoiceNo, &dto.SupplierName, &dto.Status, &dto.TotalAmount, &dto.PhotoCount); err != nil {
+			return nil, fmt.Errorf("scan purchase sibling: %w", err)
+		}
+		dto.ID = id.String()
+		siblings = append(siblings, dto)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate purchase siblings: %w", err)
+	}
+	if len(siblings) <= 1 {
+		return nil, nil
+	}
+	total := len(siblings)
+	for i := range siblings {
+		siblings[i].Index = i + 1
+		siblings[i].Total = total
+	}
+	return siblings, nil
 }
 
 type preparedPurchaseItem struct {

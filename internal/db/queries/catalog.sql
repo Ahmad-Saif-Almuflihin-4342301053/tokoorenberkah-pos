@@ -10,6 +10,9 @@ SELECT
     COALESCE(SUM(current_stock), 0)::numeric AS stock_sum,
     (SELECT COUNT(*)::bigint FROM product_units pu WHERE pu.tenant_id = $1) AS unit_count,
     (SELECT COALESCE(SUM(pu.retail_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_price_sum,
+    (SELECT COALESCE(SUM(pu.wholesale_price), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_wholesale_price_sum,
+    (SELECT COALESCE(SUM(pu.wholesale_min_qty), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_wholesale_min_qty_sum,
+    (SELECT COALESCE(SUM(pu.conversion_qty), 0)::numeric FROM product_units pu WHERE pu.tenant_id = $1) AS unit_conversion_sum,
     (SELECT COUNT(*)::bigint FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_count,
     (SELECT COALESCE(SUM(pb.remaining_qty), 0)::numeric FROM product_batches pb WHERE pb.tenant_id = $1) AS batch_qty_sum,
     (SELECT COUNT(*)::bigint
@@ -130,11 +133,34 @@ UPDATE product_units
 SET retail_price = $4
 WHERE id = $1 AND tenant_id = $2 AND product_id = $3;
 
+-- name: FindRemovedProductUnitWithCustomerPrices :one
+SELECT pu.unit_name
+FROM product_units pu
+JOIN customer_prices cp
+  ON cp.product_unit_id = pu.id
+ AND cp.tenant_id = pu.tenant_id
+WHERE pu.tenant_id = $1
+  AND pu.product_id = $2
+  AND NOT (pu.unit_name = ANY($3::text[]))
+LIMIT 1;
+
 -- name: DeleteRemovedProductUnits :exec
 DELETE FROM product_units
 WHERE tenant_id = $1
   AND product_id = $2
   AND NOT (unit_name = ANY($3::text[]));
+
+-- name: HasActiveOpnameForProduct :one
+SELECT EXISTS (
+    SELECT 1
+    FROM opname_items oi
+    JOIN opname_sessions os
+      ON os.id = oi.session_id
+     AND os.tenant_id = oi.tenant_id
+    WHERE oi.tenant_id = $1
+      AND oi.product_id = $2
+      AND os.status <> 'APPROVED'
+) AS has_active_opname;
 
 -- name: ListProductBatchesByTenant :many
 SELECT * FROM product_batches
@@ -198,7 +224,16 @@ SELECT DISTINCT ON (pi.product_id)
     COALESCE(s.name, '')::text AS last_supplier_name,
     pi.unit_name AS last_receipt_unit,
     pi.unit_cost AS last_receipt_unit_cost,
-    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+    COALESCE(
+        NULLIF(BTRIM(pu.receipt_photo_url), ''),
+        (SELECT COALESCE(NULLIF(BTRIM(pp.photo_url), ''), NULLIF(BTRIM(pp.photo_key), ''))
+         FROM purchase_photos pp
+         WHERE pp.tenant_id = pu.tenant_id
+           AND pp.purchase_id = pu.id
+         ORDER BY pp.page_order ASC, pp.created_at ASC
+         LIMIT 1),
+        ''
+    )::text AS last_receipt_photo_url
 FROM purchase_items pi
 JOIN purchases pu
     ON pu.id = pi.purchase_id
@@ -222,7 +257,16 @@ SELECT
     COALESCE(s.name, '')::text AS last_supplier_name,
     pi.unit_name AS last_receipt_unit,
     pi.unit_cost AS last_receipt_unit_cost,
-    COALESCE(pu.receipt_photo_url, '')::text AS last_receipt_photo_url
+    COALESCE(
+        NULLIF(BTRIM(pu.receipt_photo_url), ''),
+        (SELECT COALESCE(NULLIF(BTRIM(pp.photo_url), ''), NULLIF(BTRIM(pp.photo_key), ''))
+         FROM purchase_photos pp
+         WHERE pp.tenant_id = pu.tenant_id
+           AND pp.purchase_id = pu.id
+         ORDER BY pp.page_order ASC, pp.created_at ASC
+         LIMIT 1),
+        ''
+    )::text AS last_receipt_photo_url
 FROM purchase_items pi
 JOIN purchases pu
     ON pu.id = pi.purchase_id

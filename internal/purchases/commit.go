@@ -20,16 +20,25 @@ const priceAlertThresholdPct = 0.05
 
 // CommitPurchaseItemInput represents a single reviewed item to commit into purchase_items.
 type CommitPurchaseItemInput struct {
-	ProductID      string   `json:"product_id,omitempty"`
-	RawItemName    string   `json:"raw_item_name"`
-	UnitName       string   `json:"unit_name"`
-	UnitConversion *float64 `json:"unit_conversion,omitempty"`
-	Qty            float64  `json:"qty"`
-	UnitCost    float64 `json:"unit_cost"`
-	Subtotal    *int64  `json:"subtotal,omitempty"`
-	ExpiryDate  string  `json:"expiry_date,omitempty"`
-	UpdateHPP   *bool   `json:"update_hpp,omitempty"`
-	SaveAlias   *bool   `json:"save_alias,omitempty"`
+	ProductID                string                   `json:"product_id,omitempty"`
+	ProductName              string                   `json:"product_name,omitempty"`
+	RawItemName              string                   `json:"raw_item_name"`
+	UnitName                 string                   `json:"unit_name"`
+	UnitConversion           *float64                 `json:"unit_conversion,omitempty"`
+	BaseUnit                 string                   `json:"base_unit,omitempty"`
+	BaseUnitConversionFactor *float64                 `json:"base_unit_conversion_factor,omitempty"`
+	RackLocation             *string                  `json:"rack_location,omitempty"`
+	LocationID               *string                  `json:"location_id,omitempty"`
+	TrackExpiry              *bool                    `json:"track_expiry,omitempty"`
+	Units                    []CommitProductUnitInput `json:"units,omitempty"`
+	ReplaceUnits             bool                     `json:"replace_units,omitempty"`
+	UseLineTotalForHPP       bool                     `json:"use_line_total_for_hpp,omitempty"`
+	Qty                      float64                  `json:"qty"`
+	UnitCost                 float64                  `json:"unit_cost"`
+	Subtotal                 *int64                   `json:"subtotal,omitempty"`
+	ExpiryDate               string                   `json:"expiry_date,omitempty"`
+	UpdateHPP                *bool                    `json:"update_hpp,omitempty"`
+	SaveAlias                *bool                    `json:"save_alias,omitempty"`
 }
 
 // CommitPurchaseInput represents the payload for POST /api/v1/purchases/{id}/commit.
@@ -47,6 +56,8 @@ type CommitPurchaseInput struct {
 	SalesName           *string                   `json:"sales_name,omitempty"`
 	DueDate             *string                   `json:"due_date,omitempty"`
 	Notes               *string                   `json:"notes,omitempty"`
+	TaxMode             *string                   `json:"tax_mode,omitempty"`
+	PPNAmount           *int64                    `json:"ppn_amount,omitempty"`
 	ExtraMetadata       map[string]any            `json:"extra_metadata,omitempty"`
 	UpdateHPP           *bool                     `json:"update_hpp,omitempty"`
 	IdempotencyKey      string                    `json:"idempotency_key,omitempty"`
@@ -61,6 +72,7 @@ type CommitPurchaseResult struct {
 	AliasesSaved       int         `json:"aliases_saved"`
 	BatchesCreated     int         `json:"batches_created"`
 	PriceAlertsCreated int         `json:"price_alerts_created"`
+	ProductsCreated    int         `json:"products_created,omitempty"`
 }
 
 // NormalizeAccountingRole validates and normalizes purchases.accounting_role.
@@ -99,19 +111,31 @@ type lockedProductRow struct {
 	baseUnit     string
 	currentStock float64
 	currentCost  float64
+	locationID   pgtype.UUID
+	rackLocation string
+	isAudited    bool
 }
 
 type preparedCommitItem struct {
-	productID      pgtype.UUID
-	rawItemName    string
-	unitName       string
-	unitConversion *float64
-	qty            float64
-	unitCost    float64
-	subtotal    int64
-	expiryDate  pgtype.Date
-	updateHPP   bool
-	saveAlias   bool
+	productID           pgtype.UUID
+	productName         string
+	rawItemName         string
+	unitName            string
+	unitConversion      *float64
+	baseUnit            string
+	rackLocation        *string
+	locationID          *string
+	trackExpiry         *bool
+	units               []normalizedCommitUnit
+	replaceUnits        bool
+	useLineTotalForHPP  bool
+	hasExplicitSubtotal bool
+	qty                 float64
+	unitCost            float64
+	subtotal            int64
+	expiryDate          pgtype.Date
+	updateHPP           bool
+	saveAlias           bool
 }
 
 // CommitPurchase atomically commits reviewed items onto an existing purchase invoice.
@@ -195,89 +219,41 @@ func (s *Service) CommitPurchase(
 		batchesCreated     int
 		aliasesSaved       int
 		priceAlertsCreated int
+		productsCreated    int
 	)
 
-	for _, it := range items {
-		var batchID pgtype.UUID
-		rawName := it.rawItemName
+	if err := applyCommitTaxMetadata(meta, in.TaxMode, in.PPNAmount); err != nil {
+		return CommitPurchaseResult{}, err
+	}
 
-		if it.productID.Valid {
-			prod := lockedProducts[it.productID.String()]
-			if rawName == "" {
-				rawName = prod.name
-			}
-
-			conv, err := resolveOrUpsertCommitUnitConversion(ctx, tx, tenantID, it.productID, it.unitName, it.unitConversion)
-			if err != nil {
-				return CommitPurchaseResult{}, err
-			}
-
-			unitCostPerBase := prod.currentCost
-			if it.unitCost > 0 {
-				unitCostPerBase = RoundCost4(it.unitCost / conv)
-			}
-
-			if shouldMutateStock && it.qty > 0 {
-				batchID, err = createBatchForCommit(
-					ctx, tx, tenantID, actorID, purchaseID, cur.supplierID,
-					invoiceLabel, it, conv, unitCostPerBase, prod.currentStock,
-				)
-				if err != nil {
-					return CommitPurchaseResult{}, err
-				}
-				prod.currentStock = RoundQty3(prod.currentStock + RoundQty3(it.qty*conv))
-				batchesCreated++
-			}
-
-			if shouldMutateStock && it.updateHPP && it.unitCost > 0 &&
-				math.Abs(unitCostPerBase-prod.currentCost) >= 0.0001 {
-				alerted, err := maybeUpdateProductHPPOnCommit(
-					ctx, tx, tenantID, actorID, purchaseID, cur.purchaseDate, prod, unitCostPerBase, invoiceLabel,
-				)
-				if err != nil {
-					return CommitPurchaseResult{}, err
-				}
-				if alerted {
-					priceAlertsCreated++
-				}
-			}
-
-			if it.saveAlias && cur.supplierID.Valid && strings.TrimSpace(it.rawItemName) != "" {
-				if err := upsertSupplierProductAlias(
-					ctx, tx, tenantID, cur.supplierID, it.productID, actorID,
-					it.rawItemName, it.unitName,
-				); err != nil {
-					return CommitPurchaseResult{}, err
-				}
-				aliasesSaved++
-			}
-		}
-
+	if len(items) > 0 {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO purchase_items (
-				tenant_id, purchase_id, product_id, raw_item_name,
-				unit_name, qty, unit_cost, subtotal, expiry_date, batch_id
-			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-			)
-		`,
-			tenantID,
-			purchaseID,
-			it.productID,
-			rawName,
-			it.unitName,
-			db.NumericFromFloat(it.qty, 3),
-			db.NumericFromFloat(it.unitCost, 4),
-			it.subtotal,
-			it.expiryDate,
-			batchID,
-		); err != nil {
-			return CommitPurchaseResult{}, fmt.Errorf("insert committed purchase item: %w", err)
+			DELETE FROM purchase_items
+			WHERE purchase_id = $1 AND tenant_id = $2
+		`, purchaseID, tenantID); err != nil {
+			return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
 		}
+	}
+
+	for _, it := range items {
+		stats, err := commitSingleItemTx(
+			ctx, tx, tenantID, actorID, purchaseID, cur, invoiceLabel,
+			shouldMutateStock, it, lockedProducts,
+		)
+		if err != nil {
+			return CommitPurchaseResult{}, err
+		}
+		batchesCreated += stats.batchesCreated
+		aliasesSaved += stats.aliasesSaved
+		priceAlertsCreated += stats.priceAlertsCreated
+		productsCreated += stats.productsCreated
 	}
 
 	for k, v := range in.ExtraMetadata {
 		meta[k] = v
+	}
+	if err := applyCommitTaxMetadata(meta, in.TaxMode, in.PPNAmount); err != nil {
+		return CommitPurchaseResult{}, err
 	}
 	if idemKey != "" {
 		meta["commit_idempotency_key"] = idemKey
@@ -349,6 +325,7 @@ func (s *Service) CommitPurchase(
 		AliasesSaved:       aliasesSaved,
 		BatchesCreated:     batchesCreated,
 		PriceAlertsCreated: priceAlertsCreated,
+		ProductsCreated:    productsCreated,
 	}, nil
 }
 
@@ -500,17 +477,30 @@ func prepareCommitItems(in []CommitPurchaseItemInput, defaultUpdateHPP bool) ([]
 		if err := validateCommitUnitConversion(raw.UnitConversion); err != nil {
 			return nil, nil, err
 		}
+		normUnits, err := normalizeCommitUnits(raw.Units, i)
+		if err != nil {
+			return nil, nil, err
+		}
 		items = append(items, preparedCommitItem{
-			productID:      prodID,
-			rawItemName:    rawName,
-			unitName:       unitName,
-			unitConversion: raw.UnitConversion,
-			qty:            qty,
-			unitCost:    unitCost,
-			subtotal:    sub,
-			expiryDate:  expDate,
-			updateHPP:   updateHPP,
-			saveAlias:   saveAlias,
+			productID:           prodID,
+			productName:         strings.TrimSpace(raw.ProductName),
+			rawItemName:         rawName,
+			unitName:            unitName,
+			unitConversion:      raw.UnitConversion,
+			baseUnit:            strings.TrimSpace(raw.BaseUnit),
+			rackLocation:        raw.RackLocation,
+			locationID:          raw.LocationID,
+			trackExpiry:         raw.TrackExpiry,
+			units:               normUnits,
+			replaceUnits:        raw.ReplaceUnits,
+			useLineTotalForHPP:  raw.UseLineTotalForHPP,
+			hasExplicitSubtotal: raw.Subtotal != nil,
+			qty:                 qty,
+			unitCost:            unitCost,
+			subtotal:            sub,
+			expiryDate:          expDate,
+			updateHPP:           updateHPP,
+			saveAlias:           saveAlias,
 		})
 		subtotals = append(subtotals, sub)
 	}
@@ -541,17 +531,20 @@ func lockProductsForCommit(
 	for _, k := range keys {
 		pid := uniqueIDs[k]
 		var (
-			name     string
-			baseUnit string
-			stockNum pgtype.Numeric
-			costNum  pgtype.Numeric
+			name         string
+			baseUnit     string
+			stockNum     pgtype.Numeric
+			costNum      pgtype.Numeric
+			locationID   pgtype.UUID
+			rackLocation string
+			isAudited    bool
 		)
 		err := tx.QueryRow(ctx, `
-			SELECT name, base_unit, current_stock, cost_price
+			SELECT name, base_unit, current_stock, cost_price, location_id, rack_location, is_audited
 			FROM products
 			WHERE id = $1 AND tenant_id = $2
 			FOR UPDATE
-		`, pid, tenantID).Scan(&name, &baseUnit, &stockNum, &costNum)
+		`, pid, tenantID).Scan(&name, &baseUnit, &stockNum, &costNum, &locationID, &rackLocation, &isAudited)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, ErrProductNotFound
@@ -564,6 +557,9 @@ func lockProductsForCommit(
 			baseUnit:     baseUnit,
 			currentStock: db.FloatFromNumeric(stockNum),
 			currentCost:  db.FloatFromNumeric(costNum),
+			locationID:   locationID,
+			rackLocation: rackLocation,
+			isAudited:    isAudited,
 		}
 	}
 	return locked, nil
@@ -572,7 +568,7 @@ func lockProductsForCommit(
 func createBatchForCommit(
 	ctx context.Context,
 	tx pgx.Tx,
-	tenantID, actorID, purchaseID, supplierID pgtype.UUID,
+	tenantID, actorID, purchaseID, supplierID, locationID pgtype.UUID,
 	invoiceLabel string,
 	it preparedCommitItem,
 	conv, unitCostPerBase, currentStock float64,
@@ -587,9 +583,9 @@ func createBatchForCommit(
 		INSERT INTO product_batches (
 			tenant_id, product_id, batch_code, expiry_date,
 			initial_qty, remaining_qty, unit_cost, notes,
-			received_at, supplier_id, purchase_id
+			received_at, supplier_id, purchase_id, location_id
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 		)
 		RETURNING id
 	`,
@@ -604,6 +600,7 @@ func createBatchForCommit(
 		pgtype.Timestamptz{Time: now, Valid: true},
 		supplierID,
 		purchaseID,
+		locationID,
 	).Scan(&batchID); err != nil {
 		return pgtype.UUID{}, fmt.Errorf("create batch on commit: %w", err)
 	}
@@ -622,9 +619,9 @@ func createBatchForCommit(
 		INSERT INTO stock_movements (
 			tenant_id, product_id, batch_id, movement_type,
 			qty_delta, unit_cost, loss_amount, reference_id,
-			reason, created_by
+			reason, created_by, location_id
 		) VALUES (
-			$1, $2, $3, 'STOCK_IN', $4, $5, 0, $6, $7, $8
+			$1, $2, $3, 'STOCK_IN', $4, $5, 0, $6, $7, $8, $9
 		)
 	`,
 		tenantID,
@@ -635,6 +632,7 @@ func createBatchForCommit(
 		purchaseID,
 		note,
 		actorID,
+		locationID,
 	); err != nil {
 		return pgtype.UUID{}, fmt.Errorf("insert stock movement on commit: %w", err)
 	}

@@ -1,10 +1,13 @@
 export const LAST_TENANT_SLUG_KEY = 'serambi_last_tenant_slug';
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details = null) {
     super(message || `HTTP ${status}`);
     this.status = status;
     this.code = code || 'api_error';
+    if (details !== null && details !== undefined) {
+      this.details = details;
+    }
   }
 }
 
@@ -21,7 +24,7 @@ export async function requestJson(url, options = {}) {
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error, data?.message || res.statusText);
+    throw new ApiError(res.status, data?.error, data?.message || res.statusText, data?.details ?? null);
   }
   return data;
 }
@@ -350,6 +353,14 @@ export const apiClient = {
       {
         method: 'POST',
         body: JSON.stringify(payload),
+      }
+    ),
+  reopenPurchase: (purchaseId, reason) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/reopen`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
       }
     ),
   async uploadDataUrlMedia(dataUrl, filename = 'photo.webp') {

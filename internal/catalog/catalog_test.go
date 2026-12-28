@@ -1499,7 +1499,7 @@ func TestCatalogReceiptMetaAndETagOnAffectStockFalse(t *testing.T) {
 			expense_category, affect_stock, total_amount, receipt_photo_url
 		) VALUES (
 			$1, $2, 'INV-ARSIP-01', '2026-12-18', 'COMPLETED',
-			'STOK_DAGANG', FALSE, 125000, 'receipts/arsip-01.webp'
+			'BARANG', FALSE, 125000, 'receipts/arsip-01.webp'
 		) RETURNING id
 	`, owner.Principal.TenantID, supplierID).Scan(&purchaseID); err != nil {
 		t.Fatalf("insert purchase: %v", err)

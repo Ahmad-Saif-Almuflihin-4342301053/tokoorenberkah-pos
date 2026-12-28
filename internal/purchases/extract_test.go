@@ -204,14 +204,24 @@ func TestPurchaseExtraction_IntegrationPG(t *testing.T) {
 		t.Fatalf("expected QUEUED, got %s", queued.Status)
 	}
 
+	deadline := time.Now().Add(5 * time.Second)
+	var latest PurchaseExtractionDTO
+	for {
+		latest, err = svc.GetLatestPurchaseExtraction(ctx, tenantA, purchaseID, true)
+		if err != nil {
+			t.Fatalf("GetLatestPurchaseExtraction: %v", err)
+		}
+		if latest.Status != "QUEUED" && latest.Status != "PROCESSING" {
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	svc.WaitExtractions(waitCtx)
-
-	latest, err := svc.GetLatestPurchaseExtraction(ctx, tenantA, purchaseID, true)
-	if err != nil {
-		t.Fatalf("GetLatestPurchaseExtraction: %v", err)
-	}
 	if latest.Status != "READY_REVIEW" {
 		t.Fatalf("expected READY_REVIEW, got %s (err=%s)", latest.Status, latest.ErrorMessage)
 	}
