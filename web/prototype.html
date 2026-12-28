@@ -7200,15 +7200,13 @@
           class="space-y-1.5 border-l-2 border-[var(--status-unpaid)] pl-2.5 text-xs text-[var(--text-primary)]">
           <p class="font-semibold text-[var(--status-unpaid)]" x-text="aiReviewDlg.reopenError"></p>
           <template x-if="aiReviewDlg.reopenUsedDetails && aiReviewDlg.reopenUsedDetails.length > 0">
-            <div class="space-y-1 text-[11px] text-[var(--text-body)]">
-              <ul class="list-disc space-y-0.5 pl-4">
-                <template x-for="(det, di) in aiReviewDlg.reopenUsedDetails" :key="(det.batch_id || di)">
-                  <li x-text="(det.product_name || det.batch_code || 'Batch') + (det.reason ? ' — ' + det.reason : '') + (det.remaining_qty != null && det.initial_qty != null ? ' (sisa ' + det.remaining_qty + '/' + det.initial_qty + ')' : '')"></li>
-                </template>
-              </ul>
-              <p class="font-medium text-[var(--text-muted)]">Koreksi modal lewat Barang → Edit Barang → Stok &amp; Batch</p>
-            </div>
+            <ul class="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--text-body)]">
+              <template x-for="(det, di) in aiReviewDlg.reopenUsedDetails" :key="(det.batch_id || di)">
+                <li x-text="(det.product_name || det.batch_code || 'Batch') + (det.reason ? ' — ' + det.reason : '') + (det.remaining_qty != null && det.initial_qty != null ? ' (sisa ' + det.remaining_qty + '/' + det.initial_qty + ')' : '')"></li>
+              </template>
+            </ul>
           </template>
+          <p x-show="aiReviewDlg.reopenUsedDetails && aiReviewDlg.reopenUsedDetails.length > 0 || String(aiReviewDlg.reopenError || '').includes('batch')" class="text-[11px] font-medium text-[var(--text-muted)]">Koreksi modal lewat Barang → Edit Barang → Stok &amp; Batch, atau simpan nota baru sebagai Arsip.</p>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
           <button
@@ -7377,11 +7375,12 @@
                   :style="activeAiPhotoStyle">
               </template>
               <!-- Reticle kaca pembesar (Desktop hover saja, saat zoom 1x) -->
-              <div
-                x-show="aiReviewDlg.magnifier.active"
-                aria-hidden="true"
-                class="pointer-events-none hidden lg:block absolute z-20 border border-white/80 bg-white/15 shadow-sm"
-                :style="'left:' + aiReviewDlg.magnifier.reticleLeft + 'px; top:' + aiReviewDlg.magnifier.reticleTop + 'px; width:' + aiReviewDlg.magnifier.lensW + 'px; height:' + aiReviewDlg.magnifier.lensH + 'px;'"></div>
+              <template x-if="aiReviewDlg.magnifier.active">
+                <div
+                  aria-hidden="true"
+                  class="pointer-events-none hidden lg:block absolute z-20 border border-white/80 bg-white/15 shadow-sm"
+                  :style="'left:' + aiReviewDlg.magnifier.reticleLeft + 'px; top:' + aiReviewDlg.magnifier.reticleTop + 'px; width:' + aiReviewDlg.magnifier.lensW + 'px; height:' + aiReviewDlg.magnifier.lensH + 'px;'"></div>
+              </template>
               <template x-if="aiReviewDlg.photos.length === 0">
                 <span class="text-xs text-white/60">Tidak ada foto</span>
               </template>
@@ -7406,15 +7405,14 @@
               </div>
             </div>
             <!-- Kotak preview kaca pembesar samping (Desktop hover saja, di kanan kolom foto) -->
-            <div
-              x-show="aiReviewDlg.magnifier.active && aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]"
-              aria-hidden="true"
-              class="pointer-events-none hidden lg:block absolute top-3 left-full z-40 ml-3 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#111] shadow-lg"
-              :style="'width:' + aiReviewDlg.magnifier.boxW + 'px; height:' + aiReviewDlg.magnifier.boxH + 'px;'">
+            <template x-if="aiReviewDlg.magnifier.active && aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
               <div
-                class="absolute top-0 left-0"
-                :style="'width:' + aiReviewDlg.magnifier.visW + 'px; height:' + aiReviewDlg.magnifier.visH + 'px; transform-origin: 0 0; transform: translate3d(' + aiReviewDlg.magnifier.tx + 'px, ' + aiReviewDlg.magnifier.ty + 'px, 0) scale(' + aiReviewDlg.magnifier.zoomFactor + ');'">
-                <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
+                aria-hidden="true"
+                class="pointer-events-none hidden lg:block absolute top-3 left-full z-40 ml-3 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#111] shadow-lg"
+                :style="'width:' + aiReviewDlg.magnifier.boxW + 'px; height:' + aiReviewDlg.magnifier.boxH + 'px;'">
+                <div
+                  class="absolute top-0 left-0"
+                  :style="'width:' + aiReviewDlg.magnifier.visW + 'px; height:' + aiReviewDlg.magnifier.visH + 'px; transform-origin: 0 0; transform: translate3d(' + aiReviewDlg.magnifier.tx + 'px, ' + aiReviewDlg.magnifier.ty + 'px, 0) scale(' + aiReviewDlg.magnifier.zoomFactor + ');'">
                   <img
                     :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url"
                     alt=""
@@ -7422,9 +7420,9 @@
                     data-clarity-mask="true"
                     class="max-w-none max-h-none select-none"
                     :style="'position:absolute; left:50%; top:50%; width:' + aiReviewDlg.magnifier.rawW + 'px; height:' + aiReviewDlg.magnifier.rawH + 'px; transform: translate(-50%, -50%) rotate(' + aiReviewDlg.magnifier.rotationDeg + 'deg);'">
-                </template>
+                </div>
               </div>
-            </div>
+            </template>
             <!-- Aksi Kelola Foto (Draft saja) -->
             <div x-show="!isOlahNotaReadOnly" class="shrink-0 border-t border-white/10 px-3 py-2 text-xs text-white">
               <input

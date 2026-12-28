@@ -29,7 +29,7 @@ const (
 	maxRawResponseBytes          = 64 * 1024
 	maxSinglePhotoBytes          = 4 * 1024 * 1024
 	maxExtractionPages           = 30
-	defaultPagesPerChunk         = 2
+	defaultPagesPerChunk         = 1
 	defaultMaxConcurrentExtracts = 2
 	defaultMaxImageDim           = 2000
 	defaultWorkerPollInterval    = 3 * time.Second
@@ -1048,15 +1048,12 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 	var docs []ExtractedReceipt
 	for _, ch := range chunks {
 		chunkDocs := normalizeChunkDocuments(ch)
-		if len(chunkDocs) > 1 {
-			docs = append(docs, chunkDocs...)
-			continue
-		}
-		r := chunkDocs[0]
-		if len(docs) == 0 || isDistinctDocument(docs[len(docs)-1], r) {
-			docs = append(docs, r)
-		} else {
-			docs[len(docs)-1] = mergeIntoDocument(docs[len(docs)-1], r)
+		for _, r := range chunkDocs {
+			if len(docs) == 0 || isDistinctDocument(docs[len(docs)-1], r) {
+				docs = append(docs, r)
+			} else {
+				docs[len(docs)-1] = mergeIntoDocument(docs[len(docs)-1], r)
+			}
 		}
 	}
 
@@ -1070,15 +1067,24 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 
 func normalizeChunkDocuments(ch PageExtractionChunk) []ExtractedReceipt {
 	fallbackPages := chunkPageRange(ch)
+	singlePage := ch.StartPage > 0 && ch.StartPage == ch.EndPage
 	r := ch.Receipt
 	if len(r.Documents) == 0 {
-		r.PageNumbers = ensureDocPageNumbers(r, fallbackPages)
+		if singlePage {
+			r.PageNumbers = fallbackPages
+		} else {
+			r.PageNumbers = ensureDocPageNumbers(r, fallbackPages)
+		}
 		r.Items = filterSubtotalLines(r.Items, ch.StartPage)
 		return []ExtractedReceipt{r}
 	}
 	docs := make([]ExtractedReceipt, 0, len(r.Documents))
 	for _, d := range r.Documents {
-		d.PageNumbers = ensureDocPageNumbers(d, fallbackPages)
+		if singlePage {
+			d.PageNumbers = fallbackPages
+		} else {
+			d.PageNumbers = ensureDocPageNumbers(d, fallbackPages)
+		}
 		d.Items = filterSubtotalLines(d.Items, ch.StartPage)
 		docs = append(docs, d)
 	}
@@ -1154,6 +1160,13 @@ func isDistinctDocument(prev, next ExtractedReceipt) bool {
 	nextSup := strings.ToLower(strings.TrimSpace(next.SupplierName))
 	if prevSup != "" && nextSup != "" && prevSup != nextSup {
 		return true
+	}
+	if prevInv == "" && nextInv == "" {
+		prevDate := strings.TrimSpace(prev.PurchaseDate)
+		nextDate := strings.TrimSpace(next.PurchaseDate)
+		if prevDate != "" && nextDate != "" && prevDate != nextDate {
+			return true
+		}
 	}
 	return false
 }

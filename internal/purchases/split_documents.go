@@ -508,7 +508,49 @@ func updateSourceAfterSplitTx(
 	}
 
 	keepPhotos := selectPhotosForDocument(sourcePhotos, prep.doc)
-	return pruneSourcePhotosAfterSplitTx(ctx, tx, tenantID, src.id, sourcePhotos, keepPhotos, copiedPhotoIDs)
+	if err := pruneSourcePhotosAfterSplitTx(ctx, tx, tenantID, src.id, sourcePhotos, keepPhotos, copiedPhotoIDs); err != nil {
+		return err
+	}
+	return refreshSplitExtractionFingerprintTx(ctx, tx, tenantID, src.id, extID)
+}
+
+func refreshSplitExtractionFingerprintTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, purchaseID, extID pgtype.UUID,
+) error {
+	rows, err := tx.Query(ctx, `
+		SELECT tenant_id, photo_key, page_order, doc_type, COALESCE(doc_type_custom, ''), COALESCE(rotation_deg, 0), note
+		FROM purchase_photos
+		WHERE tenant_id = $1 AND purchase_id = $2
+		ORDER BY page_order ASC, created_at ASC, id ASC
+	`, tenantID, purchaseID)
+	if err != nil {
+		return fmt.Errorf("reload source photos for fingerprint: %w", err)
+	}
+	defer rows.Close()
+
+	var metas []photoMetaRow
+	for rows.Next() {
+		var m photoMetaRow
+		if err := rows.Scan(&m.TenantID, &m.PhotoKey, &m.PageOrder, &m.DocType, &m.DocTypeCustom, &m.RotationDeg, &m.Note); err != nil {
+			return fmt.Errorf("scan source photo for fingerprint: %w", err)
+		}
+		metas = append(metas, m)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate source photos for fingerprint: %w", err)
+	}
+	fp := computePhotosFingerprint(metas)
+	if _, err := tx.Exec(ctx, `
+		UPDATE purchase_extractions
+		SET photos_fingerprint = $3,
+		    updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2
+	`, extID, tenantID, fp); err != nil {
+		return fmt.Errorf("update source extraction fingerprint after split: %w", err)
+	}
+	return nil
 }
 
 func updateSourcePurchaseHeaderTx(
@@ -518,13 +560,13 @@ func updateSourcePurchaseHeaderTx(
 	src sourcePurchaseForSplit,
 	prep preparedSplitDoc,
 ) error {
-	invoiceNo := strings.TrimSpace(src.invoiceNo)
+	invoiceNo := strings.TrimSpace(prep.doc.InvoiceNumber)
 	if invoiceNo == "" {
-		invoiceNo = strings.TrimSpace(prep.doc.InvoiceNumber)
+		invoiceNo = strings.TrimSpace(src.invoiceNo)
 	}
-	totalAmount := src.totalAmount
+	totalAmount := resolveSplitTotalAmount(prep.checks.GrandTotal)
 	if totalAmount == 0 {
-		totalAmount = resolveSplitTotalAmount(prep.checks.GrandTotal)
+		totalAmount = src.totalAmount
 	}
 	metaBytes := mergeSplitIndexMetadata(src.extraMetadata, 1)
 

@@ -226,13 +226,11 @@ func (s *Service) CommitPurchase(
 		return CommitPurchaseResult{}, err
 	}
 
-	if len(items) > 0 {
-		if _, err := tx.Exec(ctx, `
-			DELETE FROM purchase_items
-			WHERE purchase_id = $1 AND tenant_id = $2
-		`, purchaseID, tenantID); err != nil {
-			return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
-		}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM purchase_items
+		WHERE purchase_id = $1 AND tenant_id = $2
+	`, purchaseID, tenantID); err != nil {
+		return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
 	}
 
 	for _, it := range items {

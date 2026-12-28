@@ -392,6 +392,8 @@ func reconcileTaxMode(res *CheckResult, sumLines float64, hasLines bool, extraSu
 	case "NONE", "UNKNOWN":
 		if matchesExcludedMath(res, sumLines, disc, netAdj, ppn, hasLines) {
 			res.TaxMode = "EXCLUDED"
+		} else if hasLines && closeAmount(netAdj, gt) {
+			res.TaxMode = "INCLUDED"
 		}
 	case "INCLUDED":
 		if isIncludedActuallyExcluded(hasLines, netAdj, ppn, gt) {

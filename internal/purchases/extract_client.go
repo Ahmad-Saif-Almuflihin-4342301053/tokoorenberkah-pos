@@ -46,6 +46,7 @@ Aturan ketat:
    - "LAINNYA" atau "UNKNOWN": tidak bisa dipastikan.
 3. Format angka (gunakan titik '.' untuk desimal, tanpa "Rp" dan tanpa pemisah ribuan):
    - "qty" dan "unit_price" BOLEH berupa desimal (contoh: 1.25 atau 24.48). JANGAN membulatkan "unit_price" jika menyebabkan qty * unit_price meleset dari line_subtotal.
+   - Jika nota memiliki 2 kolom qty (mis. "Qty Besar" = 2 BAL dan "Qty Kecil" = 120 PACK), WAJIB pilih pasangan ("qty", "unit") yang bila dikalikan "unit_price" menghasilkan "line_subtotal" (contoh: qty=120, unit="PACK", unit_price=9330, line_subtotal=1119600), dan catat kemasan besarnya di "note".
    - "line_subtotal", "subtotal_dpp", "ppn_amount", "discount_total", "rounding", "grand_total": angka Rupiah sesuai nota (buang sen ",00" di akhir jika ada).
    - Jika nilai tidak tercantum di kertas (misalnya tidak ada grand_total tercetak), isi null — JANGAN mengarang 0.
    - Untuk baris barang bonus / gratis, set "is_bonus": true dan "unit_price": 0 atau null sesuai kertas. Jika ada diskon persen (mis. "6%"), isi "discount_percent" dan jelaskan di "note".
