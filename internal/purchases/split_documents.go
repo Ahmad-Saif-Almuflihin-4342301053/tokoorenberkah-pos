@@ -388,6 +388,20 @@ func createSplitChildDraft(
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
+	// If OCR supplier name is empty or matches parent's supplier (ignoring PT./CV. punctuation), inherit parent supplier.
+	if !prep.supplierID.Valid && src.supplierID.Valid {
+		var srcSupName string
+		_ = tx.QueryRow(ctx, `SELECT name FROM suppliers WHERE id = $1 AND tenant_id = $2`, src.supplierID, tenantID).Scan(&srcSupName)
+		docKey := normalizeSupplierLookupKey(prep.doc.SupplierName)
+		srcKey := normalizeSupplierLookupKey(srcSupName)
+		if docKey == "" || (srcKey != "" && docKey == srcKey) {
+			prep.supplierID = src.supplierID
+		}
+	}
+	childStatus := StatusDraft
+	if !prep.supplierID.Valid {
+		childStatus = StatusNeedsSupplier
+	}
 
 	purchaseDate := resolveSplitPurchaseDate(prep.doc.PurchaseDate, src.purchaseDate)
 	totalAmount := resolveSplitTotalAmount(prep.checks.GrandTotal)
@@ -416,7 +430,7 @@ func createSplitChildDraft(
 		purchaseDate,
 		totalAmount,
 		paymentStatus,
-		StatusDraft,
+		childStatus,
 		expenseCategory,
 		src.affectStock,
 		strings.TrimSpace(prep.doc.SupplierName),

@@ -426,6 +426,24 @@ func hasSetIntersection(a, b map[string]struct{}) bool {
 	return false
 }
 
+func normalizeSupplierLookupKey(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	replacer := strings.NewReplacer(".", " ", ",", " ", "-", " ", "/", " ", "(", " ", ")", " ")
+	s = replacer.Replace(s)
+	parts := strings.Fields(s)
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len(out) == 0 && (p == "pt" || p == "cv" || p == "ud" || p == "tb" || p == "toko" || p == "tk" || p == "pd" || p == "fa") {
+			continue
+		}
+		out = append(out, p)
+	}
+	return strings.Join(out, " ")
+}
+
 func lookupSupplierByOCRName(ctx context.Context, rq rowQuerier, tenantID pgtype.UUID, ocrName string) (pgtype.UUID, bool) {
 	cleaned := strings.TrimSpace(ocrName)
 	if cleaned == "" {
@@ -438,10 +456,35 @@ func lookupSupplierByOCRName(ctx context.Context, rq rowQuerier, tenantID pgtype
 		WHERE tenant_id = $1 AND is_active = true AND LOWER(TRIM(name)) = LOWER(TRIM($2))
 		LIMIT 1
 	`, tenantID, cleaned).Scan(&id)
-	if err != nil || !id.Valid {
+	if err == nil && id.Valid {
+		return id, true
+	}
+
+	targetKey := normalizeSupplierLookupKey(cleaned)
+	if targetKey == "" {
 		return pgtype.UUID{}, false
 	}
-	return id, true
+	rows, err := rq.Query(ctx, `
+		SELECT id, name
+		FROM suppliers
+		WHERE tenant_id = $1 AND is_active = true
+	`, tenantID)
+	if err != nil {
+		return pgtype.UUID{}, false
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var candID pgtype.UUID
+		var candName string
+		if scanErr := rows.Scan(&candID, &candName); scanErr != nil {
+			continue
+		}
+		if candID.Valid && normalizeSupplierLookupKey(candName) == targetKey {
+			return candID, true
+		}
+	}
+	return pgtype.UUID{}, false
 }
 
 func loadActiveProductsForMatch(ctx context.Context, rq rowQuerier, tenantID pgtype.UUID) ([]activeProductRow, error) {

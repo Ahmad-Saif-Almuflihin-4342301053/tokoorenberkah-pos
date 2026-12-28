@@ -2729,18 +2729,33 @@ export function createReceiptCaptureMethods(deps) {
 
     formatAiHardFlagLabel(fl) {
       const raw = typeof fl === 'string' ? fl : (fl?.message || fl?.code || '');
+      if (raw.startsWith('dokumen_non_standar:')) {
+        const kind = raw.slice('dokumen_non_standar:'.length).replace(/_/g, ' ');
+        return `Dokumen ini terbaca sebagai ${kind} (bukan nota kulakan biasa).`;
+      }
       const map = {
-        multi_receipt_detected: 'Terdeteksi lebih dari 1 nota — gunakan "Pisah Multi-Nota" di menu ▾.',
+        multi_receipt_detected: 'Ada lebih dari 1 nota di foto ini — klik tombol "Pisah Jadi Nota" di atas atau di menu ▾.',
         arithmetic_mismatch: 'Total nota berbeda dengan jumlah barang — periksa angka.',
         grand_total_mismatch: 'Total akhir tidak cocok dengan item — cek diskon/PPN.',
+        aritmatika_baris_tidak_cocok: 'Ada baris barang yang perkalian qty × harganya berbeda dari total di kertas — cek satuan/harga.',
+        aritmatika_total_tidak_cocok: 'Total akhir di kertas berbeda dari jumlah barang — cek potongan/diskon tulisan tangan, ongkir, atau PPN.',
+        items_beda_subtotal: 'Jumlah baris barang belum sama dengan subtotal nota — cek apakah ada baris terlewat atau diskon.',
+        baris_subtotal_kosong: 'Ada baris barang yang total harganya belum terbaca.',
+        grand_total_kosong: 'Total akhir di kertas tidak terlihat jelas — cek manual.',
         tax_mode_conflict: 'Mode PPN bertentangan dengan total nota — cek pilihan Pajak.',
+        konflik_pajak_excluded_vs_included: 'Harga barang terlihat sudah termasuk PPN — cek pilihan Pajak di Info Nota.',
+        konflik_pajak_included_vs_excluded: 'PPN terlihat ditambahkan di akhir nota — cek pilihan Pajak di Info Nota.',
+        ppn_terdeteksi_tax_mode_belum_jelas: 'Ada nilai PPN di nota, tapi status Pajak (Sudah/Belum PPN) perlu dipastikan.',
+        tax_excluded_ppn_amount_kosong: 'Nota memakai PPN terpisah, tapi nominal PPN-nya belum terbaca.',
         ppn_mismatch: 'Nominal PPN perlu diperiksa kembali.',
+        supplier_mirip_nama_pembeli: 'Nama supplier terbaca seperti nama toko sendiri — pilih supplier yang benar di Info Nota.',
+        tahun_2_digit: 'Tanggal di kertas memakai tahun 2 digit — pastikan tanggal nota sudah benar.',
         baris_tidak_terbaca: 'Ada baris yang kurang jelas — cek foto nota.',
         item_kosong: 'Belum ada baris barang yang terbaca.',
         dokumen_non_standar: 'Dokumen bukan faktur beli biasa.',
         item_asing_perlu_cek: 'Ada barang yang belum tertaut ke katalog.',
       };
-      return map[raw] || raw;
+      return map[raw] || raw.replace(/_/g, ' ');
     },
 
     measureAiPhotoStage() {

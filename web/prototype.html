@@ -7163,7 +7163,15 @@
             <div
               x-show="aiReviewDlg.headerMenuOpen"
               @click.outside="aiReviewDlg.headerMenuOpen = false"
-              class="absolute top-full right-0 z-40 mt-1 w-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+              class="absolute top-full right-0 z-40 mt-1 w-60 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
+              <button
+                type="button"
+                x-show="!isOlahNotaReadOnly && aiReviewDlg.documents.length > 1"
+                @click="aiReviewDlg.headerMenuOpen = false; splitAiReviewDocuments()"
+                :disabled="aiReviewDlg.splitting"
+                class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-bold text-[#163300] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+                <span x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Jadi ' + aiReviewDlg.documents.length + ' Nota'"></span>
+              </button>
               <button
                 type="button"
                 @click="aiReviewDlg.headerMenuOpen = false; requestAiReviewExtract()"
@@ -7316,17 +7324,17 @@
         </template>
       </div>
 
-      <!-- Pratinjau Multi-Nota Sebelum Dipecah (1 Tombol Utama) -->
+      <!-- Pratinjau Multi-Nota Sebelum Dipecah (1 Tombol Utama, rata kiri agar tidak tertutup menu ▾) -->
       <div
         x-show="!aiReviewDlg.loading && !isOlahNotaReadOnly && aiReviewDlg.documents.length > 1"
         class="shrink-0 space-y-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-subtle)]/50 px-4 py-2.5 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-semibold text-[var(--text-primary)]" x-text="'Terdeteksi ' + aiReviewDlg.documents.length + ' nota dalam foto ini'"></span>
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-semibold text-[var(--text-primary)]" x-text="'Terdeteksi ' + aiReviewDlg.documents.length + ' nota berbeda di dalam foto ini'"></span>
           <button
             type="button"
             @click="splitAiReviewDocuments()"
             :disabled="aiReviewDlg.splitting"
-            class="min-h-[36px] shrink-0 rounded-full bg-[#163300] px-3.5 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50"
+            class="min-h-[36px] shrink-0 rounded-full bg-[#163300] px-4 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50"
             x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Jadi ' + aiReviewDlg.documents.length + ' Nota'"></button>
         </div>
         <div class="flex flex-wrap gap-2">
