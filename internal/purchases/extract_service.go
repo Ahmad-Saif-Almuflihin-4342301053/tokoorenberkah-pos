@@ -700,6 +700,19 @@ func (s *Service) finalizeExtractionSuccess(
 		checks.HardFlags = appendUniqueFlag(checks.HardFlags, "item_asing_perlu_cek")
 	}
 
+	notes := receipt.Notes
+	if notes == nil {
+		notes = []string{}
+	}
+	if len(docs) > 1 {
+		if hasAnySameItemsDiffTotal(docs) {
+			checks.HardFlags = appendUniqueFlag(checks.HardFlags, "duplikat_item_beda_harga")
+		}
+		if hasAnyPossibleSameDayRepeat(docs) {
+			notes = appendUniqueFlag(notes, "Ada 2 nota PAID bernomor beda dengan tanggal/total/item mirip; pastikan bukan duplikat.")
+		}
+	}
+
 	extractedBytes, _ := json.Marshal(receipt)
 	pagesBytes, _ := json.Marshal(chunks)
 	if docs == nil {
@@ -708,10 +721,6 @@ func (s *Service) finalizeExtractionSuccess(
 	docsBytes, _ := json.Marshal(docs)
 	flagsBytes, _ := json.Marshal(checks.HardFlags)
 	suggBytes, _ := json.Marshal(suggestions)
-	notes := receipt.Notes
-	if notes == nil {
-		notes = []string{}
-	}
 	if !supplierID.Valid && strings.TrimSpace(receipt.SupplierName) == "" {
 		if suggested, serr := SuggestSuppliersFromAliases(ctx, s.pool, tenantID, receipt.Items); serr == nil {
 			notes = appendSupplierAliasSuggestionNote(notes, suggested)
@@ -1211,6 +1220,70 @@ func isDistinctDocument(prev, next ExtractedReceipt) bool {
 	return !shouldMergeDocuments(prev, next)
 }
 
+func isExplicitContinuation(r ExtractedReceipt) bool {
+	return strings.EqualFold(strings.TrimSpace(r.DocRole), "CONTINUATION") ||
+		strings.EqualFold(strings.TrimSpace(r.DocType), "LANJUTAN")
+}
+
+func suppliersMatchForContinuation(supA, supB string) bool {
+	if supA == "" || supB == "" {
+		return false
+	}
+	if supA == supB {
+		return true
+	}
+	minLen := len(supA)
+	if len(supB) < minLen {
+		minLen = len(supB)
+	}
+	return minLen >= 5 && sequenceRatio(supA, supB) >= 0.85
+}
+
+func hasBoundaryOverlap(base, next []ExtractedLineItem) bool {
+	return findBoundaryOverlapLen(base, next) > 0
+}
+
+func findBoundaryOverlapLen(base, next []ExtractedLineItem) int {
+	maxK := len(base)
+	if len(next) < maxK {
+		maxK = len(next)
+	}
+	for k := maxK; k >= 1; k-- {
+		match := true
+		for i := 0; i < k; i++ {
+			if !isSameLineItem(base[len(base)-k+i], next[i]) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return k
+		}
+	}
+	return 0
+}
+
+func isDuplicatePageItems(base, next []ExtractedLineItem) bool {
+	if len(base) == 0 || len(next) == 0 {
+		return false
+	}
+	matched := 0
+	used := make([]bool, len(base))
+	for _, n := range next {
+		for i, b := range base {
+			if used[i] {
+				continue
+			}
+			if isSameLineItem(b, n) {
+				used[i] = true
+				matched++
+				break
+			}
+		}
+	}
+	return float64(matched)/float64(len(next)) >= 0.80
+}
+
 func shouldMergeDocuments(a, b ExtractedReceipt) bool {
 	invA := normalizedInvoiceKey(a.InvoiceNumber)
 	invB := normalizedInvoiceKey(b.InvoiceNumber)
@@ -1225,35 +1298,62 @@ func shouldMergeDocuments(a, b ExtractedReceipt) bool {
 		return false
 	}
 
-	supA := normalizeSupplierLookupKey(a.SupplierName)
-	supB := normalizeSupplierLookupKey(b.SupplierName)
-	if supA != "" && supB != "" && supA != supB {
-		return false
-	}
+	finishedA := hasFinishedGrandTotal(a)
+	finishedB := hasFinishedGrandTotal(b)
 
 	// Both pages have a finished grand_total (> 0) without matching invoice_number -> separate drafts.
-	if hasFinishedGrandTotal(a) && hasFinishedGrandTotal(b) {
+	if finishedA && finishedB {
 		return false
 	}
 
-	// Continuation page (at least one lacks grand_total) with same or non-conflicting supplier.
-	return true
+	supA := normalizeSupplierLookupKey(a.SupplierName)
+	supB := normalizeSupplierLookupKey(b.SupplierName)
+	if supA != "" && supB != "" {
+		return suppliersMatchForContinuation(supA, supB)
+	}
+
+	// At least one supplier is empty and at least one lacks grand_total:
+	// Only merge if explicit continuation, both receipts are still "open" (no grand_total),
+	// or items clearly overlap/duplicate (prevents blurry unrelated receipt merging into closed PT receipt).
+	if isExplicitContinuation(a) || isExplicitContinuation(b) {
+		return true
+	}
+	if !finishedA && !finishedB {
+		return true
+	}
+	return hasBoundaryOverlap(a.Items, b.Items) ||
+		hasBoundaryOverlap(b.Items, a.Items) ||
+		isDuplicatePageItems(a.Items, b.Items)
 }
 
 func resolveAutoSplitAccountingRoles(docs []ExtractedReceipt) []string {
 	roles := make([]string, len(docs))
-	for i := range roles {
+	hasPurchaseDoc := false
+	for i, d := range docs {
 		roles[i] = AccountingRolePrimary
+		dt := strings.ToUpper(strings.TrimSpace(d.DocType))
+		if dt != "PELUNASAN" && dt != "SURAT_JALAN" {
+			hasPurchaseDoc = true
+		}
+	}
+	// If batch contains a purchase invoice, mark transfer slips / delivery notes as REFERENCE_ONLY.
+	if hasPurchaseDoc {
+		for i, d := range docs {
+			dt := strings.ToUpper(strings.TrimSpace(d.DocType))
+			if dt == "PELUNASAN" || dt == "SURAT_JALAN" {
+				roles[i] = AccountingRoleReferenceOnly
+			}
+		}
 	}
 	visited := make([]bool, len(docs))
 	for i := 0; i < len(docs); i++ {
-		if visited[i] {
+		if visited[i] || roles[i] == AccountingRoleReferenceOnly {
 			continue
 		}
 		group := []int{i}
 		visited[i] = true
 		for j := i + 1; j < len(docs); j++ {
-			if visited[j] {
+			if visited[j] || roles[j] == AccountingRoleReferenceOnly {
 				continue
 			}
 			if areTwinReceipts(docs[i], docs[j]) {
@@ -1290,7 +1390,18 @@ func preferPrimaryTwin(cand, cur ExtractedReceipt) bool {
 	return cand.DocRole == "PRIMARY_INVOICE" && cur.DocRole != "PRIMARY_INVOICE"
 }
 
+func isTwoPaidDifferentInvoices(a, b ExtractedReceipt) bool {
+	paidA := strings.EqualFold(strings.TrimSpace(a.PaymentStatus), PaymentPaid)
+	paidB := strings.EqualFold(strings.TrimSpace(b.PaymentStatus), PaymentPaid)
+	invA := normalizedInvoiceKey(a.InvoiceNumber)
+	invB := normalizedInvoiceKey(b.InvoiceNumber)
+	return paidA && paidB && invA != "" && invB != "" && invA != invB
+}
+
 func areTwinReceipts(a, b ExtractedReceipt) bool {
+	if isTwoPaidDifferentInvoices(a, b) {
+		return false
+	}
 	dateA := normalizedDateKey(a.PurchaseDate)
 	dateB := normalizedDateKey(b.PurchaseDate)
 	if dateA == "" || dateA != dateB {
@@ -1302,6 +1413,76 @@ func areTwinReceipts(a, b ExtractedReceipt) bool {
 		return false
 	}
 	return hasMatchingItems(a.Items, b.Items)
+}
+
+func hasAnyPossibleSameDayRepeat(docs []ExtractedReceipt) bool {
+	for i := 0; i < len(docs); i++ {
+		for j := i + 1; j < len(docs); j++ {
+			if !isTwoPaidDifferentInvoices(docs[i], docs[j]) {
+				continue
+			}
+			dateA := normalizedDateKey(docs[i].PurchaseDate)
+			dateB := normalizedDateKey(docs[j].PurchaseDate)
+			gtA, okA := ParseAmount(docs[i].GrandTotal)
+			gtB, okB := ParseAmount(docs[j].GrandTotal)
+			if dateA != "" && dateA == dateB && okA && okB && math.Abs(gtA-gtB) <= AmountTolerance && hasMatchingItems(docs[i].Items, docs[j].Items) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasAnySameItemsDiffTotal(docs []ExtractedReceipt) bool {
+	for i := 0; i < len(docs); i++ {
+		for j := i + 1; j < len(docs); j++ {
+			a, b := docs[i], docs[j]
+			dateA := normalizedDateKey(a.PurchaseDate)
+			dateB := normalizedDateKey(b.PurchaseDate)
+			if dateA == "" || dateA != dateB {
+				continue
+			}
+			gtA, okA := ParseAmount(a.GrandTotal)
+			gtB, okB := ParseAmount(b.GrandTotal)
+			if !okA || !okB || gtA <= 0 || gtB <= 0 || math.Abs(gtA-gtB) <= AmountTolerance {
+				continue
+			}
+			if itemNameQtyOverlapRatio(a.Items, b.Items) >= 0.80 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func itemNameQtyOverlapRatio(a, b []ExtractedLineItem) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	keyOf := func(it ExtractedLineItem) string {
+		qty, okQ := ParseAmount(it.Qty)
+		if !okQ {
+			qty = 0
+		}
+		return fmt.Sprintf("%s|%.3f", NormalizeAliasKey(it.RawName), qty)
+	}
+	counts := make(map[string]int, len(a))
+	for _, it := range a {
+		counts[keyOf(it)]++
+	}
+	matched := 0
+	for _, it := range b {
+		k := keyOf(it)
+		if counts[k] > 0 {
+			counts[k]--
+			matched++
+		}
+	}
+	denom := len(a)
+	if len(b) > denom {
+		denom = len(b)
+	}
+	return float64(matched) / float64(denom)
 }
 
 func hasMatchingItems(a, b []ExtractedLineItem) bool {
@@ -1384,11 +1565,11 @@ func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
 	for _, n := range next.Notes {
 		base.Notes = appendUniqueFlag(base.Notes, n)
 	}
-	// Deduplicate boundary overlap item if first item of next matches last item of base.
-	startIdx := 0
-	if len(base.Items) > 0 && len(next.Items) > 0 && isSameLineItem(base.Items[len(base.Items)-1], next.Items[0]) {
-		startIdx = 1
+	// Guard against duplicate photo upload & strip multi-line boundary overlap (long thermal receipts).
+	if isDuplicatePageItems(base.Items, next.Items) {
+		return base
 	}
+	startIdx := findBoundaryOverlapLen(base.Items, next.Items)
 	base.Items = append(base.Items, next.Items[startIdx:]...)
 	return base
 }

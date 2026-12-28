@@ -158,8 +158,8 @@ func TestAutoSplit_MergeRulesAndReversedPageOrder(t *testing.T) {
 
 func TestAutoSplit_TwinReceiptsPrimaryAndReferenceOnly(t *testing.T) {
 	items := []ExtractedLineItem{
-		{RawName: "Minyak Goreng 1L", Qty: json.RawMessage(`10`), LineSubtotal: json.RawMessage(`180000`)},
-		{RawName: "Gula Pasir 1kg", Qty: json.RawMessage(`5`), LineSubtotal: json.RawMessage(`85000`)},
+		{RawName: "Minyak Goreng 1L", Qty: 10, LineSubtotal: 180000.0},
+		{RawName: "Gula Pasir 1kg", Qty: 5, LineSubtotal: 85000.0},
 	}
 	docs := []ExtractedReceipt{
 		{
@@ -209,4 +209,125 @@ func TestAutoSplit_NotaPolosAliasSuggestionFormatting(t *testing.T) {
 	if len(notes) != 1 || notes[0] != "Saran supplier (dari alias barang): PT Maju, CV Jaya, Toko Makmur" {
 		t.Fatalf("unexpected suggestion note: %v", notes)
 	}
+}
+
+func TestAutoSplit_HardeningEdgeCases(t *testing.T) {
+	t.Run("duplicate photo upload with same invoice does not double items", func(t *testing.T) {
+		items := []ExtractedLineItem{
+			{RawName: "Gula 1kg", Qty: 2, LineSubtotal: 30000.0},
+			{RawName: "Tepung 1kg", Qty: 3, LineSubtotal: 36000.0},
+		}
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{SupplierName: "PT A", InvoiceNumber: "INV-1", GrandTotal: 66000.0, Items: items}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{SupplierName: "PT A", InvoiceNumber: "INV-1", GrandTotal: 66000.0, Items: items}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 2 {
+			t.Fatalf("expected 1 doc with 2 items (no duplication), got docs=%d items=%d", len(docs), len(primary.Items))
+		}
+	})
+
+	t.Run("long receipt with 3-line overlap deduplicates all overlapping lines", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				SupplierName: "Agen Grosir",
+				Items: []ExtractedLineItem{
+					{RawName: "Item 1", Qty: 1, LineSubtotal: 10000.0},
+					{RawName: "Item 2", Qty: 1, LineSubtotal: 20000.0},
+					{RawName: "Item 3", Qty: 1, LineSubtotal: 30000.0},
+					{RawName: "Item 4", Qty: 1, LineSubtotal: 40000.0},
+				},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				// No supplier name on middle/bottom photo of long thermal receipt.
+				GrandTotal: 150000.0,
+				Items: []ExtractedLineItem{
+					{RawName: "Item 2", Qty: 1, LineSubtotal: 20000.0},
+					{RawName: "Item 3", Qty: 1, LineSubtotal: 30000.0},
+					{RawName: "Item 4", Qty: 1, LineSubtotal: 40000.0},
+					{RawName: "Item 5", Qty: 1, LineSubtotal: 50000.0},
+				},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 5 {
+			t.Fatalf("expected 1 merged doc with 5 unique items, got docs=%d items=%d", len(docs), len(primary.Items))
+		}
+	})
+
+	t.Run("blurry blank receipt without supplier/total does NOT merge into closed PT receipt", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				SupplierName: "PT A",
+				PurchaseDate: "2026-12-01",
+				GrandTotal:   500000.0,
+				Items:        []ExtractedLineItem{{RawName: "Barang A", Qty: json.RawMessage(`1`), LineSubtotal: json.RawMessage(`500000`)}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				// Blurry / unrelated receipt with no supplier, no date, no grand_total, no overlap.
+				Items: []ExtractedLineItem{{RawName: "Barang Buram", Unreadable: true}},
+			}},
+		}
+		_, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 2 {
+			t.Fatalf("expected 2 separate docs (blank receipt must not merge into closed PT A), got %d", len(docs))
+		}
+	})
+
+	t.Run("fuzzy supplier typo on continuation page still merges", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				SupplierName: "PT. MITRA SEJAHTERA PLASINDO",
+				Items:        []ExtractedLineItem{{RawName: "Mika", Qty: json.RawMessage(`1`), LineSubtotal: json.RawMessage(`100000`)}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				SupplierName: "PT MITRA SEJAHTRA PLASINDO",
+				GrandTotal:   200000.0,
+				Items:        []ExtractedLineItem{{RawName: "OPP", Qty: json.RawMessage(`1`), LineSubtotal: json.RawMessage(`100000`)}},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 2 {
+			t.Fatalf("expected fuzzy supplier continuation merge into 1 doc with 2 items, got docs=%d items=%d", len(docs), len(primary.Items))
+		}
+	})
+
+	t.Run("PELUNASAN and SURAT_JALAN become REFERENCE_ONLY alongside NOTA_BELI", func(t *testing.T) {
+		docs := []ExtractedReceipt{
+			{DocType: "NOTA_BELI", SupplierName: "PT A", GrandTotal: 2000000.0, Items: []ExtractedLineItem{{RawName: "Minyak"}}},
+			{DocType: "PELUNASAN", SupplierName: "BCA Transfer", GrandTotal: 2000000.0},
+			{DocType: "SURAT_JALAN", SupplierName: "PT A", Items: []ExtractedLineItem{{RawName: "Minyak"}}},
+		}
+		roles := resolveAutoSplitAccountingRoles(docs)
+		want := []string{AccountingRolePrimary, AccountingRoleReferenceOnly, AccountingRoleReferenceOnly}
+		if !reflect.DeepEqual(roles, want) {
+			t.Fatalf("unexpected roles: got %v want %v", roles, want)
+		}
+	})
+
+	t.Run("two PAID invoices with different invoice_number stay PRIMARY (not false-positive twin)", func(t *testing.T) {
+		items := []ExtractedLineItem{{RawName: "Minyak 1L", Qty: 10, LineSubtotal: 180000.0}}
+		docs := []ExtractedReceipt{
+			{DocType: "NOTA_BELI", InvoiceNumber: "STRUK-012", PurchaseDate: "2026-12-10", PaymentStatus: PaymentPaid, GrandTotal: 180000.0, Items: items},
+			{DocType: "NOTA_BELI", InvoiceNumber: "STRUK-089", PurchaseDate: "2026-12-10", PaymentStatus: PaymentPaid, GrandTotal: 180000.0, Items: items},
+		}
+		roles := resolveAutoSplitAccountingRoles(docs)
+		want := []string{AccountingRolePrimary, AccountingRolePrimary}
+		if !reflect.DeepEqual(roles, want) {
+			t.Fatalf("expected both PAID different invoices to stay PRIMARY, got %v", roles)
+		}
+		if !hasAnyPossibleSameDayRepeat(docs) {
+			t.Fatalf("expected hasAnyPossibleSameDayRepeat=true")
+		}
+	})
+
+	t.Run("same date and items with different grand_total triggers diff-total check", func(t *testing.T) {
+		docs := []ExtractedReceipt{
+			{DocType: "NOTA_BELI", PurchaseDate: "2026-12-10", GrandTotal: 1000000.0, Items: []ExtractedLineItem{{RawName: "Gula", Qty: 10}}},
+			{DocType: "NOTA_BELI", PurchaseDate: "2026-12-10", GrandTotal: 950000.0, Items: []ExtractedLineItem{{RawName: "Gula", Qty: 10}}},
+		}
+		if !hasAnySameItemsDiffTotal(docs) {
+			t.Fatalf("expected hasAnySameItemsDiffTotal=true")
+		}
+	})
 }
