@@ -662,7 +662,7 @@ func (s *Service) processClaimedJob(ctx context.Context, reader storage.Reader, 
 	}
 
 	stitched, docs, aggRes := stitchExtractedPages(chunks)
-	s.finalizeExtractionSuccess(ctx, job.ID, job.TenantID, meta.SupplierID, stitched, docs, chunks, aggRes)
+	s.finalizeExtractionSuccess(ctx, job.ID, job.TenantID, job.PurchaseID, meta.SupplierID, stitched, docs, chunks, aggRes)
 }
 
 func (s *Service) checkpointExtractionPages(jobID pgtype.UUID, chunks []PageExtractionChunk) error {
@@ -684,7 +684,7 @@ func (s *Service) checkpointExtractionPages(jobID pgtype.UUID, chunks []PageExtr
 
 func (s *Service) finalizeExtractionSuccess(
 	ctx context.Context,
-	jobID, tenantID, supplierID pgtype.UUID,
+	jobID, tenantID, purchaseID, supplierID pgtype.UUID,
 	receipt ExtractedReceipt,
 	docs []ExtractedReceipt,
 	chunks []PageExtractionChunk,
@@ -711,6 +711,11 @@ func (s *Service) finalizeExtractionSuccess(
 	notes := receipt.Notes
 	if notes == nil {
 		notes = []string{}
+	}
+	if !supplierID.Valid && strings.TrimSpace(receipt.SupplierName) == "" {
+		if suggested, serr := SuggestSuppliersFromAliases(ctx, s.pool, tenantID, receipt.Items); serr == nil {
+			notes = appendSupplierAliasSuggestionNote(notes, suggested)
+		}
 	}
 	notesBytes, _ := json.Marshal(notes)
 
@@ -751,6 +756,14 @@ func (s *Service) finalizeExtractionSuccess(
 		res.LatencyMs, res.PromptTokens, res.CompletionTokens, res.FinishReason, res.AttemptCount,
 	); err != nil {
 		slog.Error("finalize extraction db write failed", "job_id", jobID.String(), "err", err)
+		return
+	}
+
+	if len(docs) > 1 && purchaseID.Valid {
+		roles := resolveAutoSplitAccountingRoles(docs)
+		if _, err := s.splitPurchaseDocumentsWithRoles(ctx, tenantID, purchaseID, pgtype.UUID{}, roles); err != nil {
+			slog.Warn("auto-split purchase documents failed", "job_id", jobID.String(), "purchase_id", purchaseID.String(), "err", err)
+		}
 	}
 }
 
@@ -1049,12 +1062,15 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 	for _, ch := range chunks {
 		chunkDocs := normalizeChunkDocuments(ch)
 		for _, r := range chunkDocs {
-			if len(docs) == 0 || isDistinctDocument(docs[len(docs)-1], r) {
-				docs = append(docs, r)
+			if idx := findMergeableDocIndex(docs, r); idx >= 0 {
+				docs[idx] = mergeIntoDocument(docs[idx], r)
 			} else {
-				docs[len(docs)-1] = mergeIntoDocument(docs[len(docs)-1], r)
+				docs = append(docs, r)
 			}
 		}
+	}
+	if len(docs) > 1 {
+		sortDocsByFirstPage(docs)
 	}
 
 	primary := docs[0]
@@ -1150,25 +1166,172 @@ func mergePageNumbers(groups ...[]int) []int {
 	return out
 }
 
-func isDistinctDocument(prev, next ExtractedReceipt) bool {
-	prevInv := strings.ToLower(strings.TrimSpace(prev.InvoiceNumber))
-	nextInv := strings.ToLower(strings.TrimSpace(next.InvoiceNumber))
-	if prevInv != "" && nextInv != "" && prevInv != nextInv {
-		return true
-	}
-	prevSup := strings.ToLower(strings.TrimSpace(prev.SupplierName))
-	nextSup := strings.ToLower(strings.TrimSpace(next.SupplierName))
-	if prevSup != "" && nextSup != "" && prevSup != nextSup {
-		return true
-	}
-	if prevInv == "" && nextInv == "" {
-		prevDate := strings.TrimSpace(prev.PurchaseDate)
-		nextDate := strings.TrimSpace(next.PurchaseDate)
-		if prevDate != "" && nextDate != "" && prevDate != nextDate {
-			return true
+func findMergeableDocIndex(docs []ExtractedReceipt, next ExtractedReceipt) int {
+	for i := range docs {
+		if shouldMergeDocuments(docs[i], next) {
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+func sortDocsByFirstPage(docs []ExtractedReceipt) {
+	firstPage := func(d ExtractedReceipt) int {
+		if len(d.PageNumbers) > 0 {
+			return d.PageNumbers[0]
+		}
+		return math.MaxInt
+	}
+	sort.SliceStable(docs, func(i, j int) bool {
+		return firstPage(docs[i]) < firstPage(docs[j])
+	})
+}
+
+func hasFinishedGrandTotal(r ExtractedReceipt) bool {
+	gt, ok := ParseAmount(r.GrandTotal)
+	return ok && gt > 0
+}
+
+func normalizedInvoiceKey(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+func normalizedDateKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if d, err := ParseOptionalDate(s); err == nil && d.Valid {
+		return d.Time.Format("2006-01-02")
+	}
+	return strings.ToLower(s)
+}
+
+func isDistinctDocument(prev, next ExtractedReceipt) bool {
+	return !shouldMergeDocuments(prev, next)
+}
+
+func shouldMergeDocuments(a, b ExtractedReceipt) bool {
+	invA := normalizedInvoiceKey(a.InvoiceNumber)
+	invB := normalizedInvoiceKey(b.InvoiceNumber)
+	// Same non-empty invoice number always merges (handles page_order reversal too).
+	if invA != "" && invB != "" {
+		return invA == invB
+	}
+
+	dateA := normalizedDateKey(a.PurchaseDate)
+	dateB := normalizedDateKey(b.PurchaseDate)
+	if dateA != "" && dateB != "" && dateA != dateB {
+		return false
+	}
+
+	supA := normalizeSupplierLookupKey(a.SupplierName)
+	supB := normalizeSupplierLookupKey(b.SupplierName)
+	if supA != "" && supB != "" && supA != supB {
+		return false
+	}
+
+	// Both pages have a finished grand_total (> 0) without matching invoice_number -> separate drafts.
+	if hasFinishedGrandTotal(a) && hasFinishedGrandTotal(b) {
+		return false
+	}
+
+	// Continuation page (at least one lacks grand_total) with same or non-conflicting supplier.
+	return true
+}
+
+func resolveAutoSplitAccountingRoles(docs []ExtractedReceipt) []string {
+	roles := make([]string, len(docs))
+	for i := range roles {
+		roles[i] = AccountingRolePrimary
+	}
+	visited := make([]bool, len(docs))
+	for i := 0; i < len(docs); i++ {
+		if visited[i] {
+			continue
+		}
+		group := []int{i}
+		visited[i] = true
+		for j := i + 1; j < len(docs); j++ {
+			if visited[j] {
+				continue
+			}
+			if areTwinReceipts(docs[i], docs[j]) {
+				group = append(group, j)
+				visited[j] = true
+			}
+		}
+		if len(group) <= 1 {
+			continue
+		}
+		primaryIdx := group[0]
+		for _, idx := range group[1:] {
+			if preferPrimaryTwin(docs[idx], docs[primaryIdx]) {
+				primaryIdx = idx
+			}
+		}
+		for _, idx := range group {
+			if idx == primaryIdx {
+				roles[idx] = AccountingRolePrimary
+			} else {
+				roles[idx] = AccountingRoleReferenceOnly
+			}
+		}
+	}
+	return roles
+}
+
+func preferPrimaryTwin(cand, cur ExtractedReceipt) bool {
+	candPaid := strings.EqualFold(strings.TrimSpace(cand.PaymentStatus), PaymentPaid)
+	curPaid := strings.EqualFold(strings.TrimSpace(cur.PaymentStatus), PaymentPaid)
+	if candPaid != curPaid {
+		return candPaid
+	}
+	return cand.DocRole == "PRIMARY_INVOICE" && cur.DocRole != "PRIMARY_INVOICE"
+}
+
+func areTwinReceipts(a, b ExtractedReceipt) bool {
+	dateA := normalizedDateKey(a.PurchaseDate)
+	dateB := normalizedDateKey(b.PurchaseDate)
+	if dateA == "" || dateA != dateB {
+		return false
+	}
+	gtA, okA := ParseAmount(a.GrandTotal)
+	gtB, okB := ParseAmount(b.GrandTotal)
+	if !okA || !okB || gtA <= 0 || gtB <= 0 || math.Abs(gtA-gtB) > AmountTolerance {
+		return false
+	}
+	return hasMatchingItems(a.Items, b.Items)
+}
+
+func hasMatchingItems(a, b []ExtractedLineItem) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	keyOf := func(it ExtractedLineItem) string {
+		name := NormalizeAliasKey(it.RawName)
+		qty, okQ := ParseAmount(it.Qty)
+		sub, okS := ParseAmount(it.LineSubtotal)
+		if !okQ {
+			qty = 0
+		}
+		if !okS {
+			sub = 0
+		}
+		return fmt.Sprintf("%s|%.3f|%.0f", name, qty, math.Round(sub))
+	}
+	counts := make(map[string]int, len(a))
+	for _, it := range a {
+		counts[keyOf(it)]++
+	}
+	for _, it := range b {
+		k := keyOf(it)
+		if counts[k] == 0 {
+			return false
+		}
+		counts[k]--
+	}
+	return true
 }
 
 func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
@@ -1180,6 +1343,9 @@ func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
 	}
 	if base.PurchaseDate == "" {
 		base.PurchaseDate = next.PurchaseDate
+	}
+	if base.PaymentStatus == "" || strings.EqualFold(base.PaymentStatus, PaymentUnknown) {
+		base.PaymentStatus = next.PaymentStatus
 	}
 	if base.TaxMode == "" || base.TaxMode == "UNKNOWN" {
 		base.TaxMode = next.TaxMode
@@ -1199,7 +1365,7 @@ func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
 	if next.Rounding != nil {
 		base.Rounding = next.Rounding
 	}
-	if next.GrandTotal != nil {
+	if hasFinishedGrandTotal(next) || (base.GrandTotal == nil && next.GrandTotal != nil) {
 		base.GrandTotal = next.GrandTotal
 	}
 	if next.MultiReceiptDetected {

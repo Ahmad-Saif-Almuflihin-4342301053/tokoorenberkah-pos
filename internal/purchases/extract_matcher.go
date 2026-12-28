@@ -562,3 +562,100 @@ func loadSupplierAliases(
 	}
 	return res, rows.Err()
 }
+
+// SuggestSuppliersFromAliases returns up to 3 active supplier names inferred read-only
+// from supplier_product_aliases matching normalized item names on a nota polos.
+func SuggestSuppliersFromAliases(
+	ctx context.Context,
+	rq rowQuerier,
+	tenantID pgtype.UUID,
+	items []ExtractedLineItem,
+) ([]string, error) {
+	keySet := make(map[string]struct{}, len(items))
+	keys := make([]string, 0, len(items))
+	for _, it := range items {
+		k := NormalizeAliasKey(it.RawName)
+		if k == "" {
+			continue
+		}
+		if _, dup := keySet[k]; dup {
+			continue
+		}
+		keySet[k] = struct{}{}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	rows, err := rq.Query(ctx, `
+		SELECT s.name, COUNT(*)::int AS hits
+		FROM supplier_product_aliases spa
+		JOIN suppliers s
+		  ON s.id = spa.supplier_id AND s.tenant_id = spa.tenant_id
+		WHERE spa.tenant_id = $1
+		  AND s.is_active = true
+		  AND spa.normalized_raw_name = ANY($2)
+		GROUP BY s.id, s.name
+		ORDER BY hits DESC, s.name ASC
+		LIMIT 3
+	`, tenantID, keys)
+	if err != nil {
+		return nil, fmt.Errorf("suggest suppliers from aliases: %w", err)
+	}
+	defer rows.Close()
+
+	hits := make(map[string]int)
+	for rows.Next() {
+		var name string
+		var cnt int
+		if err := rows.Scan(&name, &cnt); err != nil {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		if name != "" {
+			hits[name] += cnt
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return rankSupplierAliasSuggestions(hits, 3), nil
+}
+
+func rankSupplierAliasSuggestions(aliasSupplierHits map[string]int, limit int) []string {
+	if len(aliasSupplierHits) == 0 || limit <= 0 {
+		return nil
+	}
+	type cand struct {
+		name string
+		hits int
+	}
+	list := make([]cand, 0, len(aliasSupplierHits))
+	for name, hits := range aliasSupplierHits {
+		if strings.TrimSpace(name) == "" || hits <= 0 {
+			continue
+		}
+		list = append(list, cand{name: name, hits: hits})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].hits != list[j].hits {
+			return list[i].hits > list[j].hits
+		}
+		return list[i].name < list[j].name
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, len(list))
+	for i, c := range list {
+		out[i] = c.name
+	}
+	return out
+}
+
+func appendSupplierAliasSuggestionNote(notes []string, suggested []string) []string {
+	if len(suggested) == 0 {
+		return notes
+	}
+	return appendUniqueFlag(notes, "Saran supplier (dari alias barang): "+strings.Join(suggested, ", "))
+}
