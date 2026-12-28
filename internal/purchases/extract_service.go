@@ -1284,6 +1284,35 @@ func isDuplicatePageItems(base, next []ExtractedLineItem) bool {
 	return float64(matched)/float64(len(next)) >= 0.80
 }
 
+const carryOverTolerance = 50.0
+
+func sumLineSubtotals(items []ExtractedLineItem) float64 {
+	var sum float64
+	for _, it := range items {
+		if v, ok := ParseAmount(it.LineSubtotal); ok && v > 0 {
+			sum += v
+		}
+	}
+	return sum
+}
+
+// isCarryOverSubtotal detects multi-page invoices where page 1 printed a running
+// "Total Hal 1" that Vision placed in grand_total, and page 2 adds the remaining
+// items to reach the true final grand_total.
+func isCarryOverSubtotal(a, b ExtractedReceipt) bool {
+	gtA, okA := ParseAmount(a.GrandTotal)
+	gtB, okB := ParseAmount(b.GrandTotal)
+	if !okA || !okB || gtA <= 0 || gtB <= 0 || math.Abs(gtA-gtB) <= AmountTolerance {
+		return false
+	}
+	smallerGT, largerGT, largerItems := gtA, gtB, b.Items
+	if gtA > gtB {
+		smallerGT, largerGT, largerItems = gtB, gtA, a.Items
+	}
+	added := sumLineSubtotals(largerItems)
+	return added > 0 && math.Abs((smallerGT+added)-largerGT) <= carryOverTolerance
+}
+
 func shouldMergeDocuments(a, b ExtractedReceipt) bool {
 	invA := normalizedInvoiceKey(a.InvoiceNumber)
 	invB := normalizedInvoiceKey(b.InvoiceNumber)
@@ -1298,18 +1327,24 @@ func shouldMergeDocuments(a, b ExtractedReceipt) bool {
 		return false
 	}
 
-	finishedA := hasFinishedGrandTotal(a)
-	finishedB := hasFinishedGrandTotal(b)
-
-	// Both pages have a finished grand_total (> 0) without matching invoice_number -> separate drafts.
-	if finishedA && finishedB {
+	supA := normalizeSupplierLookupKey(a.SupplierName)
+	supB := normalizeSupplierLookupKey(b.SupplierName)
+	suppliersCompatible := (supA == "" || supB == "") || suppliersMatchForContinuation(supA, supB)
+	if !suppliersCompatible {
 		return false
 	}
 
-	supA := normalizeSupplierLookupKey(a.SupplierName)
-	supB := normalizeSupplierLookupKey(b.SupplierName)
+	finishedA := hasFinishedGrandTotal(a)
+	finishedB := hasFinishedGrandTotal(b)
+
+	// Both pages have a finished grand_total (> 0) without matching invoice_number:
+	// Separate drafts UNLESS one is clearly a carry-over running subtotal of the other.
+	if finishedA && finishedB {
+		return isCarryOverSubtotal(a, b)
+	}
+
 	if supA != "" && supB != "" {
-		return suppliersMatchForContinuation(supA, supB)
+		return true
 	}
 
 	// At least one supplier is empty and at least one lacks grand_total:
@@ -1546,7 +1581,11 @@ func mergeIntoDocument(base, next ExtractedReceipt) ExtractedReceipt {
 	if next.Rounding != nil {
 		base.Rounding = next.Rounding
 	}
-	if hasFinishedGrandTotal(next) || (base.GrandTotal == nil && next.GrandTotal != nil) {
+	if gtNext, okNext := ParseAmount(next.GrandTotal); okNext && gtNext > 0 {
+		if gtBase, okBase := ParseAmount(base.GrandTotal); !okBase || gtBase <= 0 || gtNext >= gtBase {
+			base.GrandTotal = next.GrandTotal
+		}
+	} else if base.GrandTotal == nil && next.GrandTotal != nil {
 		base.GrandTotal = next.GrandTotal
 	}
 	if next.MultiReceiptDetected {
