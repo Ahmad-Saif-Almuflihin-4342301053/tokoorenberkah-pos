@@ -36,6 +36,7 @@ Aturan ketat:
    - Jika ada kertas/staplesan lain terlihat sebagian di belakang, ABAIKAN dan tetap isi "multi_receipt_detected": false.
    - Isi "multi_receipt_detected": true HANYA jika ada >= 2 nota berbeda diletakkan sejajar berdampingan dan sama-sama menjadi fokus foto, atau ada nota kembar (mis. Nota Pabrik vs Nota Sales) dalam 1 sesi.
    - Jika terdeteksi >= 2 dokumen berbeda (mis. Nota Pabrik vs Nota Sales dengan harga berbeda), catat masing-masing di array "documents" dengan "doc_role" ("PRIMARY_INVOICE" | "SECONDARY_SALES_SLIP" | "DELIVERY_NOTE" | "PAYMENT_RECEIPT" | "CONTINUATION"), dan isi root JSON dengan dokumen utama.
+   - Garis penutup vs halaman sambungan: jika terlihat garis lurus/miring penutup kolom dari bawah item ke kotak Total dan nominal Total terisi, halaman itu adalah akhir transaksi ("doc_role": "PRIMARY_INVOICE", BUKAN "CONTINUATION"). Jika tertulis "lanjutkan ke halaman ..." atau belum ada Total akhir, set "doc_role": "CONTINUATION" dan biarkan "grand_total": null.
 2. Klasifikasi doc_type:
    - "NOTA_BELI": dokumen mencantumkan harga dan/atau total tagihan (TERMASUK judul "Surat Jalan / Faktur", "Faktur Penjualan", "Nota Kontan", "FAKTUR", "SEMENTARA", atau "LANJUTAN" asalkan ada harga/PPN/total).
    - "SURAT_JALAN": HANYA pengiriman barang (nama & qty) TANPA harga maupun total rupiah.
@@ -66,6 +67,7 @@ Aturan ketat:
    - Baca digit tulisan tangan dengan teliti (hati-hati membedakan 2 vs 4 vs 3, 5 vs 6, 1 vs 7).
    - Jika satu baris/angka benar-benar tidak terbaca, isi field tersebut null dan set "unreadable": true.
    - JANGAN memodifikasi angka agar qty * unit_price tampak pas.
+   - ABAIKAN coretan tangan catatan harga jual eceran di samping harga beli cetakan (mis. "9.3k -> 10.5k", "19.181 -> 20k"); ekstrak hanya harga beli resmi dari nota.
 8. "notes" (alasan perlu review):
    - Biarkan [] (array kosong) jika seluruh isi nota utama terbaca jelas dan hitungan cocok.
    - Isi singkat HANYA jika ada keraguan nyata pada bacaan angka/nama/tanggal/PPN.

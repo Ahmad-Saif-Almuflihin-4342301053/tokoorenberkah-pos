@@ -436,7 +436,7 @@ func createSplitChildDraft(
 	purchaseDate := resolveSplitPurchaseDate(prep.doc.PurchaseDate, src.purchaseDate)
 	totalAmount := resolveSplitTotalAmount(prep.checks.GrandTotal)
 	paymentStatus := resolveSplitPaymentStatus(prep.doc.PaymentStatus, src.paymentStatus)
-	expenseCategory := resolveSplitExpenseCategory(src.expenseCategory)
+	expenseCategory, affectStock := resolveSplitExpenseAndStock(prep.doc.DocType, src.expenseCategory, src.affectStock)
 	metaBytes := mergeSplitIndexMetadata(nil, splitIdx)
 
 	var childID pgtype.UUID
@@ -462,7 +462,7 @@ func createSplitChildDraft(
 		paymentStatus,
 		childStatus,
 		expenseCategory,
-		src.affectStock,
+		affectStock,
 		strings.TrimSpace(prep.doc.SupplierName),
 		metaBytes,
 		actorID,
@@ -803,6 +803,14 @@ func resolveSplitExpenseCategory(srcCategory string) string {
 		return norm
 	}
 	return ExpenseBarang
+}
+
+func resolveSplitExpenseAndStock(docType, srcCategory string, srcAffectStock bool) (string, bool) {
+	dt := strings.ToUpper(strings.TrimSpace(docType))
+	if dt == DocTypeBiaya || dt == ExpenseOperasional {
+		return ExpenseOperasional, false
+	}
+	return resolveSplitExpenseCategory(srcCategory), srcAffectStock
 }
 
 func mergeSplitIndexMetadata(existing []byte, splitIdx int) []byte {

@@ -330,4 +330,74 @@ func TestAutoSplit_HardeningEdgeCases(t *testing.T) {
 			t.Fatalf("expected hasAnySameItemsDiffTotal=true")
 		}
 	})
+
+	t.Run("carry-over subtotal on page 1 merges into page 2 and keeps final grand_total", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				SupplierName: "PT Sumber",
+				PurchaseDate: "2026-11-16",
+				GrandTotal:   1250000.0, // Running "Total Hal 1"
+				Items:        []ExtractedLineItem{{RawName: "Saus DM", Qty: 10, LineSubtotal: 1250000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				SupplierName: "PT Sumber",
+				PurchaseDate: "2026-11-16",
+				GrandTotal:   2800000.0, // Final Grand Total = 1.250.000 + 1.550.000
+				Items:        []ExtractedLineItem{{RawName: "Mayo", Qty: 5, LineSubtotal: 1550000.0}},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 2 {
+			t.Fatalf("expected carry-over pages to merge into 1 doc with 2 items, got docs=%d items=%d", len(docs), len(primary.Items))
+		}
+		gt, ok := ParseAmount(primary.GrandTotal)
+		if !ok || gt != 2800000 {
+			t.Fatalf("expected final grand_total 2800000, got %v", primary.GrandTotal)
+		}
+	})
+
+	t.Run("two closed sales receipts on same day (Siwa 17/11 260k & 520k) stay 2 PRIMARY drafts", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				DocRole:      "PRIMARY_INVOICE",
+				SupplierName: "Siwa Collection",
+				PurchaseDate: "2026-11-17",
+				GrandTotal:   260000.0,
+				Items:        []ExtractedLineItem{{RawName: "Mj. Cocopandan", Qty: 1, LineSubtotal: 260000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				DocRole:      "PRIMARY_INVOICE",
+				SupplierName: "Siwa Collection",
+				PurchaseDate: "2026-11-17",
+				GrandTotal:   520000.0,
+				Items:        []ExtractedLineItem{{RawName: "Marjan Melon Lechy", Qty: 2, LineSubtotal: 520000.0}},
+			}},
+		}
+		_, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 2 {
+			t.Fatalf("expected 2 separate closed sales receipts, got %d", len(docs))
+		}
+		roles := resolveAutoSplitAccountingRoles(docs)
+		want := []string{AccountingRolePrimary, AccountingRolePrimary}
+		if !reflect.DeepEqual(roles, want) {
+			t.Fatalf("expected both closed receipts to be PRIMARY, got %v", roles)
+		}
+	})
+
+	t.Run("BIAYA and OPERASIONAL child drafts force OPERASIONAL category and affect_stock=false", func(t *testing.T) {
+		cat, stock := resolveSplitExpenseAndStock("BIAYA", ExpenseBarang, true)
+		if cat != ExpenseOperasional || stock {
+			t.Fatalf("BIAYA expected OPERASIONAL/false, got %s/%v", cat, stock)
+		}
+		cat2, stock2 := resolveSplitExpenseAndStock("OPERASIONAL", ExpenseBarang, true)
+		if cat2 != ExpenseOperasional || stock2 {
+			t.Fatalf("OPERASIONAL expected OPERASIONAL/false, got %s/%v", cat2, stock2)
+		}
+		cat3, stock3 := resolveSplitExpenseAndStock("NOTA_BELI", ExpenseBarang, true)
+		if cat3 != ExpenseBarang || !stock3 {
+			t.Fatalf("NOTA_BELI expected BARANG/true, got %s/%v", cat3, stock3)
+		}
+	})
 }
