@@ -492,6 +492,8 @@ export function createAiReviewState() {
       tax_user_edited: false,
       paper_grand_total: 0,
       discount_total: 0,
+      discount_total_display: '',
+      discount_rate_input: '',
       rounding: 0,
       grand_total: 0,
       subtotal_ref: 0,
@@ -736,6 +738,8 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
   const purchaseDate = normalizeIsoDate(d?.header?.purchase_date) || nowDateKey;
   const taxMode = normalizeTaxModeChoice(d?.header?.tax_mode);
   const ppnAmount = Math.max(0, Math.round(Number(d?.header?.ppn_amount || 0)));
+  const discountTotal = Math.max(0, Math.round(Number(d?.header?.discount_total || 0)));
+  extraMetadata.discount_total = discountTotal;
 
   const payload = {
     applied_extraction_id: d?.extractionId || undefined,
@@ -1903,10 +1907,11 @@ export function createReceiptCaptureMethods(deps) {
         : {};
       const hasPurchaseMetaTaxMode = purchaseMeta.tax_mode !== undefined && purchaseMeta.tax_mode !== null && String(purchaseMeta.tax_mode).trim() !== '';
       const hasPurchaseMetaPpn = purchaseMeta.ppn_amount !== undefined && purchaseMeta.ppn_amount !== null;
+      const hasPurchaseMetaDisc = purchaseMeta.discount_total !== undefined && purchaseMeta.discount_total !== null;
       const rawTaxMode = normalizeTaxModeChoice(
         hasPurchaseMetaTaxMode ? purchaseMeta.tax_mode : (ext?.tax_mode || result?.tax_mode)
       );
-      const discountTotal = Math.abs(Number(ext?.discount_total ?? result?.discount_total ?? 0));
+      const discountTotal = Math.abs(Number(hasPurchaseMetaDisc ? purchaseMeta.discount_total : (ext?.discount_total ?? result?.discount_total ?? 0)));
       const rounding = Number(ext?.rounding ?? result?.rounding ?? 0);
       const ppnAmount = Math.max(
         0,
@@ -1946,6 +1951,8 @@ export function createReceiptCaptureMethods(deps) {
         tax_user_edited: false,
         paper_grand_total: grandTotal,
         discount_total: discountTotal,
+        discount_total_display: discountTotal > 0 ? formatAiNumericDisplay(discountTotal) : '',
+        discount_rate_input: '',
         rounding,
         grand_total: grandTotal,
         subtotal_ref: subtotalRef,
@@ -2567,6 +2574,37 @@ export function createReceiptCaptureMethods(deps) {
 
     applyAiPpn11Percent() {
       this.applyAiPpnByRate(11);
+    },
+
+    onAiDiscountAmountInput(val, event) {
+      if (!this.aiReviewDlg?.header) return;
+      this.aiReviewDlg.header.discount_total_display = String(val ?? '');
+      if (typeof this.formatMoneyInput === 'function') {
+        this.formatMoneyInput(this.aiReviewDlg.header, 'discount_total_display', event);
+      } else {
+        const digits = String(val ?? '').replace(/[^0-9]/g, '');
+        const clean = digits ? Number(digits).toLocaleString('id-ID') : '';
+        this.aiReviewDlg.header.discount_total_display = clean;
+        if (event?.target && event.target.value !== clean) event.target.value = clean;
+      }
+      const clean = this.aiReviewDlg.header.discount_total_display;
+      const num = Math.max(0, Math.round(parseAiNumericInput(clean)));
+      this.aiReviewDlg.header.discount_total = num;
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    applyAiDiscountByRate(rawRate) {
+      const d = this.aiReviewDlg;
+      if (!d?.header) return;
+      const rateStr = rawRate !== undefined ? rawRate : (d.header.discount_rate_input ?? '');
+      const rate = parseAiNumericInput(rateStr);
+      const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
+      const disc = rate > 0 ? Math.round(itemsSub * (rate / 100)) : 0;
+      d.header.discount_total = disc;
+      d.header.discount_total_display = disc > 0 ? formatAiNumericDisplay(disc) : '';
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
     },
 
     applyAiPpnDiffFromGrandTotal() {
