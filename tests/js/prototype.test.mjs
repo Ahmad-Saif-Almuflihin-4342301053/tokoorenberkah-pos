@@ -4613,3 +4613,141 @@ test('Paket A: mobile tab order, hapus Ubah info nota, Alpine syntax clean, comp
     assert.ok(!/'[^']*\n/.test(val), `Atribut ${m[1]} tidak boleh mengandung newline di dalam string kutip tunggal`);
   }
 });
+
+test('Issue #132: auto-trigger AI Vision setelah Simpan foto baru & auto-refresh saat READY_REVIEW', async () => {
+  const { createReceiptCaptureMethods, createReceiptViewerState, createAiReviewState } = await import('../../web/static/js/receiptCapture.js?v=20261228e');
+  const html = fs.readFileSync(path.join(process.cwd(), 'web/prototype.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(process.cwd(), 'web/static/js/app.js'), 'utf8');
+  assert.ok(html.includes('app.js?v=20261228e'), 'Cache-buster app.js harus ?v=20261228e');
+  assert.ok(appJs.includes('receiptCapture.js?v=20261228e'), 'Cache-buster receiptCapture.js harus ?v=20261228e');
+
+  const triggeredIds = [];
+  let loadListCalls = 0;
+  let extFetchCount = 0;
+  const toasts = [];
+  const postSplitPurchase = {
+    id: 'pur-132',
+    status: 'DRAFT',
+    payment_status: 'UNPAID',
+    supplier_id: 'sup-srikandi',
+    photos: [{ id: 'ph-1', photo_url: '/media/1.webp', page_order: 1, rotation_deg: 0 }],
+    siblings: [
+      { id: 'pur-132', index: 1, total: 2, supplier_name: 'PT. SRIKANDI' },
+      { id: 'pur-133', index: 2, total: 2, supplier_name: 'PT. SRIKANDI' },
+    ],
+  };
+
+  const methods = createReceiptCaptureMethods({
+    apiClient: {
+      createPurchase: async () => ({ id: 'pur-132', status: 'DRAFT', photos: [] }),
+      addPurchasePhoto: async () => ({ id: 'ph-1', photo_url: '/media/1.webp', rotation_deg: 0 }),
+      updatePurchasePhoto: async () => ({}),
+      deletePurchasePhoto: async () => ({}),
+      updatePurchase: async () => ({ id: 'pur-132', status: 'DRAFT' }),
+      triggerPurchaseExtraction: async (id) => {
+        triggeredIds.push(id);
+        return { extraction: { id: 'ext-132', status: 'QUEUED' } };
+      },
+      getPurchase: async () => postSplitPurchase,
+      getLatestPurchaseExtraction: async () => {
+        extFetchCount += 1;
+        return { extraction: { id: 'ext-132', status: 'READY_REVIEW', documents_json: [{ invoice_number: 'SKU1-1' }] } };
+      },
+    },
+    compressImageToWebp: async (f) => ({ blob: f, label: 'nota.webp' }),
+    revokeBlobUrl: () => {},
+    normalizeRotationDeg: (d) => ((Number(d) || 0) % 360 + 360) % 360,
+    clampViewerZoom: (z) => Math.max(1, Math.min(4, z)),
+    computeReceiptFitScale: () => 1,
+    buildPhotoPatchPayload: (p) => p,
+    PURCHASE_DOC_TYPE_OPTIONS: [{ value: 'AUTO', label: 'Otomatis' }],
+    MAX_RECEIPT_BYTES: 2_000_000,
+    toLocalDateKey: () => '2026-12-28',
+  });
+
+  const ctx = {
+    ...methods,
+    dataSource: 'api',
+    purchases: [],
+    suppliers: [{ id: 'sup-srikandi', name: 'PT. SRIKANDI' }],
+    aiExtractionsByPurchaseId: {},
+    receiptStickyExpenseCategory: 'UNSET',
+    receiptStickyAffectStock: true,
+    receiptViewerDlg: {
+      ...createReceiptViewerState(),
+      open: true,
+      mode: 'draft',
+      supplierId: 'sup-srikandi',
+      photos: [{ id: '', _localId: 'd1', _file: new Blob([new Uint8Array(16)], { type: 'image/webp' }), _isBlobUrl: false, photo_url: 'blob:1', rotation_deg: 0 }],
+    },
+    aiReviewDlg: {
+      ...createAiReviewState(),
+      open: true,
+      purchaseId: 'pur-132',
+      activeTab: 'photos',
+      photos: [
+        { id: 'ph-1', photo_url: '/1.webp' },
+        { id: 'ph-2', photo_url: '/2.webp' },
+        { id: 'ph-3', photo_url: '/3.webp' },
+        { id: 'ph-4', photo_url: '/4.webp' },
+      ],
+    },
+    openDialog: () => {},
+    closeDialog: () => {},
+    pushToast: (msg) => toasts.push(msg),
+    _upsertPurchaseLocal: (p) => { ctx.purchases = [p]; },
+    loadPurchasesModule: async (force) => { if (force) loadListCalls += 1; },
+    _hydrateAiReviewFromExtraction: (purchase, ext) => ({
+      ...createAiReviewState(),
+      open: true,
+      purchaseId: purchase.id,
+      status: ext?.status || 'READY_REVIEW',
+      photos: Array.isArray(purchase.photos) ? purchase.photos : [],
+    }),
+    $nextTick: (fn) => fn(),
+  };
+
+  // 1. Save with new photo -> auto-triggers AI Vision
+  await ctx.saveReceiptViewerChanges();
+  await new Promise((r) => setTimeout(r, 0));
+  if (ctx._aiPollTimers?.['pur-132']) {
+    clearTimeout(ctx._aiPollTimers['pur-132']);
+    delete ctx._aiPollTimers['pur-132'];
+  }
+  assert.deepEqual(triggeredIds, ['pur-132'], 'Harus auto-trigger AI Vision setelah Simpan foto baru');
+
+  // 2. Save metadata-only on existing photo -> must NOT re-trigger AI Vision
+  ctx.receiptViewerDlg = {
+    ...createReceiptViewerState(),
+    open: true,
+    mode: 'existing',
+    purchaseId: 'pur-132',
+    photos: [{ id: 'ph-1', _localId: 'e1', photo_url: '/media/1.webp', rotation_deg: 90, _dirtyMeta: true }],
+  };
+  await ctx.saveReceiptViewerChanges();
+  assert.deepEqual(triggeredIds, ['pur-132'], 'Edit metadata saja tidak boleh memicu AI Vision ulang');
+
+  // 3. Auto-refresh saat READY_REVIEW menurunkan Foto (4) -> Foto (1) & memuat siblings
+  ctx.receiptViewerDlg = {
+    ...createReceiptViewerState(),
+    open: true,
+    mode: 'existing',
+    purchaseId: 'pur-132',
+    photos: [
+      { id: 'ph-1', photo_url: '/1.webp', rotation_deg: 0 },
+      { id: 'ph-2', photo_url: '/2.webp', rotation_deg: 0 },
+    ],
+  };
+  await ctx._refreshPurchaseAfterAiDone('pur-132', {
+    id: 'ext-132',
+    status: 'READY_REVIEW',
+    documents_json: [{ invoice_number: 'A' }, { invoice_number: 'B' }],
+  });
+  assert.equal(loadListCalls, 1, 'Harus memanggil loadPurchasesModule(true)');
+  assert.equal(extFetchCount, 1, 'Harus re-fetch extraction terbaru sesudah auto-split');
+  assert.equal(ctx.aiReviewDlg.photos.length, 1, 'aiReviewDlg.photos harus langsung turun jadi 1');
+  assert.equal(ctx.aiReviewDlg.activeTab, 'photos', 'Tab aktif user harus dipertahankan');
+  assert.equal(ctx.aiReviewDlg.siblings.length, 2, 'Siblings hasil auto-split harus langsung tampil');
+  assert.equal(ctx.receiptViewerDlg.photos.length, 1, 'receiptViewerDlg.photos harus ikut ter-refresh');
+  assert.ok(toasts.some((t) => t.includes('terpisah jadi 2 nota')), 'Harus menampilkan toast hasil auto-split');
+});

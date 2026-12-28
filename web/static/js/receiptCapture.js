@@ -1646,6 +1646,7 @@ export function createReceiptCaptureMethods(deps) {
           this.closeReceiptViewer();
           return;
         }
+        const hadNewPhotos = this.receiptViewerDlg.photos.some((item) => item && !item.id && Boolean(item._file));
         const purchaseId = await this._ensurePurchaseHeaderCommitted();
         const failedCount = await this._uploadPendingReceiptPhotos(purchaseId);
         if (failedCount > 0) {
@@ -1657,8 +1658,15 @@ export function createReceiptCaptureMethods(deps) {
         const existing = this.purchases.find((p) => p.id === purchaseId);
         syncPurchasePhotosFromViewer(existing, this.receiptViewerDlg.photos, normalizeRotationDeg);
         this.receiptViewerDlg.dirty = false;
+        const canAutoExtract = hadNewPhotos
+          && String(existing?.status || 'DRAFT').toUpperCase() !== 'COMPLETED'
+          && typeof apiClient?.triggerPurchaseExtraction === 'function'
+          && typeof this.triggerPurchaseAiExtract === 'function';
         this.pushToast('Nota tersimpan');
         this.closeReceiptViewer();
+        if (canAutoExtract) {
+          this.triggerPurchaseAiExtract(purchaseId);
+        }
       } catch (err) {
         this.receiptViewerDlg.statusText = '';
         this.receiptViewerDlg.error = err?.message || 'Gagal menyimpan nota.';
@@ -1761,6 +1769,9 @@ export function createReceiptCaptureMethods(deps) {
             const upper = String(ext.status).toUpperCase();
             if (upper !== 'QUEUED' && upper !== 'PROCESSING') {
               delete this._aiPollTimers[purchaseId];
+              if (upper === 'READY_REVIEW' || upper === 'SUCCEEDED') {
+                await this._refreshPurchaseAfterAiDone(purchaseId, ext, 0);
+              }
               return;
             }
           }
@@ -1774,6 +1785,103 @@ export function createReceiptCaptureMethods(deps) {
         }
       };
       this._aiPollTimers[purchaseId] = setTimeout(tick, intervalMs);
+    },
+
+    async _refreshPurchaseAfterAiDone(purchaseId, initialExt = null, resyncAttempt = 0) {
+      let latestExt = initialExt;
+      const fresh = typeof apiClient?.getPurchase === 'function'
+        ? await apiClient.getPurchase(purchaseId).catch(() => null)
+        : null;
+      if (fresh && fresh.id && typeof this._upsertPurchaseLocal === 'function') {
+        this._upsertPurchaseLocal(fresh);
+      }
+
+      const freshSiblings = Array.isArray(fresh?.siblings) ? fresh.siblings : [];
+      const extDocs = Array.isArray(initialExt?.documents_json)
+        ? initialExt.documents_json
+        : Array.isArray(initialExt?.documents)
+          ? initialExt.documents
+          : Array.isArray(initialExt?.extracted_json?.documents)
+            ? initialExt.extracted_json.documents
+            : [];
+      const looksMultiPreSplit = extDocs.length > 1 || Boolean(initialExt?.extracted_json?.multi_receipt_detected);
+
+      // Re-fetch latest extraction when backend auto-split has committed siblings so we don't keep pre-split docs.
+      if (freshSiblings.length > 1 && looksMultiPreSplit && typeof apiClient?.getLatestPurchaseExtraction === 'function') {
+        const extRes = await apiClient.getLatestPurchaseExtraction(purchaseId).catch(() => null);
+        const refreshedExt = extRes?.extraction || extRes;
+        if (refreshedExt && refreshedExt.status) {
+          latestExt = refreshedExt;
+          this.aiExtractionsByPurchaseId = {
+            ...(this.aiExtractionsByPurchaseId || {}),
+            [purchaseId]: refreshedExt,
+          };
+        }
+      }
+
+      if (typeof this.loadPurchasesModule === 'function') {
+        await this.loadPurchasesModule(true);
+      }
+
+      const rv = this.receiptViewerDlg;
+      if (
+        rv?.open
+        && !rv.readonly
+        && rv.mode === 'existing'
+        && rv.purchaseId === purchaseId
+        && !rv.dirty
+        && !rv.saving
+        && fresh
+        && Array.isArray(fresh.photos)
+      ) {
+        rv.photos = fresh.photos.map((ph, idx) => mapExistingPhoto(ph, idx, normalizeRotationDeg));
+        rv.activeIndex = Math.max(0, Math.min(rv.activeIndex, Math.max(0, rv.photos.length - 1)));
+      }
+
+      const ar = this.aiReviewDlg;
+      if (
+        ar?.open
+        && ar.purchaseId === purchaseId
+        && !ar.dirty
+        && !ar.committing
+        && fresh
+        && typeof this._hydrateAiReviewFromExtraction === 'function'
+      ) {
+        const hydrated = this._hydrateAiReviewFromExtraction(fresh, latestExt || {});
+        this.aiReviewDlg = {
+          ...hydrated,
+          activeTab: ar.activeTab || 'items',
+          itemFilter: ar.itemFilter || 'all',
+          activeItemKey: ar.activeItemKey || '',
+          purchaseStatus: String(fresh.status || 'DRAFT').toUpperCase(),
+          committedAt: String(fresh.committed_at || ''),
+          paymentStatus: String(fresh.payment_status || 'UNKNOWN').toUpperCase(),
+          siblings: freshSiblings,
+          reopenConfirmOpen: false,
+          reopenReason: '',
+          reopenSubmitting: false,
+          reopenError: '',
+          reopenUsedDetails: [],
+        };
+      }
+
+      // finalizeExtractionSuccess updates READY_REVIEW slightly before auto-split commits; retry briefly if still pre-split.
+      if (fresh && looksMultiPreSplit && freshSiblings.length <= 1 && resyncAttempt < 3) {
+        if (!this._aiPollTimers) this._aiPollTimers = {};
+        this._aiPollTimers[purchaseId] = setTimeout(() => {
+          this._refreshPurchaseAfterAiDone(purchaseId, latestExt, resyncAttempt + 1);
+        }, 1500);
+        return;
+      }
+
+      if (this._aiPollTimers) delete this._aiPollTimers[purchaseId];
+      if (typeof this.pushToast === 'function') {
+        this.pushToast(
+          freshSiblings.length > 1
+            ? `AI selesai — terpisah jadi ${freshSiblings.length} nota`
+            : 'AI selesai membaca nota'
+        );
+      }
     },
 
     _buildAiUnitOptions(product) {
