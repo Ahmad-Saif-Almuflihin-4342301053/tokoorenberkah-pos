@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261228a">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261228b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261228a"></script>
+  <script type="module" src="./static/js/app.js?v=20261228b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -6934,8 +6934,8 @@
             data-clarity-mask="true"
             draggable="false"
             @load="onReceiptImgLoad($event)"
-            :style="'transform-origin: center center; transform: ' + activeReceiptImageTransform"
-            class="max-h-full max-w-full select-none object-contain transition-transform duration-150 ease-out"
+            :style="activeReceiptImageStyle"
+            class="select-none transition-transform duration-150 ease-out"
           >
         </template>
       </div>
@@ -7349,42 +7349,80 @@
           Memuat draft nota...
         </div>
 
-        <div x-show="!aiReviewDlg.loading" class="grid h-full grid-cols-1 lg:grid-cols-12">
-          <!-- KIRI (40% Desktop) / Tab Foto (Mobile) -->
+        <div x-show="!aiReviewDlg.loading" class="relative flex h-full flex-col lg:grid lg:grid-cols-12">
+          <!-- KIRI (40% Desktop) / Tab Foto (Mobile, di bawah Tab Bar) -->
           <div
-            :class="aiReviewDlg.activeTab === 'photo' ? 'flex' : 'hidden lg:flex'"
-            class="min-h-0 flex-col border-b border-[var(--border-subtle)] bg-[#0b0d0a] lg:col-span-5 lg:border-r lg:border-b-0">
-            <div class="relative flex flex-1 items-center justify-center overflow-auto p-2">
+            :class="aiReviewDlg.activeTab === 'photo' ? 'flex flex-1' : 'hidden lg:flex'"
+            class="order-2 relative min-h-0 flex-col border-t border-[var(--border-subtle)] bg-[#0b0d0a] lg:order-1 lg:col-span-5 lg:border-t-0 lg:border-r">
+            <div
+              x-ref="aiPhotoStage"
+              @pointerdown="onAiPhotoPointerDown($event)"
+              @pointermove="onAiPhotoPointerMove($event)"
+              @pointerup="onAiPhotoPointerUp($event)"
+              @pointercancel="onAiPhotoPointerUp($event)"
+              @pointerleave="onAiPhotoPointerLeave()"
+              :style="'overscroll-behavior: contain; touch-action: ' + ((aiReviewDlg.photoZoom || 1) > 1 ? 'none' : 'pan-y')"
+              class="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden p-2 select-none">
               <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
                 <img
+                  x-ref="aiPhotoImg"
                   :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url"
-                  @click="toggleAiPhotoZoom()"
+                  @load="onAiPhotoLoad($event)"
+                  @click="onAiPhotoClick()"
                   alt="Foto nota"
+                  draggable="false"
                   data-clarity-mask="true"
-                  class="max-h-full max-w-full cursor-zoom-in object-contain transition-transform"
-                  :style="'transform: scale(' + (aiReviewDlg.photoZoom || 1) + ') rotate(' + (aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].rotation_deg || 0) + 'deg)'">
+                  :class="(aiReviewDlg.photoZoom || 1) > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'"
+                  class="select-none"
+                  :style="activeAiPhotoStyle">
               </template>
+              <!-- Reticle kaca pembesar (Desktop hover saja, saat zoom 1x) -->
+              <div
+                x-show="aiReviewDlg.magnifier.active"
+                aria-hidden="true"
+                class="pointer-events-none hidden lg:block absolute z-20 border border-white/80 bg-white/15 shadow-sm"
+                :style="'left:' + aiReviewDlg.magnifier.reticleLeft + 'px; top:' + aiReviewDlg.magnifier.reticleTop + 'px; width:' + aiReviewDlg.magnifier.lensW + 'px; height:' + aiReviewDlg.magnifier.lensH + 'px;'"></div>
               <template x-if="aiReviewDlg.photos.length === 0">
                 <span class="text-xs text-white/60">Tidak ada foto</span>
               </template>
-              <div x-show="aiReviewDlg.photos.length > 0" class="absolute right-2 bottom-2 flex flex-wrap items-center justify-end gap-1.5">
+              <div x-show="aiReviewDlg.photos.length > 0" class="absolute right-2 bottom-2 z-30 flex flex-wrap items-center justify-end gap-1.5">
                 <button
                   type="button"
-                  @click="toggleAiPhotoZoom()"
+                  @click.stop="toggleAiPhotoZoom()"
                   class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black"
                   x-text="aiReviewDlg.photoZoom > 1 ? 'Zoom 1x' : 'Zoom 2x'"></button>
                 <button
                   type="button"
-                  @click="rotateAiReviewActivePhoto()"
+                  @click.stop="rotateAiReviewActivePhoto()"
                   class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black">
                   Putar 90°
                 </button>
                 <button
                   type="button"
-                  @click="openAiReviewPhotoFullscreen()"
+                  @click.stop="openAiReviewPhotoFullscreen()"
                   class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black">
                   Perbesar
                 </button>
+              </div>
+            </div>
+            <!-- Kotak preview kaca pembesar samping (Desktop hover saja, di kanan kolom foto) -->
+            <div
+              x-show="aiReviewDlg.magnifier.active && aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]"
+              aria-hidden="true"
+              class="pointer-events-none hidden lg:block absolute top-3 left-full z-40 ml-3 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#111] shadow-lg"
+              :style="'width:' + aiReviewDlg.magnifier.boxW + 'px; height:' + aiReviewDlg.magnifier.boxH + 'px;'">
+              <div
+                class="absolute top-0 left-0"
+                :style="'width:' + aiReviewDlg.magnifier.visW + 'px; height:' + aiReviewDlg.magnifier.visH + 'px; transform-origin: 0 0; transform: translate3d(' + aiReviewDlg.magnifier.tx + 'px, ' + aiReviewDlg.magnifier.ty + 'px, 0) scale(' + aiReviewDlg.magnifier.zoomFactor + ');'">
+                <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
+                  <img
+                    :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url"
+                    alt=""
+                    draggable="false"
+                    data-clarity-mask="true"
+                    class="max-w-none max-h-none select-none"
+                    :style="'position:absolute; left:50%; top:50%; width:' + aiReviewDlg.magnifier.rawW + 'px; height:' + aiReviewDlg.magnifier.rawH + 'px; transform: translate(-50%, -50%) rotate(' + aiReviewDlg.magnifier.rotationDeg + 'deg);'">
+                </template>
               </div>
             </div>
             <!-- Aksi Kelola Foto (Draft saja) -->
@@ -7440,7 +7478,7 @@
               <template x-for="(ph, idx) in aiReviewDlg.photos" :key="ph.id || idx">
                 <button
                   type="button"
-                  @click="aiReviewDlg.activePhotoIndex = idx; aiReviewDlg.photoZoom = 1"
+                  @click="selectAiReviewPhoto(idx)"
                   :class="idx === aiReviewDlg.activePhotoIndex ? 'ring-2 ring-[#9FE870]' : 'opacity-65 hover:opacity-100'"
                   class="relative h-12 w-12 shrink-0 overflow-hidden rounded bg-white/10">
                   <img :src="ph.photo_url" :alt="'Hal ' + (idx + 1)" data-clarity-mask="true" class="h-full w-full object-cover">
@@ -7450,24 +7488,20 @@
             </div>
           </div>
 
-          <!-- KANAN (60% Desktop) / PENUH (Mobile): Info 1 Baris Tenang + Tab Bar + Konten -->
-          <div class="flex min-h-0 flex-col lg:col-span-7">
+          <!-- KANAN (60% Desktop) / ATAS (Mobile): Info 1 Baris Tenang + Tab Bar + Konten -->
+          <div
+            :class="aiReviewDlg.activeTab === 'photo' ? 'shrink-0 lg:flex-1' : 'flex-1'"
+            class="order-1 flex min-h-0 flex-col lg:order-2 lg:col-span-7">
             <!-- Info Nota 1 Baris Tenang -->
             <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs" data-clarity-mask="true">
               <p class="min-w-0 truncate text-[var(--text-body)]" x-text="olahNotaInfoSummary"></p>
-              <button
-                type="button"
-                x-show="!isOlahNotaReadOnly"
-                @click="aiReviewDlg.activeTab = aiReviewDlg.activeTab === 'info' ? 'items' : 'info'"
-                class="shrink-0 font-semibold text-[var(--status-verify)] hover:underline"
-                x-text="aiReviewDlg.activeTab === 'info' ? 'Selesai ubah' : 'Ubah info nota'"></button>
             </div>
             <!-- Tab Bar: Barang (default) | Info Nota | Foto (mobile only) -->
             <div class="flex shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 sm:px-4" role="tablist">
               <button
                 type="button"
                 role="tab"
-                @click="aiReviewDlg.activeTab = 'items'"
+                @click="aiReviewDlg.activeTab = 'items'; hideAiMagnifier()"
                 :class="aiReviewDlg.activeTab === 'items' ? 'border-[#163300] text-[var(--text-primary)] font-bold' : 'border-transparent text-[var(--text-muted)]'"
                 class="min-h-[44px] border-b-2 px-3 text-xs transition hover:text-[var(--text-primary)]">
                 Barang (<span x-text="aiReviewDlg.items.length"></span>)
@@ -7475,7 +7509,7 @@
               <button
                 type="button"
                 role="tab"
-                @click="aiReviewDlg.activeTab = 'info'"
+                @click="aiReviewDlg.activeTab = 'info'; hideAiMagnifier()"
                 :class="aiReviewDlg.activeTab === 'info' ? 'border-[#163300] text-[var(--text-primary)] font-bold' : 'border-transparent text-[var(--text-muted)]'"
                 class="min-h-[44px] border-b-2 px-3 text-xs transition hover:text-[var(--text-primary)]">
                 Info Nota
@@ -7483,7 +7517,7 @@
               <button
                 type="button"
                 role="tab"
-                @click="aiReviewDlg.activeTab = 'photo'"
+                @click="aiReviewDlg.activeTab = 'photo'; hideAiMagnifier(); $nextTick(() => measureAiPhotoStage())"
                 :class="aiReviewDlg.activeTab === 'photo' ? 'border-[#163300] text-[var(--text-primary)] font-bold' : 'border-transparent text-[var(--text-muted)]'"
                 class="min-h-[44px] border-b-2 px-3 text-xs transition hover:text-[var(--text-primary)] lg:hidden">
                 Foto (<span x-text="aiReviewDlg.photos.length"></span>)
@@ -7491,7 +7525,9 @@
             </div>
 
             <!-- Scrollable Tab Content -->
-            <div class="flex-1 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div
+              :class="aiReviewDlg.activeTab === 'photo' ? 'hidden lg:block' : ''"
+              class="flex-1 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
               <!-- TAB 1: BARANG (DEFAULT) -->
               <div x-show="aiReviewDlg.activeTab === 'items'" class="space-y-3 p-3 sm:p-4">
                 <!-- Sinyal Cek Ringkas (tanpa bahasa teknis) -->
@@ -7982,7 +8018,7 @@
                         @click="createAiReviewSupplierFromQuery()"
                         :disabled="aiReviewDlg.header.supplier_creating"
                         class="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-xs font-bold text-[#163300] hover:bg-[var(--canvas-subtle)] disabled:opacity-50"
-                        x-text="aiReviewDlg.header.supplier_creating ? 'Membuat...' : '+ Buat PT \"' + (aiReviewDlg.header.supplier_query || '').trim() + '\"'"></button>
+                        x-text="aiReviewDlg.header.supplier_creating ? 'Membuat...' : '+ Buat PT &quot;' + (aiReviewDlg.header.supplier_query || '').trim() + '&quot;'"></button>
                     </div>
                   </div>
                 </div>

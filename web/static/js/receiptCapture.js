@@ -26,6 +26,133 @@ export const AI_TAX_CONFLICT_FLAGS = new Set([
   'grand_total_mismatch',
 ]);
 
+export function computeFittedPhotoDimensions(stageW, stageH, natW, natH, rotationDeg = 0) {
+  const sw = Number(stageW);
+  const sh = Number(stageH);
+  const nw = Number(natW);
+  const nh = Number(natH);
+  if (!Number.isFinite(sw) || !Number.isFinite(sh) || !Number.isFinite(nw) || !Number.isFinite(nh) || sw <= 0 || sh <= 0 || nw <= 0 || nh <= 0) {
+    return { fitW: 0, fitH: 0, visW: 0, visH: 0 };
+  }
+  const deg = ((Math.round(Number(rotationDeg) || 0) % 360) + 360) % 360;
+  const isQuarter = deg === 90 || deg === 270;
+  const effW = isQuarter ? nh : nw;
+  const effH = isQuarter ? nw : nh;
+  const scale = Math.min(sw / effW, sh / effH);
+  const fitW = nw * scale;
+  const fitH = nh * scale;
+  return {
+    fitW,
+    fitH,
+    visW: isQuarter ? fitH : fitW,
+    visH: isQuarter ? fitW : fitH,
+  };
+}
+
+export function computeClampedPan(stageW, stageH, fitW, fitH, zoom, rotationDeg = 0, panX = 0, panY = 0) {
+  const sw = Math.max(0, Number(stageW) || 0);
+  const sh = Math.max(0, Number(stageH) || 0);
+  const fw = Math.max(0, Number(fitW) || 0);
+  const fh = Math.max(0, Number(fitH) || 0);
+  const z = Math.max(1, Number(zoom) || 1);
+  const deg = ((Math.round(Number(rotationDeg) || 0) % 360) + 360) % 360;
+  const isQuarter = deg === 90 || deg === 270;
+  const scaledW = (isQuarter ? fh : fw) * z;
+  const scaledH = (isQuarter ? fw : fh) * z;
+  const maxPanX = Math.max(0, (scaledW - sw) / 2);
+  const maxPanY = Math.max(0, (scaledH - sh) / 2);
+  const rawX = Number(panX) || 0;
+  const rawY = Number(panY) || 0;
+  const clampedX = Math.max(-maxPanX, Math.min(maxPanX, rawX));
+  const clampedY = Math.max(-maxPanY, Math.min(maxPanY, rawY));
+  return {
+    panX: clampedX === 0 ? 0 : clampedX,
+    panY: clampedY === 0 ? 0 : clampedY,
+    maxPanX,
+    maxPanY,
+  };
+}
+
+export function computeMagnifierProjection({
+  visW,
+  visH,
+  cursorX,
+  cursorY,
+  boxW = 340,
+  boxH = 340,
+  zoomFactor = 2.5,
+  rotationDeg = 0,
+} = {}) {
+  const vw = Math.max(1, Number(visW) || 1);
+  const vh = Math.max(1, Number(visH) || 1);
+  const bw = Math.max(1, Number(boxW) || 340);
+  const bh = Math.max(1, Number(boxH) || 340);
+  const z = Math.max(1, Number(zoomFactor) || 2.5);
+  const deg = ((Math.round(Number(rotationDeg) || 0) % 360) + 360) % 360;
+  const isQuarter = deg === 90 || deg === 270;
+
+  const cx = Math.max(0, Math.min(vw, Number(cursorX) || 0));
+  const cy = Math.max(0, Math.min(vh, Number(cursorY) || 0));
+  const nx = cx / vw;
+  const ny = cy / vh;
+
+  const lensW = Math.min(vw, bw / z);
+  const lensH = Math.min(vh, bh / z);
+  const lensLeft = Math.max(0, Math.min(vw - lensW, cx - lensW / 2));
+  const lensTop = Math.max(0, Math.min(vh - lensH, cy - lensH / 2));
+
+  const rawW = isQuarter ? vh : vw;
+  const rawH = isQuarter ? vw : vh;
+  const zoomedW = vw * z;
+  const zoomedH = vh * z;
+
+  const rawTx = bw / 2 - cx * z;
+  const rawTy = bh / 2 - cy * z;
+  const tx = zoomedW >= bw ? Math.max(bw - zoomedW, Math.min(0, rawTx)) : (bw - zoomedW) / 2;
+  const ty = zoomedH >= bh ? Math.max(bh - zoomedH, Math.min(0, rawTy)) : (bh - zoomedH) / 2;
+
+  return {
+    nx,
+    ny,
+    lensW,
+    lensH,
+    lensLeft,
+    lensTop,
+    rawW,
+    rawH,
+    visW: vw,
+    visH: vh,
+    zoomedW,
+    zoomedH,
+    tx: tx === 0 ? 0 : tx,
+    ty: ty === 0 ? 0 : ty,
+    boxW: bw,
+    boxH: bh,
+    zoomFactor: z,
+    rotationDeg: deg,
+  };
+}
+
+function createDefaultMagnifierState() {
+  return {
+    active: false,
+    boxW: 340,
+    boxH: 340,
+    zoomFactor: 2.5,
+    lensW: 0,
+    lensH: 0,
+    reticleLeft: 0,
+    reticleTop: 0,
+    visW: 0,
+    visH: 0,
+    rawW: 0,
+    rawH: 0,
+    tx: 0,
+    ty: 0,
+    rotationDeg: 0,
+  };
+}
+
 export function normalizeIsoDate(val) {
   const s = String(val || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
@@ -314,7 +441,6 @@ export function createAiReviewState() {
     itemFilter: 'all',
     activeItemKey: '',
     headerMenuOpen: false,
-    infoEditing: false,
     purchaseStatus: 'DRAFT',
     committedAt: '',
     paymentStatus: 'UNKNOWN',
@@ -322,6 +448,11 @@ export function createAiReviewState() {
     photoZoom: 1,
     photoPanX: 0,
     photoPanY: 0,
+    photoStageW: 0,
+    photoStageH: 0,
+    photoNatW: 0,
+    photoNatH: 0,
+    magnifier: createDefaultMagnifierState(),
     purchaseId: '',
     extractionId: '',
     status: '',
@@ -849,10 +980,45 @@ export function createReceiptCaptureMethods(deps) {
       const p = this.activeReceiptPhoto;
       if (!d || !p) return '';
       const deg = normalizeRotationDeg(p.rotation_deg || 0);
-      const scale = this.activeReceiptFitScale * clampViewerZoom(d.zoom || 1);
-      const px = Number(d.panX || 0);
-      const py = Number(d.panY || 0);
-      return `translate3d(${px}px, ${py}px, 0) scale(${scale}) rotate(${deg}deg)`;
+      const zoom = clampViewerZoom(d.zoom || 1);
+      const fit = computeFittedPhotoDimensions(d.stageW, d.stageH, d.natW, d.natH, deg);
+      const hasFit = fit.fitW > 0 && fit.fitH > 0;
+      const scale = hasFit ? zoom : this.activeReceiptFitScale * zoom;
+      const clamped = hasFit
+        ? computeClampedPan(d.stageW, d.stageH, fit.fitW, fit.fitH, zoom, deg, d.panX, d.panY)
+        : { panX: Number(d.panX || 0), panY: Number(d.panY || 0) };
+      return `translate3d(${clamped.panX}px, ${clamped.panY}px, 0) scale(${scale}) rotate(${deg}deg)`;
+    },
+
+    get activeReceiptImageStyle() {
+      const d = this.receiptViewerDlg;
+      const p = this.activeReceiptPhoto;
+      if (!d || !p) return '';
+      const deg = normalizeRotationDeg(p.rotation_deg || 0);
+      const fit = computeFittedPhotoDimensions(d.stageW, d.stageH, d.natW, d.natH, deg);
+      const sizeCss = fit.fitW > 0 && fit.fitH > 0
+        ? `width:${fit.fitW}px; height:${fit.fitH}px; max-width:none; max-height:none;`
+        : 'max-width:100%; max-height:100%; object-fit:contain;';
+      return `${sizeCss} transform-origin: center center; transform: ${this.activeReceiptImageTransform};`;
+    },
+
+    get activeAiPhotoStyle() {
+      const d = this.aiReviewDlg;
+      const p = d?.photos?.[d.activePhotoIndex];
+      if (!d || !p) return '';
+      const deg = normalizeRotationDeg(p.rotation_deg || 0);
+      const zoom = clampViewerZoom(d.photoZoom || 1);
+      const stageW = Math.max(0, (d.photoStageW || 0) - 16);
+      const stageH = Math.max(0, (d.photoStageH || 0) - 16);
+      const fit = computeFittedPhotoDimensions(stageW, stageH, d.photoNatW, d.photoNatH, deg);
+      const hasFit = fit.fitW > 0 && fit.fitH > 0;
+      const clamped = hasFit
+        ? computeClampedPan(stageW, stageH, fit.fitW, fit.fitH, zoom, deg, d.photoPanX, d.photoPanY)
+        : { panX: Number(d.photoPanX || 0), panY: Number(d.photoPanY || 0) };
+      const sizeCss = hasFit
+        ? `width:${fit.fitW}px; height:${fit.fitH}px; max-width:none; max-height:none;`
+        : 'max-width:100%; max-height:100%; object-fit:contain;';
+      return `${sizeCss} transform-origin: center center; transform: translate3d(${clamped.panX}px, ${clamped.panY}px, 0) scale(${zoom}) rotate(${deg}deg);`;
     },
 
     get receiptDocTypeChoices() {
@@ -1179,8 +1345,20 @@ export function createReceiptCaptureMethods(deps) {
           this.receiptViewerDlg.zoom = clampViewerZoom(this._rvPinchStartZoom * (dist / this._rvPinchStartDist));
         }
       } else if (this._rvPointers.size === 1 && (this.receiptViewerDlg.zoom || 1) > 1) {
-        this.receiptViewerDlg.panX = this._rvPanStartX + (event.clientX - this._rvDragStartX);
-        this.receiptViewerDlg.panY = this._rvPanStartY + (event.clientY - this._rvDragStartY);
+        const d = this.receiptViewerDlg;
+        const p = this.activeReceiptPhoto;
+        const deg = normalizeRotationDeg(p?.rotation_deg || 0);
+        const fit = computeFittedPhotoDimensions(d.stageW, d.stageH, d.natW, d.natH, deg);
+        const rawX = this._rvPanStartX + (event.clientX - this._rvDragStartX);
+        const rawY = this._rvPanStartY + (event.clientY - this._rvDragStartY);
+        if (fit.fitW > 0 && fit.fitH > 0) {
+          const clamped = computeClampedPan(d.stageW, d.stageH, fit.fitW, fit.fitH, d.zoom || 1, deg, rawX, rawY);
+          d.panX = clamped.panX;
+          d.panY = clamped.panY;
+        } else {
+          d.panX = rawX;
+          d.panY = rawY;
+        }
       }
     },
 
@@ -1212,6 +1390,16 @@ export function createReceiptCaptureMethods(deps) {
       if (next === 1) {
         this.receiptViewerDlg.panX = 0;
         this.receiptViewerDlg.panY = 0;
+      } else {
+        const d = this.receiptViewerDlg;
+        const p = this.activeReceiptPhoto;
+        const deg = normalizeRotationDeg(p?.rotation_deg || 0);
+        const fit = computeFittedPhotoDimensions(d.stageW, d.stageH, d.natW, d.natH, deg);
+        if (fit.fitW > 0 && fit.fitH > 0) {
+          const clamped = computeClampedPan(d.stageW, d.stageH, fit.fitW, fit.fitH, next, deg, d.panX, d.panY);
+          d.panX = clamped.panX;
+          d.panY = clamped.panY;
+        }
       }
     },
 
@@ -2095,6 +2283,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     openAiReviewPhotoFullscreen() {
+      this.hideAiMagnifier();
       const d = this.aiReviewDlg;
       if (!d || !Array.isArray(d.photos) || d.photos.length === 0) return false;
       return this.openPhotoViewer({
@@ -2109,7 +2298,6 @@ export function createReceiptCaptureMethods(deps) {
       this.aiReviewDlg = {
         ...createAiReviewState(),
         open: true,
-        infoEditing: true,
         activeTab: 'info',
         purchaseStatus: 'DRAFT',
       };
@@ -2156,7 +2344,9 @@ export function createReceiptCaptureMethods(deps) {
           }
         }
         let ext = this.aiExtractionsByPurchaseId?.[purchaseId] || null;
-        if (!ext || (!ext.extracted_json && !ext.result_json && !ext.result && !ext.extracted)) {
+        const extStatus = String(purchase?.extraction_status || '').toUpperCase();
+        const hasExtractionCandidate = Boolean(extStatus && extStatus !== 'NONE' && extStatus !== 'NOT_STARTED');
+        if (hasExtractionCandidate && (!ext || (!ext.extracted_json && !ext.result_json && !ext.result && !ext.extracted))) {
           const res = await apiClient.getLatestPurchaseExtraction(purchaseId).catch(() => null);
           ext = res?.extraction || res || null;
           if (ext) {
@@ -2173,7 +2363,6 @@ export function createReceiptCaptureMethods(deps) {
           committedAt: String(purchase?.committed_at || ''),
           paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
           siblings: Array.isArray(purchase?.siblings) ? purchase.siblings : [],
-          infoEditing: false,
           itemFilter: 'all',
           activeItemKey: '',
           reopenConfirmOpen: false,
@@ -2208,6 +2397,7 @@ export function createReceiptCaptureMethods(deps) {
         this.aiReviewDlg.confirmDiscardOpen = true;
         return;
       }
+      this.hideAiMagnifier();
       this.closeDialog('aiReviewDialog');
     },
 
@@ -2220,6 +2410,7 @@ export function createReceiptCaptureMethods(deps) {
         this.aiReviewDlg.dirty = false;
         this.aiReviewDlg.confirmDiscardOpen = false;
       }
+      this.hideAiMagnifier();
       this.closeDialog('aiReviewDialog');
     },
 
@@ -2452,7 +2643,6 @@ export function createReceiptCaptureMethods(deps) {
           committedAt: String(purchase?.committed_at || ''),
           paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
           siblings: nextSiblings,
-          infoEditing: false,
         };
         this.pushToast(`${created.length} nota tambahan dipisah jadi draft baru`);
       } catch (err) {
@@ -2553,15 +2743,165 @@ export function createReceiptCaptureMethods(deps) {
       return map[raw] || raw;
     },
 
+    measureAiPhotoStage() {
+      const stage = this.$refs?.aiPhotoStage;
+      if (!stage || !this.aiReviewDlg) return;
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.aiReviewDlg.photoStageW = Math.round(rect.width);
+        this.aiReviewDlg.photoStageH = Math.round(rect.height);
+      }
+    },
+
+    onAiPhotoLoad(event) {
+      const img = event?.target;
+      if (!img || !this.aiReviewDlg) return;
+      this.aiReviewDlg.photoNatW = img.naturalWidth || 0;
+      this.aiReviewDlg.photoNatH = img.naturalHeight || 0;
+      this.measureAiPhotoStage();
+    },
+
+    selectAiReviewPhoto(idx) {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.activePhotoIndex = idx;
+      this.aiReviewDlg.photoZoom = 1;
+      this.aiReviewDlg.photoPanX = 0;
+      this.aiReviewDlg.photoPanY = 0;
+      this.hideAiMagnifier();
+    },
+
+    hideAiMagnifier() {
+      if (this.aiReviewDlg?.magnifier) {
+        this.aiReviewDlg.magnifier.active = false;
+      }
+    },
+
     rotateAiReviewActivePhoto() {
       const ph = this.aiReviewDlg?.photos?.[this.aiReviewDlg.activePhotoIndex];
       if (!ph) return;
       ph.rotation_deg = normalizeRotationDeg((ph.rotation_deg || 0) + 90);
+      this.aiReviewDlg.photoPanX = 0;
+      this.aiReviewDlg.photoPanY = 0;
+      this.hideAiMagnifier();
+      this.measureAiPhotoStage();
     },
 
     toggleAiPhotoZoom() {
       if (!this.aiReviewDlg) return;
-      this.aiReviewDlg.photoZoom = this.aiReviewDlg.photoZoom > 1 ? 1 : 2;
+      const nextZoom = (this.aiReviewDlg.photoZoom || 1) > 1 ? 1 : 2;
+      this.aiReviewDlg.photoZoom = nextZoom;
+      this.aiReviewDlg.photoPanX = 0;
+      this.aiReviewDlg.photoPanY = 0;
+      this.hideAiMagnifier();
+      this.measureAiPhotoStage();
+    },
+
+    onAiPhotoClick() {
+      if (this._aiPhotoDidDrag) {
+        this._aiPhotoDidDrag = false;
+        return;
+      }
+      this.toggleAiPhotoZoom();
+    },
+
+    onAiPhotoPointerDown(event) {
+      const d = this.aiReviewDlg;
+      if (!d || (d.photoZoom || 1) <= 1) return;
+      if (event.target?.closest?.('button')) return;
+      this.measureAiPhotoStage();
+      this._aiDragActive = true;
+      this._aiPhotoDidDrag = false;
+      this._aiDragPointerId = event.pointerId;
+      this._aiDragStartX = event.clientX;
+      this._aiDragStartY = event.clientY;
+      this._aiPanStartX = d.photoPanX || 0;
+      this._aiPanStartY = d.photoPanY || 0;
+      if (typeof event.currentTarget?.setPointerCapture === 'function') {
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+      }
+    },
+
+    onAiPhotoPointerMove(event) {
+      const d = this.aiReviewDlg;
+      if (!d) return;
+      if (this._aiDragActive && this._aiDragPointerId === event.pointerId && (d.photoZoom || 1) > 1) {
+        const dx = event.clientX - this._aiDragStartX;
+        const dy = event.clientY - this._aiDragStartY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) this._aiPhotoDidDrag = true;
+        const p = d.photos?.[d.activePhotoIndex];
+        const deg = normalizeRotationDeg(p?.rotation_deg || 0);
+        const stageW = Math.max(0, (d.photoStageW || 0) - 16);
+        const stageH = Math.max(0, (d.photoStageH || 0) - 16);
+        const fit = computeFittedPhotoDimensions(stageW, stageH, d.photoNatW, d.photoNatH, deg);
+        const rawX = this._aiPanStartX + dx;
+        const rawY = this._aiPanStartY + dy;
+        if (fit.fitW > 0 && fit.fitH > 0) {
+          const clamped = computeClampedPan(stageW, stageH, fit.fitW, fit.fitH, d.photoZoom || 1, deg, rawX, rawY);
+          d.photoPanX = clamped.panX;
+          d.photoPanY = clamped.panY;
+        } else {
+          d.photoPanX = rawX;
+          d.photoPanY = rawY;
+        }
+        return;
+      }
+
+      // Desktop hover kaca pembesar samping otomatis (tanpa saklar, zoom normal saja)
+      const isDesktopHover = typeof window !== 'undefined'
+        && window.innerWidth >= 1024
+        && event.pointerType === 'mouse'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      if (!isDesktopHover || (d.photoZoom || 1) > 1.01) {
+        this.hideAiMagnifier();
+        return;
+      }
+      const img = this.$refs?.aiPhotoImg;
+      const stage = this.$refs?.aiPhotoStage;
+      const p = d.photos?.[d.activePhotoIndex];
+      if (!img || !stage || !p) {
+        this.hideAiMagnifier();
+        return;
+      }
+      const imgRect = img.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      if (
+        imgRect.width <= 0 || imgRect.height <= 0
+        || event.clientX < imgRect.left || event.clientX > imgRect.right
+        || event.clientY < imgRect.top || event.clientY > imgRect.bottom
+      ) {
+        this.hideAiMagnifier();
+        return;
+      }
+      const proj = computeMagnifierProjection({
+        visW: imgRect.width,
+        visH: imgRect.height,
+        cursorX: event.clientX - imgRect.left,
+        cursorY: event.clientY - imgRect.top,
+        boxW: 340,
+        boxH: 340,
+        zoomFactor: 2.5,
+        rotationDeg: p.rotation_deg || 0,
+      });
+      d.magnifier = {
+        ...proj,
+        active: true,
+        reticleLeft: (imgRect.left - stageRect.left) + proj.lensLeft,
+        reticleTop: (imgRect.top - stageRect.top) + proj.lensTop,
+      };
+    },
+
+    onAiPhotoPointerUp(event) {
+      if (this._aiDragPointerId === event.pointerId) {
+        this._aiDragActive = false;
+        this._aiDragPointerId = null;
+      }
+    },
+
+    onAiPhotoPointerLeave() {
+      this._aiDragActive = false;
+      this._aiDragPointerId = null;
+      this.hideAiMagnifier();
     },
 
     filteredSuppliersForAiReview() {
