@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261228b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261228f">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261228e"></script>
+  <script type="module" src="./static/js/app.js?v=20261228f"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -911,6 +911,57 @@
                       </template>
                     </ul>
                   </div>
+
+                  <!-- Antrean Harian: Cicil Olah Nota (OWNER / MANAGER) -->
+                  <template x-if="role === 'OWNER' || role === 'MANAGER'">
+                    <div class="space-y-2" data-cicil-olah-nota>
+                      <template x-if="notaQueue.length === 0">
+                        <div class="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)] py-3 pl-3">
+                          <div class="min-w-0">
+                            <div class="text-sm font-bold text-[var(--text-primary)]">Cicil Olah Nota</div>
+                            <div class="text-xs text-[var(--text-muted)]">Semua nota berfoto sudah beres</div>
+                          </div>
+                        </div>
+                      </template>
+
+                      <template x-if="notaQueue.length > 0 && notaQueueTop">
+                        <div class="space-y-2">
+                          <div class="flex items-center justify-between">
+                            <h2 class="text-sm font-bold text-[var(--text-primary)]" x-text="'Cicil Olah Nota · sisa ' + notaQueue.length + ' nota'"></h2>
+                          </div>
+                          <div class="flex items-center justify-between gap-3 border-y border-[var(--border-subtle)] py-3 pl-3" style="border-left: 3px solid var(--status-pending);">
+                            <div class="flex min-w-0 flex-1 items-center gap-3">
+                              <img
+                                :src="notaQueueThumbUrl(notaQueueTop)"
+                                alt="Foto nota"
+                                data-clarity-mask="true"
+                                class="h-10 w-10 shrink-0 rounded-lg bg-[var(--canvas-subtle)] object-cover">
+                              <div class="min-w-0">
+                                <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="notaQueueTop.supplier_name || 'PT belum diisi'"></div>
+                                <div class="truncate text-[11px] text-[var(--text-muted)]">
+                                  <span x-text="notaQueueDateLabel(notaQueueTop)"></span>
+                                  <template x-if="Number(notaQueueTop.total_amount || 0) > 0">
+                                    <span> · <span class="tabular-nums" data-clarity-mask="true" x-text="formatRp(notaQueueTop.total_amount)"></span></span>
+                                  </template>
+                                  <span> · <span x-text="notaQueueStatusLabel(notaQueueTop)"></span></span>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                @click="openCicilNotaQueue()"
+                                class="min-h-[34px] rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300]">Kerjakan</button>
+                              <button
+                                type="button"
+                                @click="skipNotaToday(notaQueueTop.id)"
+                                class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3 text-[11px] font-bold text-[var(--text-muted)] hover:opacity-80">Lewati</button>
+                            </div>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
 
                   <!-- Gacha Harian: Cicil Rapikan Barang (anti-dup per tenant/sesi) -->
                   <div class="space-y-2">
@@ -7135,6 +7186,15 @@
                 Buka Ulang
               </button>
             </div>
+          </template>
+          <template x-if="!isOlahNotaReadOnly && aiReviewDlg.queueMode === 'beranda'">
+            <button
+              type="button"
+              @click="skipCurrentNotaInQueue()"
+              :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
+              class="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:pointer-events-none disabled:opacity-50">
+              Lewati
+            </button>
           </template>
           <template x-if="!isOlahNotaReadOnly && olahNotaNextSibling">
             <button
