@@ -77,6 +77,14 @@ func (s *Service) SplitPurchaseDocuments(
 	ctx context.Context,
 	tenantID, purchaseID, actorID pgtype.UUID,
 ) (SplitPurchaseDocumentsResult, error) {
+	return s.splitPurchaseDocumentsWithRoles(ctx, tenantID, purchaseID, actorID, nil)
+}
+
+func (s *Service) splitPurchaseDocumentsWithRoles(
+	ctx context.Context,
+	tenantID, purchaseID, actorID pgtype.UUID,
+	roles []string,
+) (SplitPurchaseDocumentsResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return SplitPurchaseDocumentsResult{}, fmt.Errorf("begin split documents: %w", err)
@@ -88,14 +96,21 @@ func (s *Service) SplitPurchaseDocuments(
 		return SplitPurchaseDocumentsResult{}, err
 	}
 
+	var sourceRole string
+	var childRoles []string
+	if len(roles) == len(sc.docs) {
+		sourceRole = roles[0]
+		childRoles = roles[1:]
+	}
+
 	childIDs, copiedPhotoIDs, err := createAllSplitChildrenTx(
 		ctx, tx, tenantID, sc.groupRootID, actorID, sc.src, sc.docs[1:],
-		sc.sourcePhotos, sc.modelUsed, sc.promptVersion, sc.nextSplitIdx,
+		sc.sourcePhotos, sc.modelUsed, sc.promptVersion, sc.nextSplitIdx, childRoles,
 	)
 	if err != nil {
 		return SplitPurchaseDocumentsResult{}, err
 	}
-	if err := updateSourceAfterSplitTx(ctx, tx, tenantID, sc.extID, sc.src, sc.docs[0], sc.sourcePhotos, copiedPhotoIDs); err != nil {
+	if err := updateSourceAfterSplitTx(ctx, tx, tenantID, sc.extID, sc.src, sc.docs[0], sc.sourcePhotos, copiedPhotoIDs, sourceRole); err != nil {
 		return SplitPurchaseDocumentsResult{}, err
 	}
 
@@ -302,14 +317,19 @@ func createAllSplitChildrenTx(
 	sourcePhotos []splitPhotoRow,
 	modelUsed, promptVersion string,
 	startSplitIdx int,
+	childRoles []string,
 ) ([]pgtype.UUID, map[string]struct{}, error) {
 	childIDs := make([]pgtype.UUID, 0, len(childDocs))
 	copiedPhotoIDs := make(map[string]struct{})
 	for i, doc := range childDocs {
 		childPhotos := selectPhotosForDocument(sourcePhotos, doc)
+		role := AccountingRolePrimary
+		if i < len(childRoles) && childRoles[i] != "" {
+			role = childRoles[i]
+		}
 		childID, err := createSplitChildDraft(
 			ctx, tx, tenantID, groupRootID, actorID, src, doc, childPhotos,
-			modelUsed, promptVersion, startSplitIdx+i,
+			modelUsed, promptVersion, startSplitIdx+i, role,
 		)
 		if err != nil {
 			return nil, nil, err
@@ -360,6 +380,11 @@ func prepareSplitDocExtraction(
 	if notes == nil {
 		notes = []string{}
 	}
+	if !supplierID.Valid && strings.TrimSpace(doc.SupplierName) == "" {
+		if suggested, serr := SuggestSuppliersFromAliases(ctx, tx, tenantID, doc.Items); serr == nil {
+			notes = appendSupplierAliasSuggestionNote(notes, suggested)
+		}
+	}
 	notesBytes, _ := json.Marshal(notes)
 
 	return preparedSplitDoc{
@@ -383,24 +408,29 @@ func createSplitChildDraft(
 	photos []splitPhotoRow,
 	modelUsed, promptVersion string,
 	splitIdx int,
+	accountingRole string,
 ) (pgtype.UUID, error) {
 	prep, err := prepareSplitDocExtraction(ctx, tx, tenantID, pgtype.UUID{}, doc)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
-	// If OCR supplier name is empty or matches parent's supplier (ignoring PT./CV. punctuation), inherit parent supplier.
+	// If OCR supplier name matches parent's supplier (ignoring PT./CV. punctuation), inherit parent supplier.
+	// Leave empty OCR supplier (nota polos) as NULL -> NEEDS_SUPPLIER without inventing a supplier.
 	if !prep.supplierID.Valid && src.supplierID.Valid {
 		var srcSupName string
 		_ = tx.QueryRow(ctx, `SELECT name FROM suppliers WHERE id = $1 AND tenant_id = $2`, src.supplierID, tenantID).Scan(&srcSupName)
 		docKey := normalizeSupplierLookupKey(prep.doc.SupplierName)
 		srcKey := normalizeSupplierLookupKey(srcSupName)
-		if docKey == "" || (srcKey != "" && docKey == srcKey) {
+		if docKey != "" && srcKey != "" && docKey == srcKey {
 			prep.supplierID = src.supplierID
 		}
 	}
 	childStatus := StatusDraft
 	if !prep.supplierID.Valid {
 		childStatus = StatusNeedsSupplier
+	}
+	if accountingRole != AccountingRoleReferenceOnly {
+		accountingRole = AccountingRolePrimary
 	}
 
 	purchaseDate := resolveSplitPurchaseDate(prep.doc.PurchaseDate, src.purchaseDate)
@@ -425,7 +455,7 @@ func createSplitChildDraft(
 		tenantID,
 		prep.supplierID,
 		groupRootID,
-		AccountingRolePrimary,
+		accountingRole,
 		strings.TrimSpace(prep.doc.InvoiceNumber),
 		purchaseDate,
 		totalAmount,
@@ -486,6 +516,7 @@ func updateSourceAfterSplitTx(
 	firstDoc ExtractedReceipt,
 	sourcePhotos []splitPhotoRow,
 	copiedPhotoIDs map[string]struct{},
+	accountingRole string,
 ) error {
 	prep, err := prepareSplitDocExtraction(ctx, tx, tenantID, src.supplierID, firstDoc)
 	if err != nil {
@@ -517,7 +548,7 @@ func updateSourceAfterSplitTx(
 		return fmt.Errorf("update source extraction after split: %w", err)
 	}
 
-	if err := updateSourcePurchaseHeaderTx(ctx, tx, tenantID, src, prep); err != nil {
+	if err := updateSourcePurchaseHeaderTx(ctx, tx, tenantID, src, prep, accountingRole); err != nil {
 		return err
 	}
 
@@ -573,6 +604,7 @@ func updateSourcePurchaseHeaderTx(
 	tenantID pgtype.UUID,
 	src sourcePurchaseForSplit,
 	prep preparedSplitDoc,
+	accountingRole string,
 ) error {
 	invoiceNo := strings.TrimSpace(prep.doc.InvoiceNumber)
 	if invoiceNo == "" {
@@ -584,15 +616,31 @@ func updateSourcePurchaseHeaderTx(
 	}
 	metaBytes := mergeSplitIndexMetadata(src.extraMetadata, 1)
 
+	if accountingRole != AccountingRoleReferenceOnly && accountingRole != AccountingRolePrimary {
+		if _, err := tx.Exec(ctx, `
+			UPDATE purchases
+			SET supplier_id = COALESCE(supplier_id, $3),
+			    invoice_no = $4,
+			    total_amount = $5,
+			    extra_metadata = $6,
+			    updated_at = NOW()
+			WHERE id = $1 AND tenant_id = $2
+		`, src.id, tenantID, prep.supplierID, invoiceNo, totalAmount, metaBytes); err != nil {
+			return fmt.Errorf("update source purchase header after split: %w", err)
+		}
+		return nil
+	}
+
 	if _, err := tx.Exec(ctx, `
 		UPDATE purchases
 		SET supplier_id = COALESCE(supplier_id, $3),
 		    invoice_no = $4,
 		    total_amount = $5,
 		    extra_metadata = $6,
+		    accounting_role = $7,
 		    updated_at = NOW()
 		WHERE id = $1 AND tenant_id = $2
-	`, src.id, tenantID, prep.supplierID, invoiceNo, totalAmount, metaBytes); err != nil {
+	`, src.id, tenantID, prep.supplierID, invoiceNo, totalAmount, metaBytes, accountingRole); err != nil {
 		return fmt.Errorf("update source purchase header after split: %w", err)
 	}
 	return nil
