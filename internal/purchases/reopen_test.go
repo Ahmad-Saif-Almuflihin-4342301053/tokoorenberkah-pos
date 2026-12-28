@@ -289,4 +289,56 @@ func TestReopenPurchaseIntegration(t *testing.T) {
 			t.Fatalf("expected ErrPurchaseBatchAlreadyUsed when remaining_qty reduced, got %v", err)
 		}
 	})
+
+	// (d) DeleteDraftPurchase: izinkan hapus DRAFT/NEEDS_SUPPLIER & pasca-reopen, tolak COMPLETED (409), & isolasi tenant
+	t.Run("delete_draft_purchase_guards_and_tenant_isolation", func(t *testing.T) {
+		prod, err := catSvc.CreateProduct(ctx, tenantA, actorA, catalog.SaveProductInput{
+			Name:      "Gula Hapus Draft",
+			CostPrice: 12000,
+			Units:     []catalog.UnitPayload{{Unit: "KG", Conversion: 1, RetailPrice: 15000}},
+		})
+		if err != nil {
+			t.Fatalf("create product: %v", err)
+		}
+		draft, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:   supAID,
+			InvoiceNo:    "INV-DEL-01",
+			PurchaseDate: "2026-12-28",
+			Status:       "DRAFT",
+			AffectStock:  boolPtr(true),
+		})
+		if err != nil {
+			t.Fatalf("create draft: %v", err)
+		}
+		pUUID, _ := db.ParseUUID(draft.ID)
+
+		// Cross-tenant delete must fail with ErrPurchaseNotFound
+		if err := svc.DeleteDraftPurchase(ctx, tenantB, pUUID); !errors.Is(err, purchases.ErrPurchaseNotFound) {
+			t.Fatalf("expected ErrPurchaseNotFound for cross-tenant delete, got %v", err)
+		}
+
+		// Commit -> COMPLETED must be rejected with ErrPurchaseAlreadyCommitted
+		if _, err := svc.CommitPurchase(ctx, tenantA, pUUID, actorA, purchases.CommitPurchaseInput{
+			AffectStock: boolPtr(true),
+			Items: []purchases.CommitPurchaseItemInput{
+				{ProductID: prod.ID, RawItemName: "GULA 1KG", UnitName: "KG", Qty: 5, UnitCost: 12000},
+			},
+		}); err != nil {
+			t.Fatalf("commit before delete test: %v", err)
+		}
+		if err := svc.DeleteDraftPurchase(ctx, tenantA, pUUID); !errors.Is(err, purchases.ErrPurchaseAlreadyCommitted) {
+			t.Fatalf("expected ErrPurchaseAlreadyCommitted for COMPLETED delete, got %v", err)
+		}
+
+		// Reopen -> back to DRAFT -> now delete succeeds cleanly
+		if _, err := svc.ReopenPurchase(ctx, tenantA, pUUID, actorA, purchases.ReopenPurchaseInput{Reason: "Salah foto nota"}); err != nil {
+			t.Fatalf("reopen before delete: %v", err)
+		}
+		if err := svc.DeleteDraftPurchase(ctx, tenantA, pUUID); err != nil {
+			t.Fatalf("DeleteDraftPurchase after reopen failed: %v", err)
+		}
+		if _, err := svc.GetPurchase(ctx, tenantA, pUUID); !errors.Is(err, purchases.ErrPurchaseNotFound) {
+			t.Fatalf("expected ErrPurchaseNotFound after delete, got %v", err)
+		}
+	})
 }

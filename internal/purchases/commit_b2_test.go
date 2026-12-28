@@ -262,11 +262,12 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 		}
 	})
 
-	t.Run("(d) archive mode (!affect_stock) does not mutate stock or create batches", func(t *testing.T) {
+	t.Run("(d) archive mode (!affect_stock) does not mutate stock, batches, or master product units/rack", func(t *testing.T) {
 		prod, err := catSvc.CreateProduct(ctx, tenantA, actorA, catalog.SaveProductInput{
 			Name:      "Garam Arsip",
 			CostPrice: 5000,
 			Stock:     7,
+			Rack:      "RAK-LAMA",
 			Units:     []catalog.UnitPayload{{Unit: "PCS", Conversion: 1, RetailPrice: 7000}},
 		})
 		if err != nil {
@@ -285,10 +286,21 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 			t.Fatalf("create archive draft: %v", err)
 		}
 
+		badRack := "RAK-ARSIP-PALSU"
 		res, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, draft.ID), actorA, purchases.CommitPurchaseInput{
 			AffectStock: &affectFalse,
 			Items: []purchases.CommitPurchaseItemInput{
-				{ProductID: prod.ID, RawItemName: "Garam Arsip", UnitName: "PCS", Qty: 50, UnitCost: 4800},
+				{
+					ProductID:    prod.ID,
+					RawItemName:  "Garam Arsip",
+					UnitName:     "PCS",
+					Qty:          50,
+					UnitCost:     4800,
+					RackLocation: &badRack,
+					Units: []purchases.CommitProductUnitInput{
+						{Unit: "PCS", Conversion: 1, RetailPrice: 99999, IsBase: true},
+					},
+				},
 			},
 		})
 		if err != nil {
@@ -297,12 +309,29 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 		if res.BatchesCreated != 0 {
 			t.Fatalf("expected 0 batches in archive mode, got %d", res.BatchesCreated)
 		}
-		var stockNum pgtype.Numeric
-		if err := pool.QueryRow(ctx, `SELECT current_stock FROM products WHERE id = $1`, mustUUID(t, prod.ID)).Scan(&stockNum); err != nil {
+		var (
+			stockNum   pgtype.Numeric
+			costNum    pgtype.Numeric
+			rackLoc    string
+			retailPrc  int64
+		)
+		if err := pool.QueryRow(ctx, `SELECT current_stock, cost_price, rack_location FROM products WHERE id = $1`, mustUUID(t, prod.ID)).Scan(&stockNum, &costNum, &rackLoc); err != nil {
 			t.Fatalf("query stock: %v", err)
 		}
 		if math.Abs(db.FloatFromNumeric(stockNum)-7) > 0.001 {
 			t.Fatalf("expected archive mode stock unchanged (7), got %v", db.FloatFromNumeric(stockNum))
+		}
+		if math.Abs(db.FloatFromNumeric(costNum)-5000) > 0.001 {
+			t.Fatalf("expected archive mode cost_price unchanged (5000), got %v", db.FloatFromNumeric(costNum))
+		}
+		if rackLoc != "RAK-LAMA" {
+			t.Fatalf("expected archive mode rack_location unchanged (RAK-LAMA), got %q", rackLoc)
+		}
+		if err := pool.QueryRow(ctx, `SELECT retail_price FROM product_units WHERE product_id = $1 AND unit_name = 'PCS'`, mustUUID(t, prod.ID)).Scan(&retailPrc); err != nil {
+			t.Fatalf("query retail_price: %v", err)
+		}
+		if retailPrc != 7000 {
+			t.Fatalf("expected archive mode retail_price unchanged (7000), got %d", retailPrc)
 		}
 	})
 

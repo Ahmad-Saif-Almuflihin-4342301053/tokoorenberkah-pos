@@ -609,3 +609,57 @@ func applyCommitTaxMetadata(meta map[string]any, taxMode *string, ppnAmount *int
 	}
 	return nil
 }
+
+// DeleteDraftPurchase permanently deletes a non-committed (DRAFT / NEEDS_SUPPLIER) purchase
+// and its cascaded items, photos, and extractions under SELECT ... FOR UPDATE.
+// Completed purchases are rejected with ErrPurchaseAlreadyCommitted (must be reopened first).
+func (s *Service) DeleteDraftPurchase(ctx context.Context, tenantID, purchaseID pgtype.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin delete draft purchase: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var (
+		status      string
+		committedAt pgtype.Timestamptz
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT status, committed_at
+		FROM purchases
+		WHERE id = $1 AND tenant_id = $2
+		FOR UPDATE
+	`, purchaseID, tenantID).Scan(&status, &committedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPurchaseNotFound
+		}
+		return fmt.Errorf("lock purchase for delete: %w", err)
+	}
+	if status == StatusCompleted || committedAt.Valid {
+		return fmt.Errorf("%w: gunakan Buka Ulang terlebih dahulu sebelum menghapus nota", ErrPurchaseAlreadyCommitted)
+	}
+
+	var activeBatches int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM product_batches
+		WHERE tenant_id = $1 AND purchase_id = $2 AND remaining_qty > 0
+	`, tenantID, purchaseID).Scan(&activeBatches); err != nil {
+		return fmt.Errorf("check active batches before delete: %w", err)
+	}
+	if activeBatches > 0 {
+		return fmt.Errorf("%w: nota masih memiliki batch stok aktif", ErrPurchaseAlreadyCommitted)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM purchases
+		WHERE id = $1 AND tenant_id = $2
+	`, purchaseID, tenantID); err != nil {
+		return fmt.Errorf("delete draft purchase: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit delete draft purchase: %w", err)
+	}
+	return nil
+}

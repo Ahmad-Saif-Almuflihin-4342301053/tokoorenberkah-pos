@@ -996,6 +996,20 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) http.Handler {
 						writeJSON(w, http.StatusOK, updated)
 					})
 
+					pr.Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+						p, _ := PrincipalFromContext(r.Context())
+						purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+						if err != nil {
+							writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+							return
+						}
+						if err := deps.Purchases.DeleteDraftPurchase(r.Context(), p.TenantID, purchaseID); err != nil {
+							writePurchaseError(w, "delete_purchase_failed", err)
+							return
+						}
+						w.WriteHeader(http.StatusNoContent)
+					})
+
 					pr.Post("/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
 						p, _ := PrincipalFromContext(r.Context())
 						purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
@@ -1167,6 +1181,8 @@ func writePurchaseError(w http.ResponseWriter, fallbackCode string, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_payment_status", err.Error())
 	case errors.Is(err, purchases.ErrStorageUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "storage_unavailable", err.Error())
+	case errors.Is(err, purchases.ErrPurchaseAlreadyCommitted):
+		writeError(w, http.StatusConflict, "purchase_already_committed", err.Error())
 	case errors.Is(err, purchases.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 	default:
