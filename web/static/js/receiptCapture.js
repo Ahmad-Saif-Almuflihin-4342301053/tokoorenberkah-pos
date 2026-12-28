@@ -420,6 +420,8 @@ export function createAiReviewState() {
     splitting: false,
     dirty: false,
     confirmDiscardOpen: false,
+    pendingQueueSkip: false,
+    queueMode: '',
     confirmCommitOpen: false,
     confirmExtractOpen: false,
     confirmDeletePhotoOpen: false,
@@ -2430,17 +2432,19 @@ export function createReceiptCaptureMethods(deps) {
       return true;
     },
 
-    async openAiReviewForPurchase(purchaseOrId) {
+    async openAiReviewForPurchase(purchaseOrId, opts = {}) {
       let purchase = typeof purchaseOrId === 'string'
         ? (this.purchases || []).find((p) => p && p.id === purchaseOrId)
         : purchaseOrId;
       const purchaseId = typeof purchaseOrId === 'string' ? purchaseOrId : purchaseOrId?.id;
       if (!purchaseId) return;
+      const queueMode = String(opts?.queueMode || '');
 
       this.aiReviewDlg = {
         ...createAiReviewState(),
         open: true,
         loading: true,
+        queueMode,
         purchaseId,
         purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
         committedAt: String(purchase?.committed_at || ''),
@@ -2474,6 +2478,8 @@ export function createReceiptCaptureMethods(deps) {
         const hydrated = this._hydrateAiReviewFromExtraction(purchase || { id: purchaseId }, ext || {});
         this.aiReviewDlg = {
           ...hydrated,
+          queueMode,
+          pendingQueueSkip: false,
           purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
           committedAt: String(purchase?.committed_at || ''),
           paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
@@ -2517,16 +2523,49 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     cancelDiscardAiReview() {
-      if (this.aiReviewDlg) this.aiReviewDlg.confirmDiscardOpen = false;
+      if (this.aiReviewDlg) {
+        this.aiReviewDlg.confirmDiscardOpen = false;
+        this.aiReviewDlg.pendingQueueSkip = false;
+      }
     },
 
     confirmDiscardAiReview() {
+      const shouldSkip = Boolean(this.aiReviewDlg?.pendingQueueSkip);
       if (this.aiReviewDlg) {
         this.aiReviewDlg.dirty = false;
         this.aiReviewDlg.confirmDiscardOpen = false;
+        this.aiReviewDlg.pendingQueueSkip = false;
+      }
+      if (shouldSkip) {
+        return this._advanceNotaQueueAfterSkip();
       }
       this.hideAiMagnifier();
       this.closeDialog('aiReviewDialog');
+    },
+
+    skipCurrentNotaInQueue() {
+      const d = this.aiReviewDlg;
+      if (!d || d.queueMode !== 'beranda' || d.committing || d.loading) return;
+      if (d.dirty) {
+        d.pendingQueueSkip = true;
+        d.confirmDiscardOpen = true;
+        return;
+      }
+      return this._advanceNotaQueueAfterSkip();
+    },
+
+    async _advanceNotaQueueAfterSkip() {
+      const currentId = String(this.aiReviewDlg?.purchaseId || '');
+      if (currentId && typeof this.skipNotaToday === 'function') {
+        this.skipNotaToday(currentId);
+      }
+      const next = (this.notaQueue || []).find((row) => row && String(row.id) !== currentId);
+      if (next && next.id) {
+        await this.openAiReviewForPurchase(next, { queueMode: 'beranda' });
+      } else {
+        this.closeAiReview(true);
+        this.pushToast?.('Semua nota berfoto sudah beres');
+      }
     },
 
     onAiReviewClose() {
@@ -2787,6 +2826,8 @@ export function createReceiptCaptureMethods(deps) {
         const hydrated = this._hydrateAiReviewFromExtraction(purchase || { id: d.purchaseId }, ext);
         this.aiReviewDlg = {
           ...hydrated,
+          queueMode: String(d?.queueMode || ''),
+          pendingQueueSkip: false,
           purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
           committedAt: String(purchase?.committed_at || ''),
           paymentStatus: String(purchase?.payment_status || 'UNKNOWN').toUpperCase(),
@@ -3625,6 +3666,7 @@ export function createReceiptCaptureMethods(deps) {
         return;
       }
 
+      const isBerandaQueue = d.queueMode === 'beranda';
       const nextSibling = continueNext ? this.olahNotaNextSibling : null;
       d.committing = true;
       try {
@@ -3650,7 +3692,18 @@ export function createReceiptCaptureMethods(deps) {
           await this.syncApiCatalogAndCustomers();
         }
         this.pushToast('Nota berhasil disimpan & diterapkan');
-        if (nextSibling && nextSibling.id) {
+        if (isBerandaQueue) {
+          if (this.dataSource === 'api' && typeof this.loadPurchasesModule === 'function') {
+            try { await this.loadPurchasesModule(true); } catch { /* tetap pakai state lokal */ }
+          }
+          const nextQueueNota = (this.notaQueue || []).find((row) => row && String(row.id) !== String(d.purchaseId));
+          if (nextQueueNota && nextQueueNota.id) {
+            await this.openAiReviewForPurchase(nextQueueNota, { queueMode: 'beranda' });
+          } else {
+            this.closeAiReview(true);
+            this.pushToast('Semua nota berfoto sudah beres');
+          }
+        } else if (nextSibling && nextSibling.id) {
           await this.openAiReviewForPurchase(nextSibling.id);
         } else {
           this.closeAiReview(true);

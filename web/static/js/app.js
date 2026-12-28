@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261228b';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261228f';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261228e';
+} from './receiptCapture.js?v=20261228f';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -363,6 +363,141 @@ export function formatIndonesianDate(iso) {
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function notaSkipStorageKey(tenantId, todayIso) {
+  const safeTenant = String(tenantId || 'default').trim() || 'default';
+  return `serambi_nota_skip_${safeTenant}_${todayIso}`;
+}
+
+function hasNotaPhoto(p) {
+  if (!p) return false;
+  if (String(p.receipt_photo_url || '').trim()) return true;
+  if (Array.isArray(p.photos) && p.photos.length > 0) return true;
+  return Number(p.photo_count || 0) > 0;
+}
+
+function isNotaAiReady(p) {
+  const s = String(p?.extraction_status || '').toUpperCase();
+  return s === 'READY_REVIEW' || s === 'SUCCEEDED';
+}
+
+function extractNotaDateKey(p) {
+  const raw = String(p?.purchase_date || '').trim();
+  const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+function getNotaGroupKey(p) {
+  const ids = [p?.id, p?.parent_purchase_id];
+  if (Array.isArray(p?.siblings)) {
+    for (const s of p.siblings) {
+      if (s?.id) ids.push(s.id);
+    }
+  }
+  const clean = ids.map((x) => String(x || '').trim()).filter(Boolean).sort();
+  return clean[0] || String(p?.id || '');
+}
+
+function getNotaSiblingOrder(p) {
+  if (Array.isArray(p?.siblings) && p?.id) {
+    const match = p.siblings.find((s) => s && String(s.id) === String(p.id));
+    if (match && Number.isFinite(Number(match.index))) return Number(match.index);
+  }
+  return p?.parent_purchase_id ? 1 : 0;
+}
+
+export function formatNotaQueueDate(dateIso, todayIso, isFutureDate = false) {
+  if (isFutureDate) return 'Cek tgl';
+  const raw = String(dateIso || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m && todayIso) {
+    const dateKey = m[1];
+    if (dateKey === todayIso) return 'Hari ini';
+    const [y, mo, d] = todayIso.split('-').map((n) => parseInt(n, 10));
+    if (Number.isFinite(y) && Number.isFinite(mo) && Number.isFinite(d)) {
+      const yest = new Date(y, mo - 1, d - 1);
+      if (dateKey === toLocalDateKey(yest)) return 'Kemarin';
+    }
+  }
+  return formatIndonesianDate(raw);
+}
+
+/**
+ * Menyusun antrean kerja "Cicil Olah Nota" di Beranda.
+ * - Hanya nota berfoto dan belum COMPLETED.
+ * - Tanggal <= todayIso urut DESC, tanggal kosong di belakang tanggal valid,
+ *   tanggal > todayIso paling bawah (isFutureDate: true).
+ * - Tie-breaker: sudah dibaca AI (READY_REVIEW/SUCCEEDED) dulu.
+ * - Siblings (nota pecahan) dikelompokkan berdampingan.
+ * - skippedIds digeser ke belakang sesuai urutan skip agar bisa muncul lagi di putaran berikutnya.
+ */
+export function buildNotaQueue(purchases, { todayIso = toLocalDateKey(new Date()), skippedIds = [] } = {}) {
+  const list = Array.isArray(purchases) ? purchases : [];
+  const skipList = Array.isArray(skippedIds) ? skippedIds.map((id) => String(id)) : [];
+  const skipPos = new Map();
+  skipList.forEach((id, idx) => skipPos.set(id, idx));
+
+  const enriched = [];
+  for (const p of list) {
+    if (!p || !p.id) continue;
+    const status = String(p.status || 'DRAFT').toUpperCase();
+    if (status === 'COMPLETED') continue;
+    if (!hasNotaPhoto(p)) continue;
+    const dateKey = extractNotaDateKey(p);
+    const isFutureDate = Boolean(dateKey && todayIso && dateKey > todayIso);
+    const dateBucket = isFutureDate ? 2 : (dateKey ? 0 : 1);
+    const idStr = String(p.id);
+    const skipped = skipPos.has(idStr);
+    enriched.push({
+      ...p,
+      isFutureDate,
+      _dateKey: dateKey,
+      _dateBucket: dateBucket,
+      _aiReady: isNotaAiReady(p),
+      _groupKey: getNotaGroupKey(p),
+      _sibOrder: getNotaSiblingOrder(p),
+      _skipped: skipped,
+      _skipIdx: skipped ? skipPos.get(idStr) : -1,
+    });
+  }
+
+  const sortPartition = (items, isSkippedPart) => {
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item._groupKey)) groups.set(item._groupKey, []);
+      groups.get(item._groupKey).push(item);
+    }
+    const groupEntries = [];
+    for (const [gKey, gItems] of groups.entries()) {
+      gItems.sort((a, b) => {
+        if (isSkippedPart && a._skipIdx !== b._skipIdx) return a._skipIdx - b._skipIdx;
+        if (a._sibOrder !== b._sibOrder) return a._sibOrder - b._sibOrder;
+        return String(a.created_at || a.id).localeCompare(String(b.created_at || b.id));
+      });
+      const rep = gItems.reduce((best, cur) => {
+        if (cur._dateBucket !== best._dateBucket) return cur._dateBucket < best._dateBucket ? cur : best;
+        if (cur._dateKey !== best._dateKey) return cur._dateKey > best._dateKey ? cur : best;
+        if (cur._aiReady !== best._aiReady) return cur._aiReady ? cur : best;
+        return best;
+      }, gItems[0]);
+      const minSkipIdx = isSkippedPart ? Math.min(...gItems.map((x) => x._skipIdx)) : -1;
+      groupEntries.push({ gKey, gItems, rep, minSkipIdx });
+    }
+    groupEntries.sort((a, b) => {
+      if (isSkippedPart && a.minSkipIdx !== b.minSkipIdx) return a.minSkipIdx - b.minSkipIdx;
+      if (a.rep._dateBucket !== b.rep._dateBucket) return a.rep._dateBucket - b.rep._dateBucket;
+      if (a.rep._dateKey !== b.rep._dateKey) return a.rep._dateKey > b.rep._dateKey ? -1 : 1;
+      if (a.rep._aiReady !== b.rep._aiReady) return a.rep._aiReady ? -1 : 1;
+      return String(a.gKey).localeCompare(String(b.gKey));
+    });
+    return groupEntries.flatMap((g) => g.gItems);
+  };
+
+  const active = sortPartition(enriched.filter((x) => !x._skipped), false);
+  const skipped = sortPartition(enriched.filter((x) => x._skipped), true);
+  return [...active, ...skipped].map(({ _dateKey, _dateBucket, _aiReady, _groupKey, _sibOrder, _skipped, _skipIdx, ...rest }) => rest);
 }
 
 export function formatQuickEditErrorMessage(err) {
@@ -2313,6 +2448,73 @@ export function createPosApp() {
 
     // Gacha "Cicil Rapikan Barang" (Beranda) — anti-dup per tenant/sesi
     tidyGacha: { current: null, drawnIds: [], doneIds: [] },
+    notaSkippedIds: [],
+    notaSkippedDateKey: '',
+
+    notaSkipKey() {
+      const tenantId = this.apiUser?.tenant_id || this.apiUser?.tenant_slug || this.store?.name || 'default';
+      return notaSkipStorageKey(tenantId, toLocalDateKey(new Date()));
+    },
+
+    loadNotaSkipped() {
+      const todayKey = toLocalDateKey(new Date());
+      this.notaSkippedDateKey = todayKey;
+      try {
+        const raw = localStorage.getItem(this.notaSkipKey());
+        const parsed = raw ? JSON.parse(raw) : [];
+        this.notaSkippedIds = Array.isArray(parsed) ? parsed.map((id) => String(id)).filter(Boolean) : [];
+      } catch {
+        this.notaSkippedIds = [];
+      }
+    },
+
+    saveNotaSkipped() {
+      try {
+        localStorage.setItem(this.notaSkipKey(), JSON.stringify(this.notaSkippedIds));
+      } catch { /* storage penuh/diblokir */ }
+    },
+
+    skipNotaToday(purchaseId) {
+      const id = String(purchaseId || '').trim();
+      if (!id) return;
+      const todayKey = toLocalDateKey(new Date());
+      if (this.notaSkippedDateKey !== todayKey) {
+        this.notaSkippedIds = [];
+        this.notaSkippedDateKey = todayKey;
+      }
+      this.notaSkippedIds = [...this.notaSkippedIds.filter((x) => x !== id), id];
+      this.saveNotaSkipped();
+    },
+
+    get notaQueue() {
+      const todayKey = toLocalDateKey(new Date());
+      const skipped = this.notaSkippedDateKey === todayKey ? this.notaSkippedIds : [];
+      return buildNotaQueue(this.purchases, { todayIso: todayKey, skippedIds: skipped });
+    },
+
+    get notaQueueTop() {
+      return this.notaQueue[0] || null;
+    },
+
+    notaQueueDateLabel(p) {
+      if (!p) return '';
+      return formatNotaQueueDate(p.purchase_date, toLocalDateKey(new Date()), Boolean(p.isFutureDate));
+    },
+
+    notaQueueStatusLabel(p) {
+      return isNotaAiReady(p) ? 'Siap dicek' : 'Belum dibaca AI';
+    },
+
+    notaQueueThumbUrl(p) {
+      if (!p) return '';
+      return String(p.receipt_photo_url || (Array.isArray(p.photos) && p.photos[0]?.photo_url) || '').trim();
+    },
+
+    openCicilNotaQueue() {
+      const top = this.notaQueueTop;
+      if (!top) return;
+      return this.openAiReviewForPurchase(top, { queueMode: 'beranda' });
+    },
 
     get tidyGachaQueueEmpty() {
       return this.tidyGachaDrawPool().length === 0;
@@ -2743,7 +2945,7 @@ export function createPosApp() {
       this._initBrowserHistory();
 
       this.$watch('activeTab', (val) => {
-        if ((val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
+        if ((val === 'beranda' || val === 'kulakan' || val === 'supplier') && this.can('can_manage_purchases')) {
           this.loadPurchasesModule();
         }
         if (val !== 'kulakan') {
@@ -2789,6 +2991,7 @@ export function createPosApp() {
       this.$watch('orderFilter', () => { this.ordersPageSize = 50; });
       this.$watch('txSearchQuery', () => { this.ordersPageSize = 50; });
       this.tidyGachaLoad();
+      this.loadNotaSkipped();
     },
 
     loadState() {
@@ -3016,7 +3219,8 @@ export function createPosApp() {
         await this.loadStaffAccounts();
       }
       await this.syncApiCatalogAndCustomers();
-      if ((this.activeTab === 'kulakan' || this.activeTab === 'supplier') && this.can('can_manage_purchases')) {
+      this.loadNotaSkipped();
+      if ((this.activeTab === 'beranda' || this.activeTab === 'kulakan' || this.activeTab === 'supplier') && this.can('can_manage_purchases')) {
         await this.loadPurchasesModule();
       }
       if (this.activeTab === 'opname') {
