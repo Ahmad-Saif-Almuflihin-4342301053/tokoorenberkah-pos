@@ -8096,7 +8096,7 @@
                       class="h-4 w-4 accent-[#163300]">
                     <span>Harga barang di nota sudah kena pajak</span>
                   </label>
-                  <p x-show="aiReviewDlg.header.tax_mode === 'EXCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'Barang ' + formatRp(aiReviewTotalDiff.itemsTotal || 0) + ' + pajak ' + formatRp(aiReviewDlg.header.ppn_amount || 0) + ' = ' + formatRp((aiReviewTotalDiff.itemsTotal || 0) + Number(aiReviewDlg.header.ppn_amount || 0)) + '.'"></p>
+                  <p x-show="aiReviewDlg.header.tax_mode === 'EXCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'Barang ' + formatRp(aiReviewTotalDiff.itemsTotal || 0) + ' + pajak ' + formatRp(aiReviewDlg.header.ppn_amount || 0) + (Number(aiReviewDlg.header.discount_total || 0) > 0 ? ' − diskon ' + formatRp(aiReviewDlg.header.discount_total || 0) : '') + ' = ' + formatRp((aiReviewTotalDiff.itemsTotal || 0) + Number(aiReviewDlg.header.ppn_amount || 0) - Number(aiReviewDlg.header.discount_total || 0)) + '.'"></p>
                   <p x-show="aiReviewDlg.header.tax_mode === 'INCLUDED' && Number(aiReviewDlg.header.ppn_amount || 0) > 0" class="text-xs text-[var(--text-muted)]">
                     Harga di atas sudah termasuk pajak.
                   </p>
@@ -8105,6 +8105,42 @@
                   </p>
                   <p x-show="aiReviewDlg.taxConflict" class="border-l-2 border-amber-500 pl-2 text-xs text-amber-800">
                     Periksa kembali nominal pajak — hitungan nota sedikit berbeda dari total akhir.
+                  </p>
+                </div>
+
+                <!-- Diskon Nota (Manual / Koreksi AI) -->
+                <div class="space-y-2 border-b border-[var(--border-subtle)] pb-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-semibold text-[var(--text-muted)]">Diskon Nota (Rp)</span>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        aria-label="Diskon nota persen"
+                        :value="aiReviewDlg.header.discount_rate_input ?? ''"
+                        @input="sanitizeDecimalField(aiReviewDlg.header, 'discount_rate_input', $event)"
+                        placeholder="2"
+                        class="min-h-[32px] w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 text-right text-xs tabular-nums text-[var(--text-primary)]">
+                      <span class="text-xs text-[var(--text-muted)]">%</span>
+                      <button
+                        type="button"
+                        @click="applyAiDiscountByRate()"
+                        class="text-xs font-semibold text-[var(--status-verify)] hover:underline">
+                        Hitung
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    data-clarity-mask="true"
+                    :value="aiReviewDlg.header.discount_total_display"
+                    @input="onAiDiscountAmountInput($event.target.value, $event)"
+                    placeholder="0 (kosong = tanpa diskon)"
+                    class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
+                  <p x-show="Number(aiReviewDlg.header.discount_total || 0) > 0" class="text-xs text-[var(--text-muted)] tabular-nums" data-clarity-mask="true" x-text="'Diskon −' + formatRp(aiReviewDlg.header.discount_total || 0) + ' ikut dibagi proporsional ke HPP barang.'"></p>
+                  <p x-show="!(Number(aiReviewDlg.header.discount_total || 0) > 0)" class="text-xs text-[var(--text-muted)]">
+                    Belum ada diskon nota. Isi manual jika ada potongan tulisan tangan.
                   </p>
                 </div>
 
