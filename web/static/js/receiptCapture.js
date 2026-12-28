@@ -2439,12 +2439,14 @@ export function createReceiptCaptureMethods(deps) {
       const purchaseId = typeof purchaseOrId === 'string' ? purchaseOrId : purchaseOrId?.id;
       if (!purchaseId) return;
       const queueMode = String(opts?.queueMode || '');
+      const initialTab = queueMode === 'beranda_supplier' ? 'info' : 'items';
 
       this.aiReviewDlg = {
         ...createAiReviewState(),
         open: true,
         loading: true,
         queueMode,
+        activeTab: initialTab,
         purchaseId,
         purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
         committedAt: String(purchase?.committed_at || ''),
@@ -2479,6 +2481,7 @@ export function createReceiptCaptureMethods(deps) {
         this.aiReviewDlg = {
           ...hydrated,
           queueMode,
+          activeTab: initialTab,
           pendingQueueSkip: false,
           purchaseStatus: String(purchase?.status || 'DRAFT').toUpperCase(),
           committedAt: String(purchase?.committed_at || ''),
@@ -2545,7 +2548,7 @@ export function createReceiptCaptureMethods(deps) {
 
     skipCurrentNotaInQueue() {
       const d = this.aiReviewDlg;
-      if (!d || d.queueMode !== 'beranda' || d.committing || d.loading) return;
+      if (!d || (d.queueMode !== 'beranda' && d.queueMode !== 'beranda_supplier') || d.committing || d.loading) return;
       if (d.dirty) {
         d.pendingQueueSkip = true;
         d.confirmDiscardOpen = true;
@@ -2555,16 +2558,61 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     async _advanceNotaQueueAfterSkip() {
+      const mode = String(this.aiReviewDlg?.queueMode || 'beranda');
+      const isSupplierQueue = mode === 'beranda_supplier';
       const currentId = String(this.aiReviewDlg?.purchaseId || '');
-      if (currentId && typeof this.skipNotaToday === 'function') {
-        this.skipNotaToday(currentId);
+      if (currentId) {
+        if (isSupplierQueue && typeof this.skipNotaSupplierToday === 'function') {
+          this.skipNotaSupplierToday(currentId);
+        } else if (typeof this.skipNotaToday === 'function') {
+          this.skipNotaToday(currentId);
+        }
       }
-      const next = (this.notaQueue || []).find((row) => row && String(row.id) !== currentId);
+      const pool = isSupplierQueue ? (this.notaSupplierQueue || []) : (this.notaQueue || []);
+      const next = pool.find((row) => row && String(row.id) !== currentId);
       if (next && next.id) {
-        await this.openAiReviewForPurchase(next, { queueMode: 'beranda' });
+        await this.openAiReviewForPurchase(next, { queueMode: mode });
       } else {
         this.closeAiReview(true);
-        this.pushToast?.('Semua nota berfoto sudah beres');
+        this.pushToast?.(isSupplierQueue ? 'Semua nota sudah punya supplier' : 'Semua nota berfoto sudah beres');
+      }
+    },
+
+    async saveAiSupplierAndNext() {
+      const d = this.aiReviewDlg;
+      if (!d || d.committing || d.loading) return;
+      const supplierId = String(d.header?.supplier_id || '').trim();
+      if (!supplierId) {
+        d.activeTab = 'info';
+        d.error = 'Pilih atau buat supplier dulu sebelum lanjut.';
+        return;
+      }
+      const currentId = String(d.purchaseId || '');
+      const mode = String(d.queueMode || 'beranda_supplier');
+      d.committing = true;
+      d.error = '';
+      try {
+        const payload = { supplier_id: supplierId, status: 'DRAFT' };
+        const updated = this.dataSource === 'api'
+          ? await apiClient.updatePurchase(currentId, payload)
+          : { ...((this.purchases || []).find((p) => p && String(p.id) === currentId) || { id: currentId }), ...payload };
+        if (updated && updated.id) {
+          this._upsertPurchaseLocal(updated);
+        }
+        d.dirty = false;
+        d.purchaseStatus = 'DRAFT';
+        this.pushToast?.('Supplier disimpan');
+        const next = (this.notaSupplierQueue || []).find((row) => row && String(row.id) !== currentId);
+        if (next && next.id) {
+          await this.openAiReviewForPurchase(next, { queueMode: mode });
+        } else {
+          this.closeAiReview(true);
+          this.pushToast?.('Semua nota sudah punya supplier');
+        }
+      } catch (err) {
+        d.error = err?.message || 'Gagal menyimpan supplier.';
+      } finally {
+        if (this.aiReviewDlg) this.aiReviewDlg.committing = false;
       }
     },
 
@@ -3666,7 +3714,8 @@ export function createReceiptCaptureMethods(deps) {
         return;
       }
 
-      const isBerandaQueue = d.queueMode === 'beranda';
+      const isBerandaQueue = d.queueMode === 'beranda' || d.queueMode === 'beranda_supplier';
+      const queueMode = String(d.queueMode || '');
       const nextSibling = continueNext ? this.olahNotaNextSibling : null;
       d.committing = true;
       try {
@@ -3696,12 +3745,14 @@ export function createReceiptCaptureMethods(deps) {
           if (this.dataSource === 'api' && typeof this.loadPurchasesModule === 'function') {
             try { await this.loadPurchasesModule(true); } catch { /* tetap pakai state lokal */ }
           }
-          const nextQueueNota = (this.notaQueue || []).find((row) => row && String(row.id) !== String(d.purchaseId));
+          const isSupMode = queueMode === 'beranda_supplier';
+          const pool = isSupMode ? (this.notaSupplierQueue || []) : (this.notaQueue || []);
+          const nextQueueNota = pool.find((row) => row && String(row.id) !== String(d.purchaseId));
           if (nextQueueNota && nextQueueNota.id) {
-            await this.openAiReviewForPurchase(nextQueueNota, { queueMode: 'beranda' });
+            await this.openAiReviewForPurchase(nextQueueNota, { queueMode });
           } else {
             this.closeAiReview(true);
-            this.pushToast('Semua nota berfoto sudah beres');
+            this.pushToast(isSupMode ? 'Semua nota sudah punya supplier' : 'Semua nota berfoto sudah beres');
           }
         } else if (nextSibling && nextSibling.id) {
           await this.openAiReviewForPurchase(nextSibling.id);

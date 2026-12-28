@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261228f">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261228g">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261228f"></script>
+  <script type="module" src="./static/js/app.js?v=20261228g"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -911,6 +911,64 @@
                       </template>
                     </ul>
                   </div>
+
+                  <!-- Antrean Harian: Cicil Isi Supplier (OWNER / MANAGER) -->
+                  <template x-if="role === 'OWNER' || role === 'MANAGER'">
+                    <div class="space-y-2" data-cicil-isi-supplier>
+                      <template x-if="notaSupplierQueue.length === 0">
+                        <div class="space-y-1.5 border-y border-[var(--border-subtle)] py-3 pl-3">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="text-sm font-bold text-[var(--text-primary)]">Cicil Isi Supplier</div>
+                            <span class="text-xs font-bold tabular-nums text-[var(--text-primary)]" x-text="notaSupplierProgress.percent + '%'"></span>
+                          </div>
+                          <div class="h-2 w-full overflow-hidden rounded-full bg-[var(--canvas-subtle)]">
+                            <div class="h-2 rounded-full transition-all" style="background: #9FE870;" :style="'width:' + notaSupplierProgress.percent + '%; background:#9FE870;'"></div>
+                          </div>
+                          <div class="text-xs text-[var(--text-muted)]">Semua nota sudah punya supplier</div>
+                        </div>
+                      </template>
+
+                      <template x-if="notaSupplierQueue.length > 0 && notaSupplierQueueTop">
+                        <div class="space-y-2">
+                          <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-sm font-bold text-[var(--text-primary)]" x-text="'Cicil Isi Supplier · ' + notaSupplierProgress.percent + '% beres'"></h2>
+                            <span class="text-xs tabular-nums text-[var(--text-muted)]" x-text="'Sisa ' + notaSupplierProgress.remaining + ' dari ' + notaSupplierProgress.total"></span>
+                          </div>
+                          <div class="h-2 w-full overflow-hidden rounded-full bg-[var(--canvas-subtle)]" role="progressbar" :aria-valuenow="notaSupplierProgress.percent" aria-valuemin="0" aria-valuemax="100">
+                            <div class="h-2 rounded-full transition-all" :style="'width:' + notaSupplierProgress.percent + '%; background:#9FE870;'"></div>
+                          </div>
+                          <div class="flex items-center justify-between gap-3 border-y border-[var(--border-subtle)] py-3 pl-3" style="border-left: 3px solid var(--status-pending);">
+                            <div class="flex min-w-0 flex-1 items-center gap-3">
+                              <img
+                                :src="notaQueueThumbUrl(notaSupplierQueueTop)"
+                                alt="Foto nota"
+                                data-clarity-mask="true"
+                                class="h-10 w-10 shrink-0 rounded-lg bg-[var(--canvas-subtle)] object-cover">
+                              <div class="min-w-0">
+                                <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="notaSupplierQueueTop.invoice_no || 'Supplier belum diisi'"></div>
+                                <div class="truncate text-[11px] text-[var(--text-muted)]">
+                                  <span x-text="notaQueueDateLabel(notaSupplierQueueTop)"></span>
+                                  <template x-if="Number(notaSupplierQueueTop.total_amount || 0) > 0">
+                                    <span> · <span class="tabular-nums" data-clarity-mask="true" x-text="formatRp(notaSupplierQueueTop.total_amount)"></span></span>
+                                  </template>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                @click="openCicilSupplierQueue()"
+                                class="min-h-[34px] rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300]">Isi</button>
+                              <button
+                                type="button"
+                                @click="skipNotaSupplierToday(notaSupplierQueueTop.id)"
+                                class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3 text-[11px] font-bold text-[var(--text-muted)] hover:opacity-80">Lewati</button>
+                            </div>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
 
                   <!-- Antrean Harian: Cicil Olah Nota (OWNER / MANAGER) -->
                   <template x-if="role === 'OWNER' || role === 'MANAGER'">
@@ -7187,14 +7245,27 @@
               </button>
             </div>
           </template>
-          <template x-if="!isOlahNotaReadOnly && aiReviewDlg.queueMode === 'beranda'">
-            <button
-              type="button"
-              @click="skipCurrentNotaInQueue()"
-              :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
-              class="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:pointer-events-none disabled:opacity-50">
-              Lewati
-            </button>
+          <template x-if="!isOlahNotaReadOnly && (aiReviewDlg.queueMode === 'beranda' || aiReviewDlg.queueMode === 'beranda_supplier')">
+            <div class="flex shrink-0 items-center gap-1.5">
+              <template x-if="aiReviewDlg.queueMode === 'beranda_supplier'">
+                <span class="hidden text-xs font-semibold tabular-nums text-[var(--text-muted)] sm:inline" x-text="notaSupplierProgress.percent + '% · sisa ' + notaSupplierProgress.remaining"></span>
+              </template>
+              <button
+                type="button"
+                @click="skipCurrentNotaInQueue()"
+                :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
+                class="inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:pointer-events-none disabled:opacity-50">
+                Lewati
+              </button>
+              <template x-if="aiReviewDlg.queueMode === 'beranda_supplier'">
+                <button
+                  type="button"
+                  @click="saveAiSupplierAndNext()"
+                  :disabled="aiReviewDlg.committing || aiReviewDlg.loading || !aiReviewDlg.header.supplier_id"
+                  class="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-[#9FE870] px-3 text-xs font-bold text-[#163300] hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50"
+                  x-text="aiReviewDlg.committing ? 'Menyimpan...' : 'Simpan Supplier &amp; Lanjut'"></button>
+              </template>
+            </div>
           </template>
           <template x-if="!isOlahNotaReadOnly && olahNotaNextSibling">
             <button
