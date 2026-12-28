@@ -24,7 +24,7 @@ import {
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261228b';
+} from './receiptCapture.js?v=20261228c';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
