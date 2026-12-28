@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261227m">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261228a">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261227m"></script>
+  <script type="module" src="./static/js/app.js?v=20261228a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7458,9 +7458,9 @@
               <button
                 type="button"
                 x-show="!isOlahNotaReadOnly"
-                @click="aiReviewDlg.infoEditing = !aiReviewDlg.infoEditing; aiReviewDlg.activeTab = aiReviewDlg.infoEditing ? 'info' : 'items'"
+                @click="aiReviewDlg.activeTab = aiReviewDlg.activeTab === 'info' ? 'items' : 'info'"
                 class="shrink-0 font-semibold text-[var(--status-verify)] hover:underline"
-                x-text="aiReviewDlg.infoEditing ? 'Selesai' : 'Ubah'"></button>
+                x-text="aiReviewDlg.activeTab === 'info' ? 'Selesai ubah' : 'Ubah info nota'"></button>
             </div>
             <!-- Tab Bar: Barang (default) | Info Nota | Foto (mobile only) -->
             <div class="flex shrink-0 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2 sm:px-4" role="tablist">
@@ -7644,32 +7644,12 @@
                             </template>
                           </div>
 
-                          <!-- Rak, Total Bayar Baris & Bagi Multi-Satuan (B2 Atomik) -->
+                          <!-- Rak & Bagi Multi-Satuan (B2 Atomik) -->
                           <div class="space-y-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
-                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                              <label class="space-y-1">
-                                <span class="font-semibold text-[var(--text-muted)]">Lokasi Rak</span>
-                                <input type="text" x-model="row.rack_location" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" placeholder="RAK A1" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs uppercase disabled:opacity-60">
-                              </label>
-                              <label class="flex items-center gap-2 pt-5 text-xs text-[var(--text-body)]" data-clarity-mask="true">
-                                <input type="checkbox" x-model="row.use_line_total_for_hpp" :disabled="isOlahNotaReadOnly" @change="onAiRowUseLineTotalToggle(row)" class="h-4 w-4 accent-[#163300]">
-                                <span>Hitung HPP dari Total Bayar Baris</span>
-                              </label>
-                            </div>
-                            <div x-show="row.use_line_total_for_hpp" class="space-y-1 pt-1" data-clarity-mask="true">
-                              <label class="block space-y-1">
-                                <span class="font-semibold text-[var(--text-muted)]">Total Bayar Baris (Rp)</span>
-                                <input
-                                  type="text"
-                                  inputmode="numeric"
-                                  :disabled="isOlahNotaReadOnly"
-                                  :value="row.line_total_display"
-                                  @input="sanitizeIntegerField(row, 'line_total_display', $event); onAiRowLineTotalInput(row, $event.target.value)"
-                                  placeholder="mis. 495000"
-                                  class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] disabled:opacity-60 sm:text-xs">
-                              </label>
-                              <p class="text-[11px] text-[var(--text-muted)] tabular-nums" x-text="'Harga Beli / ' + (row.unit_name || 'PCS') + ' = ' + (Number(row.qty || 0) > 0 ? ('Rp ' + formatCostInput((Number(row.line_total || 0)) / Number(row.qty))) : '-')"></p>
-                            </div>
+                            <label class="block space-y-1">
+                              <span class="font-semibold text-[var(--text-muted)]">Lokasi Rak</span>
+                              <input type="text" x-model="row.rack_location" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" placeholder="RAK A1" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs uppercase disabled:opacity-60">
+                            </label>
                             <p x-show="!aiReviewDlg.affectStock" class="text-[11px] text-[var(--text-muted)]">Arsip lama — stok tetap aman.</p>
                             <p x-show="!row.product_id" class="text-[11px] text-[var(--text-muted)]">Harga jual boleh kosong dulu — masuk Cek Cepat.</p>
                             <div class="flex items-center justify-between pt-1">
@@ -7686,21 +7666,41 @@
                                         <span>Dasar</span>
                                       </label>
                                     </div>
-                                    <div class="col-span-4">
-                                      <input type="text" x-model="u.unit" :disabled="isOlahNotaReadOnly" @input="row._unitsEditedManual = true; markAiReviewDirty()" placeholder="PCS" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 font-mono text-xs font-bold uppercase disabled:opacity-60">
+                                    <div class="relative col-span-4" @click="!isOlahNotaReadOnly && openComboMenu('ai-unit-row-' + row._key + '-' + ui)" @click.outside="closeComboMenu('ai-unit-row-' + row._key + '-' + ui)">
+                                      <input
+                                        type="text"
+                                        x-model="u.unit"
+                                        :disabled="isOlahNotaReadOnly"
+                                        @focus="!isOlahNotaReadOnly && openComboMenu('ai-unit-row-' + row._key + '-' + ui)"
+                                        @input="onComboInput('ai-unit-row-' + row._key + '-' + ui, $event.target.value); onAiItemUnitNameChange(row, u, $event.target.value)"
+                                        @blur="onAiItemUnitNameChange(row, u, u.unit)"
+                                        @keydown.escape.stop="closeComboMenu('ai-unit-row-' + row._key + '-' + ui)"
+                                        placeholder="PCS"
+                                        class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 font-mono text-xs font-bold uppercase disabled:opacity-60">
+                                      <div
+                                        x-show="comboIsOpen('ai-unit-row-' + row._key + '-' + ui)"
+                                        x-cloak
+                                        class="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] py-1 shadow-lg">
+                                        <template x-for="opt in aiUnitComboOptions('ai-unit-row-' + row._key + '-' + ui, row)" :key="'ai-row-u-' + row._key + '-' + ui + '-' + opt">
+                                          <button type="button" @click.stop="onAiItemUnitNameChange(row, u, opt); closeComboMenu('ai-unit-row-' + row._key + '-' + ui)" class="block w-full px-3 py-2 text-left font-mono text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="opt"></button>
+                                        </template>
+                                        <template x-if="aiUnitComboOptions('ai-unit-row-' + row._key + '-' + ui, row).length === 0">
+                                          <p class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik satuan baru</p>
+                                        </template>
+                                      </div>
                                     </div>
                                     <div class="col-span-3">
-                                      <input type="text" x-model="u.conversion" :readonly="u.is_base || isOlahNotaReadOnly" @input="sanitizeDecimalField(u, 'conversion', $event); row._unitsEditedManual = true; markAiReviewDirty()" inputmode="decimal" placeholder="Isi" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
+                                      <input type="text" x-model="u.conversion" :readonly="u.is_base || isOlahNotaReadOnly" @input="sanitizeDecimalField(u, 'conversion', $event); row._unitsEditedManual = true; recalcAllAiRowsHpp(true); markAiReviewDirty()" inputmode="decimal" placeholder="Isi" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
                                     </div>
                                     <div class="col-span-3">
-                                      <input type="text" :value="u.retail_price" :disabled="isOlahNotaReadOnly" @input="u.retail_price = formatRupiahInput($event.target.value); $event.target.value = u.retail_price; row._unitsEditedManual = true; markAiReviewDirty()" inputmode="numeric" placeholder="Jual (0=Cek)" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
+                                      <input type="text" x-model="u.retail_price" :disabled="isOlahNotaReadOnly" @input="formatMoneyInput(u, 'retail_price', $event); row._unitsEditedManual = true; markAiReviewDirty()" inputmode="numeric" placeholder="Boleh kosong" aria-label="Harga jual (boleh kosong)" class="min-h-[38px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs font-bold tabular-nums disabled:opacity-60">
                                     </div>
                                   </div>
                                   <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]" data-clarity-mask="true">
                                     <div class="flex flex-wrap items-center gap-2 tabular-nums">
                                       <span class="text-[var(--text-muted)]" x-text="'Modal baru: Rp ' + formatCostInput(getAiRowUnitLiveModal(row, u))"></span>
                                       <template x-if="Number(String(u.retail_price ?? '0').replace(/[^0-9]/g, '') || 0) > 0 && getAiRowUnitLiveMargin(row, u) !== null">
-                                        <span :class="getAiRowUnitLiveMargin(row, u) < 0 ? 'font-semibold text-rose-600' : 'text-[var(--text-muted)]'" x-text="'· Laba: ' + (getAiRowUnitLiveMargin(row, u) < 0 ? '-Rp ' + formatCostInput(Math.abs(getAiRowUnitLiveMargin(row, u))) : (getAiRowUnitLiveMargin(row, u) === 0 ? 'Rp 0' : 'Rp ' + formatCostInput(getAiRowUnitLiveMargin(row, u))))"></span>
+                                        <span :class="getAiRowUnitLiveMargin(row, u) < 0 ? 'font-semibold text-rose-700' : 'text-[var(--text-muted)]'" x-text="getAiRowUnitLiveMargin(row, u) < 0 ? ('· Rugi: -Rp ' + formatCostInput(Math.abs(getAiRowUnitLiveMargin(row, u)))) : (getAiRowUnitLiveMargin(row, u) === 0 ? '· Impas: Rp 0' : ('· Laba: Rp ' + formatCostInput(getAiRowUnitLiveMargin(row, u))))"></span>
                                       </template>
                                     </div>
                                     <div class="flex items-center gap-3">
@@ -7710,15 +7710,15 @@
                                   </div>
                                   <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2 pt-1">
                                     <input type="text" x-model="u.wholesale_min_qty" :disabled="isOlahNotaReadOnly" @input="sanitizeIntegerField(u, 'wholesale_min_qty', $event); markAiReviewDirty()" inputmode="numeric" placeholder="Min. Qty Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
-                                    <input type="text" :value="u.wholesale_price" :disabled="isOlahNotaReadOnly" @input="u.wholesale_price = formatRupiahInput($event.target.value); $event.target.value = u.wholesale_price; markAiReviewDirty()" inputmode="numeric" placeholder="Harga Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
+                                    <input type="text" x-model="u.wholesale_price" :disabled="isOlahNotaReadOnly" @input="formatMoneyInput(u, 'wholesale_price', $event); markAiReviewDirty()" inputmode="numeric" placeholder="Harga Grosir" class="min-h-[36px] w-full rounded-lg bg-[var(--canvas-subtle)] px-2 text-xs tabular-nums">
                                   </div>
                                 </div>
                               </template>
                             </div>
                           </div>
 
-                          <!-- Qty, Satuan, Harga Beli (format ribuan, inputmode numeric, min 44px) -->
-                          <div class="grid grid-cols-3 gap-2">
+                          <!-- Qty & Satuan (combobox searchable) -->
+                          <div class="grid grid-cols-2 gap-2">
                             <label class="space-y-1">
                               <span class="font-semibold text-[var(--text-muted)]">Qty</span>
                               <input
@@ -7728,34 +7728,55 @@
                                 @input="sanitizeDecimalField(row, 'qty_display', $event); onAiRowQtyInput(row, row.qty_display)"
                                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
+                            <div class="relative space-y-1" @click="openComboMenu('ai-unit-buy-' + row._key)" @click.outside="closeComboMenu('ai-unit-buy-' + row._key)">
+                              <label class="block space-y-1">
+                                <span class="font-semibold text-[var(--text-muted)]">Satuan</span>
+                                <input
+                                  type="text"
+                                  :value="row.unit_name"
+                                  @focus="openComboMenu('ai-unit-buy-' + row._key)"
+                                  @input="onComboInput('ai-unit-buy-' + row._key, $event.target.value); onAiRowUnitChange(row, $event.target.value)"
+                                  @blur="onAiRowUnitChange(row, row.unit_name)"
+                                  @keydown.escape.stop="closeComboMenu('ai-unit-buy-' + row._key)"
+                                  placeholder="PCS"
+                                  class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base uppercase text-[var(--text-primary)] sm:text-xs">
+                              </label>
+                              <div
+                                x-show="comboIsOpen('ai-unit-buy-' + row._key)"
+                                x-cloak
+                                class="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] py-1 shadow-lg">
+                                <template x-for="opt in aiUnitComboOptions('ai-unit-buy-' + row._key, row)" :key="'ai-buy-u-' + row._key + '-' + opt">
+                                  <button type="button" @click.stop="onAiRowUnitChange(row, opt); closeComboMenu('ai-unit-buy-' + row._key)" class="block w-full px-3 py-2 text-left font-mono text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--canvas-subtle)]" x-text="opt"></button>
+                                </template>
+                                <template x-if="aiUnitComboOptions('ai-unit-buy-' + row._key, row).length === 0">
+                                  <p class="px-3 py-2 text-[11px] text-[var(--text-muted)]">Ketik satuan baru</p>
+                                </template>
+                              </div>
+                            </div>
+                          </div>
+
+                          <!-- Harga Satuan & Total Bayar Baris (2 kotak sejajar, 2 arah, sebelum pajak) -->
+                          <div class="grid grid-cols-2 gap-2" data-clarity-mask="true">
                             <label class="space-y-1">
-                              <span class="font-semibold text-[var(--text-muted)]">Satuan</span>
+                              <span class="font-semibold text-[var(--text-muted)]">Harga Satuan (Rp)</span>
                               <input
                                 type="text"
-                                :value="row.unit_name"
-                                :list="'ai-unit-list-' + row._key"
-                                @change="onAiRowUnitChange(row, $event.target.value)"
-                                class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base uppercase text-[var(--text-primary)] sm:text-xs">
-                              <datalist :id="'ai-unit-list-' + row._key">
-                                <template x-for="u in row.unit_options" :key="u.unit_name">
-                                  <option :value="u.unit_name"></option>
-                                </template>
-                              </datalist>
+                                inputmode="decimal"
+                                :value="row.unit_price_display"
+                                @input="onAiRowPriceInput(row, $event.target.value, $event)"
+                                placeholder="0"
+                                class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
-                            <label x-show="!row.use_line_total_for_hpp" class="space-y-1">
-                              <span class="font-semibold text-[var(--text-muted)]">Harga Beli</span>
+                            <label class="space-y-1">
+                              <span class="font-semibold text-[var(--text-muted)]">Total Bayar Baris (Rp)</span>
                               <input
                                 type="text"
                                 inputmode="numeric"
-                                data-clarity-mask="true"
-                                :value="row.unit_price_display"
-                                @input="onAiRowPriceInput(row, $event.target.value, $event)"
+                                :value="row.line_total_display"
+                                @input="onAiRowLineTotalInput(row, $event.target.value, $event)"
+                                placeholder="0"
                                 class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
                             </label>
-                            <div x-show="row.use_line_total_for_hpp" class="space-y-1" data-clarity-mask="true">
-                              <span class="block font-semibold text-[var(--text-muted)]">Subtotal Baris</span>
-                              <div class="flex min-h-[44px] items-center rounded-xl bg-[var(--canvas-subtle)] px-3 text-xs font-bold tabular-nums text-[var(--text-primary)]" x-text="formatRp(computeAiRowLineSubtotal(row))"></div>
-                            </div>
                           </div>
 
                           <!-- Inline Unit Conversion jika satuan nota belum terdaftar -->

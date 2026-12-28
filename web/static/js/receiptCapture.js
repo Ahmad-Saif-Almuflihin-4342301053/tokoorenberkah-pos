@@ -58,7 +58,7 @@ export function parseAiNumericInput(raw) {
     s = s.replace(/\./g, '').replace(',', '.');
   } else if (s.includes(',')) {
     const parts = s.split(',');
-    s = parts.length === 2 && parts[1].length <= 2 ? `${parts[0]}.${parts[1]}` : s.replace(/,/g, '');
+    s = parts.length === 2 && parts[1].length <= 4 ? `${parts[0]}.${parts[1]}` : s.replace(/,/g, '');
   } else if (s.includes('.')) {
     const parts = s.split('.');
     if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
@@ -73,6 +73,91 @@ export function formatAiNumericDisplay(val) {
   const n = Number(val);
   if (!Number.isFinite(n) || n === 0) return '';
   return n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+}
+
+export function formatAiDecimalMoneyInput(raw) {
+  const cleaned = String(raw ?? '').replace(/[^0-9,]/g, '');
+  if (!cleaned) return '';
+  const commaIdx = cleaned.indexOf(',');
+  const intDigits = (commaIdx >= 0 ? cleaned.slice(0, commaIdx) : cleaned).replace(/^0+(?=\d)/, '');
+  const formattedInt = intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  if (commaIdx < 0) return formattedInt;
+  const decDigits = cleaned.slice(commaIdx + 1).replace(/,/g, '').slice(0, 4);
+  return `${formattedInt || '0'},${decDigits}`;
+}
+
+export function computeAiDecimalMoneyInputState(rawValue, caretPos, inputType = 'insertText') {
+  const raw = String(rawValue ?? '');
+  const pos = Math.max(0, Math.min(Number(caretPos) || 0, raw.length));
+  const before = raw.substring(0, pos);
+  let tokensBefore = before.replace(/[^0-9,]/g, '').length;
+  let next = formatAiDecimalMoneyInput(raw);
+  const deleting = String(inputType || '').startsWith('delete');
+  if (
+    deleting &&
+    tokensBefore > 0 &&
+    next.replace(/[^0-9,]/g, '') === raw.replace(/[^0-9,]/g, '') &&
+    next.split('.').length > raw.split('.').length
+  ) {
+    const chars = next.replace(/[^0-9,]/g, '').split('');
+    chars.splice(tokensBefore - 1, 1);
+    next = formatAiDecimalMoneyInput(chars.join(''));
+    tokensBefore = Math.max(0, tokensBefore - 1);
+  }
+  let caret = 0;
+  if (tokensBefore > 0) {
+    let count = 0;
+    caret = next.length;
+    for (let i = 0; i < next.length; i++) {
+      if (/[0-9,]/.test(next[i])) count += 1;
+      if (count >= tokensBefore) {
+        caret = i + 1;
+        break;
+      }
+    }
+  }
+  return { value: next, caret };
+}
+
+export function resolveAiPurchaseUnitConversion(row) {
+  if (!row) return 0;
+  const purchaseUnit = String(row.unit_name ?? row.unit ?? '').trim().toUpperCase();
+  const units = Array.isArray(row.units) ? row.units : [];
+  const activeBase = units.find((u) => u?.is_base && String(u?.unit || '').trim());
+  const baseUnit = String(activeBase?.unit || row.base_unit || '').trim().toUpperCase();
+  if (purchaseUnit && baseUnit && purchaseUnit === baseUnit) {
+    return 1;
+  }
+  if (purchaseUnit && units.length > 0) {
+    const matched = units.find((u) => String(u?.unit || '').trim().toUpperCase() === purchaseUnit);
+    const conv = parseAiNumericInput(matched?.conversion ?? matched?.conversion_qty);
+    if (conv > 0) return conv;
+  }
+  if (purchaseUnit && units.length === 0 && Array.isArray(row.unit_options)) {
+    const opt = row.unit_options.find((u) => String(u?.unit_name || '').trim().toUpperCase() === purchaseUnit);
+    const conv = Number(opt?.conversion || 0);
+    if (conv > 0) return conv;
+  }
+  const manual = parseAiNumericInput(row.unit_conversion);
+  return manual > 0 ? manual : 0;
+}
+
+export function isAiPurchaseUnitRegistered(row) {
+  if (!row) return true;
+  const purchaseUnit = String(row.unit_name ?? row.unit ?? '').trim().toUpperCase();
+  if (!purchaseUnit) return true;
+  const units = Array.isArray(row.units) ? row.units : [];
+  const activeBase = units.find((u) => u?.is_base && String(u?.unit || '').trim());
+  const baseUnit = String(activeBase?.unit || row.base_unit || '').trim().toUpperCase();
+  if (baseUnit && purchaseUnit === baseUnit) return true;
+  if (units.length > 0) {
+    const matched = units.find((u) => String(u?.unit || '').trim().toUpperCase() === purchaseUnit);
+    return parseAiNumericInput(matched?.conversion ?? matched?.conversion_qty) > 0;
+  }
+  if (Array.isArray(row.unit_options) && row.unit_options.length > 0) {
+    return row.unit_options.some((u) => String(u?.unit_name || '').trim().toUpperCase() === purchaseUnit);
+  }
+  return true;
 }
 
 export function normalizeTaxModeChoice(raw) {
@@ -535,7 +620,7 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
     ppn_amount: ppnAmount,
     extra_metadata: extraMetadata,
     items: (d?.items || []).map((it) => {
-      const convNum = parseAiNumericInput(it?.unit_conversion);
+      const convNum = resolveAiPurchaseUnitConversion(it);
       const rawUnitCost = Number(it?.effective_hpp || it?.unit_price || 0);
       const unitCost4 = Math.round(rawUnitCost * 10000) / 10000;
       const itemPayload = {
@@ -582,9 +667,7 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
         }).filter((u) => u.unit);
         if (it?.replace_units) itemPayload.replace_units = true;
       }
-      if (it?.unit_conversion_required && convNum > 0) {
-        itemPayload.unit_conversion = convNum;
-      } else if (convNum > 0 && it?.unit_conversion_custom) {
+      if (convNum > 0 && (it?.unit_conversion_required || it?.unit_conversion_custom || Math.abs(convNum - 1) > 0.0001)) {
         itemPayload.unit_conversion = convNum;
       }
       return itemPayload;
@@ -2110,6 +2193,13 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     closeAiReview(force = false) {
+      if (!force && this.comboOpen) {
+        const openAiCombos = Object.keys(this.comboOpen).filter((k) => k.startsWith('ai-unit-') && this.comboOpen[k]);
+        if (openAiCombos.length > 0) {
+          for (const k of openAiCombos) this.closeComboMenu?.(k);
+          return;
+        }
+      }
       if (!force && this.aiReviewDlg?.reopenConfirmOpen) {
         this.cancelReopenPurchase();
         return;
@@ -2237,12 +2327,17 @@ export function createReceiptCaptureMethods(deps) {
 
     onAiPpnAmountInput(val, event) {
       if (!this.aiReviewDlg?.header) return;
-      const clean = String(val ?? '').replace(/[^0-9.]/g, '');
-      if (event?.target && event.target.value !== clean) {
-        event.target.value = clean;
+      this.aiReviewDlg.header.ppn_amount_display = String(val ?? '');
+      if (typeof this.formatMoneyInput === 'function') {
+        this.formatMoneyInput(this.aiReviewDlg.header, 'ppn_amount_display', event);
+      } else {
+        const digits = String(val ?? '').replace(/[^0-9]/g, '');
+        const clean = digits ? Number(digits).toLocaleString('id-ID') : '';
+        this.aiReviewDlg.header.ppn_amount_display = clean;
+        if (event?.target && event.target.value !== clean) event.target.value = clean;
       }
+      const clean = this.aiReviewDlg.header.ppn_amount_display;
       this.aiReviewDlg.header.tax_user_edited = true;
-      this.aiReviewDlg.header.ppn_amount_display = clean;
       const num = Math.max(0, Math.round(parseAiNumericInput(clean)));
       this.aiReviewDlg.header.ppn_amount = num;
       if (num <= 0) {
@@ -2308,10 +2403,7 @@ export function createReceiptCaptureMethods(deps) {
 
     shouldShowAiPpnIncludedOverride() {
       const d = this.aiReviewDlg;
-      if (!d?.header || !(Number(d.header.ppn_amount || 0) > 0)) return false;
-      const grand = Number(d.header.grand_total || 0);
-      const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
-      return !(grand > 0) || Math.abs(itemsSub - grand) > 5;
+      return Boolean(d?.header && Number(d.header.ppn_amount || 0) > 0);
     },
 
     applyAiPaymentTerm(days, label) {
@@ -2567,6 +2659,7 @@ export function createReceiptCaptureMethods(deps) {
       }
       for (const it of items) {
         if (forceDirty) it._hppDirty = true;
+        it.unit_conversion_required = Boolean(it.product_id && !isAiPurchaseUnitRegistered(it));
         it.effective_hpp = computeAiRowEffectiveHpp(it, d.header);
       }
     },
@@ -2591,12 +2684,17 @@ export function createReceiptCaptureMethods(deps) {
 
     onAiRowLineTotalInput(row, val, event) {
       if (!row) return;
-      const clean = String(val ?? '').replace(/[^0-9.]/g, '');
-      if (event?.target && event.target.value !== clean) {
-        event.target.value = clean;
+      row.use_line_total_for_hpp = true;
+      row.line_total_display = String(val ?? '');
+      if (typeof this.formatMoneyInput === 'function') {
+        this.formatMoneyInput(row, 'line_total_display', event);
+      } else {
+        const digits = String(val ?? '').replace(/[^0-9]/g, '');
+        const clean = digits ? Number(digits).toLocaleString('id-ID') : '';
+        row.line_total_display = clean;
+        if (event?.target && event.target.value !== clean) event.target.value = clean;
       }
-      row.line_total_display = clean;
-      const total = Math.max(0, parseAiNumericInput(clean));
+      const total = Math.max(0, Math.round(parseAiNumericInput(row.line_total_display)));
       row.line_total = total;
       row.line_subtotal = total;
       if (Number(row.qty || 0) > 0) {
@@ -2628,12 +2726,21 @@ export function createReceiptCaptureMethods(deps) {
 
     onAiRowPriceInput(row, val, event) {
       if (!row) return;
-      const clean = String(val ?? '').replace(/[^0-9.,]/g, '');
-      if (event?.target && event.target.value !== clean) {
-        event.target.value = clean;
+      row.use_line_total_for_hpp = false;
+      const el = event?.target;
+      const state = computeAiDecimalMoneyInputState(val, el?.selectionStart, event?.inputType);
+      row.unit_price_display = state.value;
+      if (el) {
+        el.value = state.value;
+        if (typeof el.setSelectionRange === 'function') {
+          try {
+            el.setSelectionRange(state.caret, state.caret);
+          } catch (_) {
+            // ignore unsupported input types
+          }
+        }
       }
-      row.unit_price_display = clean;
-      row.unit_price = parseAiNumericInput(clean);
+      row.unit_price = parseAiNumericInput(state.value);
       const sub = Math.round(Math.max(0, Number(row.qty || 0) * Number(row.unit_price || 0) - Math.abs(Number(row.line_discount || 0))));
       row.line_subtotal = sub;
       row.line_total = sub;
@@ -2755,16 +2862,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     getAiRowBuyConversion(row) {
-      if (!row) return 1;
-      const inlineConv = parseAiNumericInput(row.unit_conversion);
-      if (inlineConv > 0 && (row.unit_conversion_required || row.unit_conversion_custom)) {
-        return inlineConv;
-      }
-      const curUnit = String(row.unit_name || '').trim().toUpperCase();
-      const opts = Array.isArray(row.unit_options) ? row.unit_options : [];
-      const found = opts.find((u) => u.unit_name === curUnit);
-      if (found && Number(found.conversion) > 0) return Number(found.conversion);
-      return row.unit_conversion_required ? 0 : 1;
+      return resolveAiPurchaseUnitConversion(row);
     },
 
     getAiRowBaseUnitHpp(row) {
@@ -2787,7 +2885,7 @@ export function createReceiptCaptureMethods(deps) {
       if (!(retail > 0)) return null;
       const modal = this.getAiRowUnitLiveModal(row, u);
       if (!(modal > 0)) return null;
-      return Math.round((retail - modal) * 100) / 100;
+      return Math.round(retail - modal);
     },
 
     formatAiRowConversionTeaser(row) {
@@ -2837,18 +2935,21 @@ export function createReceiptCaptureMethods(deps) {
       const unitName = String(row?.unit_name || 'PCS').trim().toUpperCase();
       const fmtCost = (v) => (typeof this.formatCostInput === 'function' ? this.formatCostInput(v) : formatAiNumericDisplay(v));
       const head = `HPP Efektif: Rp ${fmtCost(eff)} / ${unitName}`;
-      if (!row?.product_id) return head;
-      const buyConv = this.getAiRowBuyConversion(row);
-      if (!(buyConv > 0) || !(eff > 0)) return head;
-      const baseHpp = Math.round((eff / buyConv) * 10000) / 10000;
-      const prod = this.getAiRowCatalogProduct(row);
-      const catUnits = prod ? getNormalizedCatalogUnits(prod) : [];
-      if (catUnits.length === 0) return head;
-      const eqParts = catUnits
-        .filter((u) => u.unit_name !== unitName || buyConv !== 1)
-        .map((u) => `Rp ${fmtCost(Math.round(baseHpp * u.conversion_qty * 10000) / 10000)} / ${u.unit_name}`);
-      if (eqParts.length === 0) return head;
-      return `${head} (= ${eqParts.join(' · ')})`;
+      const buyConv = resolveAiPurchaseUnitConversion(row);
+      const baseUnit = typeof this.getAiRowBaseUnitName === 'function'
+        ? this.getAiRowBaseUnitName(row)
+        : String(
+          row?.units?.find((u) => u?.is_base && String(u?.unit || '').trim())?.unit
+          || this.getAiRowCatalogProduct?.(row)?.base_unit
+          || row?.base_unit
+          || row?.unit_options?.[0]?.unit_name
+          || 'PCS'
+        ).trim().toUpperCase();
+      if (buyConv > 0 && Math.abs(buyConv - 1) > 0.0001 && eff > 0 && baseUnit && baseUnit !== unitName) {
+        const baseHpp = Math.round((eff / buyConv) * 10000) / 10000;
+        return `${head} (Rp ${fmtCost(baseHpp)} / ${baseUnit})`;
+      }
+      return head;
     },
 
     getAiRowOverpricedUnits(row) {
@@ -2871,15 +2972,47 @@ export function createReceiptCaptureMethods(deps) {
       return over;
     },
 
+    aiUnitComboOptions(key, row) {
+      const seen = new Set();
+      const priority = [];
+      const addOpt = (raw, target) => {
+        const norm = String(raw || '').trim().toUpperCase();
+        if (!norm || seen.has(norm)) return;
+        seen.add(norm);
+        target.push(norm);
+      };
+      for (const u of row?.units || []) addOpt(u?.unit, priority);
+      for (const u of row?.unit_options || []) addOpt(u?.unit_name, priority);
+      const presets = [];
+      for (const u of this.storeUnits || []) addOpt(u, presets);
+      const combined = [...priority, ...presets];
+      const q = String(this.comboFilter?.[key] ?? '').trim().toLowerCase();
+      if (!q) return combined;
+      return combined.filter((opt) => opt.toLowerCase().includes(q));
+    },
+
     onAiRowUnitChange(row, unitName) {
       if (!row) return;
       const norm = String(unitName || '').trim().toUpperCase();
       row.unit_name = norm;
-      if (row.product_id && Array.isArray(row.unit_options) && row.unit_options.length > 0) {
-        row.unit_conversion_required = !row.unit_options.some((u) => u.unit_name === norm);
-      } else {
-        row.unit_conversion_required = false;
+      row.unit_conversion_required = Boolean(row.product_id && !isAiPurchaseUnitRegistered(row));
+      if (!row.unit_conversion_required) {
+        row.unit_conversion = '';
+        row.unit_conversion_custom = false;
       }
+      this.recalcAllAiRowsHpp(true);
+      this.markAiReviewDirty();
+    },
+
+    onAiItemUnitNameChange(row, u, unitName) {
+      if (!row || !u) return;
+      const norm = String(unitName || '').trim().toUpperCase();
+      u.unit = norm;
+      if (u.is_base && norm) {
+        row.base_unit = norm;
+      }
+      row._unitsEditedManual = true;
+      this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
 
@@ -2896,6 +3029,7 @@ export function createReceiptCaptureMethods(deps) {
         wholesale_price: '',
         grosir_open: false,
       });
+      this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
 
@@ -2908,6 +3042,7 @@ export function createReceiptCaptureMethods(deps) {
         row.units[0].conversion = '1';
         row.base_unit = String(row.units[0].unit || 'PCS').trim().toUpperCase();
       }
+      this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
 
@@ -2925,6 +3060,7 @@ export function createReceiptCaptureMethods(deps) {
           u.conversion = String(Math.round((orig / targetConv) * 1000) / 1000).replace('.', ',');
         }
       });
+      this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
 
