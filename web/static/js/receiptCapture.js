@@ -2588,6 +2588,7 @@ export function createReceiptCaptureMethods(deps) {
         if (event?.target && event.target.value !== clean) event.target.value = clean;
       }
       const clean = this.aiReviewDlg.header.discount_total_display;
+      this.aiReviewDlg.header.tax_user_edited = true;
       const num = Math.max(0, Math.round(parseAiNumericInput(clean)));
       this.aiReviewDlg.header.discount_total = num;
       this.recalcAllAiRowsHpp(true);
@@ -2601,6 +2602,7 @@ export function createReceiptCaptureMethods(deps) {
       const rate = parseAiNumericInput(rateStr);
       const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
       const disc = rate > 0 ? Math.round(itemsSub * (rate / 100)) : 0;
+      d.header.tax_user_edited = true;
       d.header.discount_total = disc;
       d.header.discount_total_display = disc > 0 ? formatAiNumericDisplay(disc) : '';
       this.recalcAllAiRowsHpp(true);
