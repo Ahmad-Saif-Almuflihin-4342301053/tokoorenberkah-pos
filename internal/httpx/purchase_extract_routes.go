@@ -19,6 +19,52 @@ func registerPurchaseExtractRoutes(pr chi.Router, svc *purchases.Service) {
 	pr.Post("/{id}/split-documents", handleSplitPurchaseDocuments(svc))
 	pr.Get("/{id}/merge-candidates", handleListMergeCandidates(svc))
 	pr.Post("/{id}/merge-photo-into", handleMergePurchasePhotoInto(svc))
+	pr.Get("/products/{productID}/history", handleListProductPurchaseHistory(svc))
+	pr.Patch("/{id}/items/{itemID}/meta", handleUpdatePurchaseItemMeta(svc))
+}
+
+func handleListProductPurchaseHistory(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		productID, err := db.ParseUUID(chi.URLParam(r, "productID"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID barang tidak valid.")
+			return
+		}
+		res, err := svc.ListProductPurchaseHistory(r.Context(), p.TenantID, productID)
+		if err != nil {
+			writePurchaseExtractError(w, "list_product_history_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleUpdatePurchaseItemMeta(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		itemID, err := db.ParseUUID(chi.URLParam(r, "itemID"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID baris nota tidak valid.")
+			return
+		}
+		var body purchases.UpdatePurchaseItemMetaInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+			return
+		}
+		res, err := svc.UpdatePurchaseItemMeta(r.Context(), p.TenantID, purchaseID, itemID, body)
+		if err != nil {
+			writePurchaseExtractError(w, "update_purchase_item_meta_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
 }
 
 func handleListMergeCandidates(svc *purchases.Service) http.HandlerFunc {
