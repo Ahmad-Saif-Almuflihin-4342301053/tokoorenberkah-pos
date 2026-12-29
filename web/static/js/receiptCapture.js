@@ -1974,7 +1974,8 @@ export function createReceiptCaptureMethods(deps) {
         && fresh
         && typeof this._hydrateAiReviewFromExtraction === 'function'
       ) {
-        const hydrated = this._hydrateAiReviewFromExtraction(fresh, latestExt || {});
+        const isFreshCompleted = String(fresh.status || '').toUpperCase() === 'COMPLETED';
+        const hydrated = this._hydrateAiReviewFromExtraction(fresh, latestExt || {}, { preferExtraction: !isFreshCompleted });
         this.aiReviewDlg = {
           ...hydrated,
           activeTab: ar.activeTab || 'items',
@@ -2037,7 +2038,7 @@ export function createReceiptCaptureMethods(deps) {
       }));
     },
 
-    _hydrateAiReviewFromExtraction(purchase, ext) {
+    _hydrateAiReviewFromExtraction(purchase, ext, opts = {}) {
       const result = ext?.extracted_json || ext?.result_json || ext?.result || ext?.extracted || {};
       const rawDocs = Array.isArray(ext?.documents_json)
         ? ext.documents_json
@@ -2093,10 +2094,12 @@ export function createReceiptCaptureMethods(deps) {
           note: pi?.notes || '',
         };
       });
-      const rawItems = hasSavedItems
+      const preferExtraction = Boolean(opts?.preferExtraction) && Array.isArray(result?.items) && result.items.length > 0;
+      const useSavedItems = hasSavedItems && !preferExtraction;
+      const rawItems = useSavedItems
         ? mapSavedPurchaseItems()
         : (Array.isArray(result?.items) && result.items.length > 0 ? result.items : []);
-      const backendEffectiveItems = !hasSavedItems && Array.isArray(ext?.effective_items) ? ext.effective_items : [];
+      const backendEffectiveItems = !useSavedItems && Array.isArray(ext?.effective_items) ? ext.effective_items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
         const sub = Number(it?.line_subtotal ?? it?.subtotal ?? 0);
         if (sub > 0) return sum + sub;
