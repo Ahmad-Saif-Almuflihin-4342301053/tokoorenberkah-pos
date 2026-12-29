@@ -425,6 +425,8 @@ export function createAiReviewState() {
     confirmCommitOpen: false,
     confirmExtractOpen: false,
     confirmDeletePhotoOpen: false,
+    confirmDeleteDraftOpen: false,
+    deletingDraft: false,
     reopenConfirmOpen: false,
     reopenReason: '',
     reopenSubmitting: false,
@@ -797,6 +799,7 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
             unit: uName,
             conversion: Math.round(uConv * 1000) / 1000,
             retail_price: uRetail,
+            is_base: Boolean(u?.is_base),
           };
           if (wsMin > 0) mapped.wholesale_min_qty = Math.round(wsMin * 1000) / 1000;
           if (wsPrice > 0) mapped.wholesale_price = wsPrice;
@@ -1946,30 +1949,32 @@ export function createReceiptCaptureMethods(deps) {
           value: value == null ? '' : String(value),
         }));
 
-      const rawItems = Array.isArray(result?.items) && result.items.length > 0
-        ? result.items
-        : (Array.isArray(purchase?.items) ? purchase.items.map((pi) => {
-            const rawLabel = String(
-              pi?.raw_name || pi?.raw_item_name || pi?.item_name || pi?.product_name || pi?.name || ''
-            ).trim();
-            const sub = Number(pi?.subtotal ?? pi?.line_subtotal ?? 0);
-            return {
-              product_id: pi?.product_id || '',
-              matched_product_name: pi?.product_name || '',
-              raw_name: rawLabel,
-              raw_item_name: String(pi?.raw_item_name || rawLabel).trim(),
-              item_name: String(pi?.item_name || '').trim(),
-              product_name: String(pi?.product_name || '').trim(),
-              unit_name: pi?.unit_name || 'PCS',
-              qty: Number(pi?.qty || 0),
-              unit_price: Number(pi?.unit_cost ?? pi?.unit_price ?? 0),
-              line_subtotal: sub,
-              subtotal: sub,
-              line_discount: 0,
-              note: pi?.notes || '',
-            };
-          }) : []);
-      const backendEffectiveItems = Array.isArray(ext?.effective_items) ? ext.effective_items : [];
+      const hasSavedItems = Array.isArray(purchase?.items) && purchase.items.length > 0;
+      const mapSavedPurchaseItems = () => (purchase.items || []).map((pi) => {
+        const rawLabel = String(
+          pi?.raw_name || pi?.raw_item_name || pi?.item_name || pi?.product_name || pi?.name || ''
+        ).trim();
+        const sub = Number(pi?.subtotal ?? pi?.line_subtotal ?? 0);
+        return {
+          product_id: pi?.product_id || '',
+          matched_product_name: pi?.product_name || '',
+          raw_name: rawLabel,
+          raw_item_name: String(pi?.raw_item_name || rawLabel).trim(),
+          item_name: String(pi?.item_name || '').trim(),
+          product_name: String(pi?.product_name || '').trim(),
+          unit_name: pi?.unit_name || 'PCS',
+          qty: Number(pi?.qty || 0),
+          unit_price: Number(pi?.unit_cost ?? pi?.unit_price ?? 0),
+          line_subtotal: sub,
+          subtotal: sub,
+          line_discount: 0,
+          note: pi?.notes || '',
+        };
+      });
+      const rawItems = hasSavedItems
+        ? mapSavedPurchaseItems()
+        : (Array.isArray(result?.items) && result.items.length > 0 ? result.items : []);
+      const backendEffectiveItems = !hasSavedItems && Array.isArray(ext?.effective_items) ? ext.effective_items : [];
       const subtotalRef = rawItems.reduce((sum, it) => {
         const sub = Number(it?.line_subtotal ?? it?.subtotal ?? 0);
         if (sub > 0) return sum + sub;
@@ -2008,8 +2013,12 @@ export function createReceiptCaptureMethods(deps) {
           ? result.notes
           : [];
 
-      const purchaseDate = normalizeIsoDate(result?.purchase_date || result?.date || purchase?.purchase_date) || toLocalDateKey(new Date());
-      const rawDue = String(result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || purchase?.due_date || '').trim();
+      const purchaseDate = hasSavedItems
+        ? (normalizeIsoDate(purchase?.purchase_date || result?.purchase_date || result?.date) || toLocalDateKey(new Date()))
+        : (normalizeIsoDate(result?.purchase_date || result?.date || purchase?.purchase_date) || toLocalDateKey(new Date()));
+      const rawDue = hasSavedItems
+        ? String(purchase?.due_date || result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || '').trim()
+        : String(result?.due_date || extraMetaObj.due_date || extraMetaObj.jatuh_tempo || purchase?.due_date || '').trim();
       const rawTerm = String(extraMetaObj.payment_term || extraMetaObj.term || extraMetaObj.top || (!normalizeIsoDate(rawDue) ? rawDue : '')).trim();
       const dueDate = normalizeIsoDate(rawDue);
       const purchaseMeta = purchase?.extra_metadata && typeof purchase.extra_metadata === 'object'
@@ -2027,7 +2036,9 @@ export function createReceiptCaptureMethods(deps) {
         0,
         Number(hasPurchaseMetaPpn ? purchaseMeta.ppn_amount : (ext?.ppn_amount ?? result?.ppn_amount ?? 0))
       );
-      const grandTotal = Number(ext?.grand_total ?? result?.grand_total ?? 0) || Number(purchase?.total_amount ?? 0);
+      const grandTotal = hasSavedItems && Number(purchase?.total_amount ?? 0) > 0
+        ? Number(purchase.total_amount)
+        : (Number(ext?.grand_total ?? result?.grand_total ?? 0) || Number(purchase?.total_amount ?? 0));
       const ppnIncludedOverride = rawTaxMode === 'INCLUDED';
       const taxMode = ppnAmount > 0
         ? deriveAiTaxMode(subtotalRef, grandTotal, ppnAmount, ppnIncludedOverride)
@@ -2042,9 +2053,13 @@ export function createReceiptCaptureMethods(deps) {
         supplier_picker_open: false,
         supplier_highlight_idx: -1,
         supplier_creating: false,
-        invoice_no: result?.invoice_number || result?.invoice_no || purchase?.invoice_no || '',
+        invoice_no: hasSavedItems
+          ? (purchase?.invoice_no || result?.invoice_number || result?.invoice_no || '')
+          : (result?.invoice_number || result?.invoice_no || purchase?.invoice_no || ''),
         purchase_date: purchaseDate,
-        sales_name: result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.penjual || extraMetaObj.sales || '',
+        sales_name: hasSavedItems
+          ? (purchase?.sales_name || result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.penjual || extraMetaObj.sales || '')
+          : (result?.sales_name || extraMetaObj.sales_name || extraMetaObj.salesman || extraMetaObj.penjual || extraMetaObj.sales || ''),
         payment_term: rawTerm,
         due_date: dueDate,
         po_no: result?.po_no || extraMetaObj.po_no || extraMetaObj.nomor_po || '',
@@ -2250,20 +2265,59 @@ export function createReceiptCaptureMethods(deps) {
       return this.triggerPurchaseAiExtract(d.purchaseId);
     },
 
+    async _ensureAiReviewPurchaseCreated() {
+      const d = this.aiReviewDlg;
+      if (!d) return '';
+      if (d.purchaseId) return d.purchaseId;
+      if (this.dataSource !== 'api') {
+        const localId = `local-pur-${Date.now()}`;
+        d.purchaseId = localId;
+        this._upsertPurchaseLocal?.({
+          id: localId,
+          supplier_id: d.header?.supplier_id || '',
+          invoice_no: String(d.header?.invoice_no || '').trim(),
+          purchase_date: normalizeIsoDate(d.header?.purchase_date) || toLocalDateKey(new Date()),
+          payment_status: d.paymentStatus || 'UNKNOWN',
+          expense_category: 'BARANG',
+          affect_stock: String(d.intentMode || 'NEW').toUpperCase() === 'NEW',
+          status: 'DRAFT',
+          photos: [],
+          items: [],
+          total_amount: 0,
+        });
+        return localId;
+      }
+      const created = await apiClient.createPurchase({
+        supplier_id: d.header?.supplier_id || null,
+        invoice_no: String(d.header?.invoice_no || '').trim(),
+        purchase_date: normalizeIsoDate(d.header?.purchase_date) || toLocalDateKey(new Date()),
+        payment_status: d.paymentStatus || 'UNKNOWN',
+        expense_category: 'BARANG',
+        affect_stock: String(d.intentMode || 'NEW').toUpperCase() === 'NEW',
+        items: [],
+      });
+      if (!created?.id) throw new Error('Gagal membuat draft nota.');
+      d.purchaseId = created.id;
+      this._upsertPurchaseLocal?.(created);
+      return created.id;
+    },
+
     async addPhotosToAiReview(files) {
       const d = this.aiReviewDlg;
-      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || d.uploadingPhoto) return;
+      if (!d || this.isOlahNotaReadOnly || d.uploadingPhoto) return;
       const list = Array.from(files || []).filter(Boolean);
       if (list.length === 0) return;
       d.uploadingPhoto = true;
       d.error = '';
       try {
+        const purchaseId = d.purchaseId || (typeof this._ensureAiReviewPurchaseCreated === 'function' ? await this._ensureAiReviewPurchaseCreated() : '');
+        if (!purchaseId) return;
         for (const file of list) {
-          const compressed = await compressReceiptImageToWebp(file);
           if (this.dataSource === 'api' && typeof apiClient.addPurchasePhoto === 'function') {
+            const { blob, filename } = await this._prepareReceiptUploadBlob(file);
             const fd = new FormData();
-            fd.append('photo', compressed, compressed.name || 'nota.webp');
-            const res = await apiClient.addPurchasePhoto(d.purchaseId, fd);
+            fd.append('file', blob, filename);
+            const res = await apiClient.addPurchasePhoto(purchaseId, fd);
             const photo = res?.photo || res;
             if (photo && photo.photo_url) {
               d.photos = [...(d.photos || []), photo];
@@ -2272,10 +2326,13 @@ export function createReceiptCaptureMethods(deps) {
             }
           }
         }
-        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        const p = (this.purchases || []).find((row) => row && row.id === purchaseId);
         if (p) {
           p.photos = [...(d.photos || [])];
           p.photo_count = d.photos.length;
+          if (!p.receipt_photo_url && d.photos[0]?.photo_url) {
+            p.receipt_photo_url = d.photos[0].photo_url;
+          }
         }
         this.pushToast('Foto nota ditambahkan');
       } catch (err) {
@@ -2307,8 +2364,12 @@ export function createReceiptCaptureMethods(deps) {
       d.deletingPhoto = true;
       d.error = '';
       try {
-        if (this.dataSource === 'api' && photo.id && typeof apiClient.deletePurchasePhoto === 'function') {
-          await apiClient.deletePurchasePhoto(d.purchaseId, photo.id);
+        if (this.dataSource === 'api') {
+          if (photo.id && typeof apiClient.deletePurchasePhoto === 'function') {
+            await apiClient.deletePurchasePhoto(d.purchaseId, photo.id);
+          } else if (!photo.id && typeof apiClient.updatePurchase === 'function') {
+            await apiClient.updatePurchase(d.purchaseId, { receipt_photo_url: '' });
+          }
         }
         const nextPhotos = (d.photos || []).filter((_, i) => i !== idx);
         d.photos = nextPhotos;
@@ -2319,12 +2380,53 @@ export function createReceiptCaptureMethods(deps) {
         if (p) {
           p.photos = [...nextPhotos];
           p.photo_count = nextPhotos.length;
+          p.receipt_photo_url = nextPhotos[0]?.photo_url || '';
         }
         this.pushToast('Foto nota dihapus');
       } catch (err) {
         d.error = err?.message || 'Gagal menghapus foto nota.';
       } finally {
         d.deletingPhoto = false;
+      }
+    },
+
+    requestDeleteAiReviewDraft() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || d.deletingDraft) return;
+      d.headerMenuOpen = false;
+      d.confirmCommitOpen = false;
+      d.confirmDiscardOpen = false;
+      d.confirmDeleteDraftOpen = true;
+    },
+
+    cancelDeleteAiReviewDraft() {
+      if (this.aiReviewDlg) this.aiReviewDlg.confirmDeleteDraftOpen = false;
+    },
+
+    async confirmDeleteAiReviewDraft() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || this.isOlahNotaReadOnly || d.deletingDraft) return;
+      const targetId = d.purchaseId;
+      d.deletingDraft = true;
+      d.error = '';
+      try {
+        if (this.dataSource === 'api' && typeof apiClient.deletePurchase === 'function') {
+          await apiClient.deletePurchase(targetId);
+        }
+        this.purchases = (this.purchases || []).filter((p) => p && String(p.id) !== String(targetId));
+        if (this.aiExtractionsByPurchaseId && this.aiExtractionsByPurchaseId[targetId]) {
+          const nextExt = { ...this.aiExtractionsByPurchaseId };
+          delete nextExt[targetId];
+          this.aiExtractionsByPurchaseId = nextExt;
+        }
+        d.dirty = false;
+        d.confirmDeleteDraftOpen = false;
+        this.closeAiReview(true);
+        this.pushToast('Draft nota dihapus');
+      } catch (err) {
+        d.error = err?.message || 'Gagal menghapus draft nota.';
+      } finally {
+        if (this.aiReviewDlg) this.aiReviewDlg.deletingDraft = false;
       }
     },
 
@@ -2412,11 +2514,19 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     openManualOlahNota() {
+      const base = createAiReviewState();
       this.aiReviewDlg = {
-        ...createAiReviewState(),
+        ...base,
         open: true,
         activeTab: 'info',
         purchaseStatus: 'DRAFT',
+        intentMode: 'NEW',
+        affectStock: true,
+        updateHppMaster: true,
+        header: {
+          ...base.header,
+          purchase_date: toLocalDateKey(new Date()),
+        },
       };
       this.openDialog('aiReviewDialog');
     },
@@ -2512,6 +2622,10 @@ export function createReceiptCaptureMethods(deps) {
       }
       if (!force && this.aiReviewDlg?.reopenConfirmOpen) {
         this.cancelReopenPurchase();
+        return;
+      }
+      if (!force && this.aiReviewDlg?.confirmDeleteDraftOpen) {
+        this.cancelDeleteAiReviewDraft();
         return;
       }
       if (!force && this.aiReviewDlg?.dirty && !this.aiReviewDlg?.committing) {
@@ -3579,6 +3693,7 @@ export function createReceiptCaptureMethods(deps) {
 
     removeAiItemUnitRow(row, idx) {
       if (!row || !Array.isArray(row.units) || row.units.length <= 1) return;
+      if (row.product_id && row.units[idx]?.is_base) return;
       const wasBase = Boolean(row.units[idx]?.is_base);
       row.units.splice(idx, 1);
       if (wasBase && row.units.length > 0) {
@@ -3586,12 +3701,15 @@ export function createReceiptCaptureMethods(deps) {
         row.units[0].conversion = '1';
         row.base_unit = String(row.units[0].unit || 'PCS').trim().toUpperCase();
       }
+      row.replace_units = true;
+      row._unitsEditedManual = true;
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
 
     setAiItemBaseUnit(row, idx) {
       if (!row || !Array.isArray(row.units) || idx < 0 || idx >= row.units.length) return;
+      if (row.product_id) return;
       const targetConv = parseAiNumericInput(row.units[idx]?.conversion) || 1;
       row.units.forEach((u, i) => {
         const isBase = i === idx;
@@ -3604,6 +3722,7 @@ export function createReceiptCaptureMethods(deps) {
           u.conversion = String(Math.round((orig / targetConv) * 1000) / 1000).replace('.', ',');
         }
       });
+      row._unitsEditedManual = true;
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
     },
@@ -3649,7 +3768,7 @@ export function createReceiptCaptureMethods(deps) {
 
     async submitAiReviewCommit({ continueNext = false } = {}) {
       const d = this.aiReviewDlg;
-      if (!d || !d.purchaseId || d.committing) return;
+      if (!d || d.committing) return;
       d.confirmCommitOpen = false;
       d.error = '';
       const invalid = this.validateAiReview();
@@ -3670,17 +3789,19 @@ export function createReceiptCaptureMethods(deps) {
       const nextSibling = continueNext ? this.olahNotaNextSibling : null;
       d.committing = true;
       try {
+        const purchaseId = d.purchaseId || (typeof this._ensureAiReviewPurchaseCreated === 'function' ? await this._ensureAiReviewPurchaseCreated() : '');
+        if (!purchaseId) return;
         const payload = buildAiCommitPayload(d, toLocalDateKey(new Date()));
-        const res = await apiClient.commitPurchase(d.purchaseId, payload);
+        const res = await apiClient.commitPurchase(purchaseId, payload);
         if (res?.purchase) this._upsertPurchaseLocal(res.purchase);
         this.aiExtractionsByPurchaseId = {
           ...(this.aiExtractionsByPurchaseId || {}),
-          [d.purchaseId]: {
-            ...(this.aiExtractionsByPurchaseId?.[d.purchaseId] || {}),
+          [purchaseId]: {
+            ...(this.aiExtractionsByPurchaseId?.[purchaseId] || {}),
             status: 'COMMITTED',
           },
         };
-        const p = (this.purchases || []).find((row) => row && row.id === d.purchaseId);
+        const p = (this.purchases || []).find((row) => row && row.id === purchaseId);
         if (p) {
           p.extraction_status = 'COMMITTED';
           p.status = 'COMPLETED';

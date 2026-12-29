@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261228f">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261228h">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261228f"></script>
+  <script type="module" src="./static/js/app.js?v=20261228h"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7240,8 +7240,42 @@
                 class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
                 <span>Baca Ulang Nota</span>
               </button>
+              <button
+                type="button"
+                x-show="!isOlahNotaReadOnly && aiReviewDlg.purchaseId"
+                @click="requestDeleteAiReviewDraft()"
+                :disabled="aiReviewDlg.deletingDraft"
+                class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--status-unpaid)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+                <span>Hapus Draft Nota</span>
+              </button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Konfirmasi Hapus Draft Nota (Inline, tanpa native confirm) -->
+      <div
+        x-show="aiReviewDlg.confirmDeleteDraftOpen"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 text-xs text-[var(--text-primary)]">
+        <p class="leading-relaxed text-[var(--text-body)]">
+          Hapus draft nota ini permanen? Foto dan hasil baca AI di draft ini ikut terhapus.
+        </p>
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            @click="cancelDeleteAiReviewDraft()"
+            :disabled="aiReviewDlg.deletingDraft"
+            class="min-h-[36px] rounded-full border border-[var(--border-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+            Batal
+          </button>
+          <button
+            type="button"
+            @click="confirmDeleteAiReviewDraft()"
+            :disabled="aiReviewDlg.deletingDraft"
+            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700 disabled:pointer-events-none disabled:opacity-50">
+            <span x-show="aiReviewDlg.deletingDraft" class="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+            <span x-text="aiReviewDlg.deletingDraft ? 'Menghapus...' : 'Ya, Hapus Draft'"></span>
+          </button>
         </div>
       </div>
 
@@ -7765,7 +7799,7 @@
                                   <div class="grid grid-cols-12 items-end gap-2">
                                     <div class="col-span-2 pb-2">
                                       <label class="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                                        <input type="radio" :name="'ai-base-' + row._key" :checked="u.is_base" :disabled="isOlahNotaReadOnly" @change="setAiItemBaseUnit(row, ui)" class="h-4 w-4 accent-[#163300]">
+                                        <input type="radio" :name="'ai-base-' + row._key" :checked="u.is_base" :disabled="isOlahNotaReadOnly || Boolean(row.product_id)" @change="setAiItemBaseUnit(row, ui)" class="h-4 w-4 accent-[#163300] disabled:opacity-50">
                                         <span>Dasar</span>
                                       </label>
                                     </div>
@@ -7808,7 +7842,7 @@
                                     </div>
                                     <div class="flex items-center gap-3">
                                       <button type="button" x-show="!isOlahNotaReadOnly" @click="u.grosir_open = !u.grosir_open" class="font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]" x-text="u.grosir_open ? 'Tutup Grosir' : '+ Grosir'"></button>
-                                      <button type="button" x-show="!isOlahNotaReadOnly && row.units.length > 1" @click="removeAiItemUnitRow(row, ui)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
+                                      <button type="button" x-show="!isOlahNotaReadOnly && row.units.length > 1 && !(row.product_id && u.is_base)" @click="removeAiItemUnitRow(row, ui)" class="font-semibold text-[var(--status-unpaid)]">Hapus</button>
                                     </div>
                                   </div>
                                   <div x-show="u.grosir_open" class="grid grid-cols-2 gap-2 pt-1">

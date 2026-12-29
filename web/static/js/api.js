@@ -290,6 +290,10 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deletePurchase: (purchaseId) =>
+    requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}`, {
+      method: 'DELETE',
+    }),
   addPurchasePhoto: (purchaseId, formData) =>
     requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos`, {
       method: 'POST',

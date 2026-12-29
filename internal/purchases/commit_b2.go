@@ -591,6 +591,12 @@ func applyCommittedProductEffectsTx(
 	it preparedCommitItem,
 	stats *commitItemStats,
 ) (pgtype.UUID, error) {
+	if !shouldMutateStock {
+		if err := applyCommittedAliasTx(ctx, tx, tenantID, cur.supplierID, actorID, it, stats); err != nil {
+			return pgtype.UUID{}, err
+		}
+		return pgtype.UUID{}, nil
+	}
 	if !isNewlyCreated {
 		if err := enrichExistingProductOnCommitTx(ctx, tx, tenantID, actorID, prod, it, invoiceLabel); err != nil {
 			return pgtype.UUID{}, err
