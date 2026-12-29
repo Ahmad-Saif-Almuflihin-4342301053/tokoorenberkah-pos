@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229g';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229h';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261229g';
+} from './receiptCapture.js?v=20261229h';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -9241,7 +9241,7 @@ export function createPosApp() {
       try {
         const [supRes, purRes] = await Promise.all([
           fetch('/api/v1/suppliers', { credentials: 'same-origin' }),
-          fetch('/api/v1/purchases', { credentials: 'same-origin' }),
+          fetch('/api/v1/purchases?limit=500', { credentials: 'same-origin' }),
         ]);
         const supData = await this._parseApiJson(supRes, 'Gagal memuat daftar supplier.');
         const purData = await this._parseApiJson(purRes, 'Gagal memuat daftar faktur kulakan.');
