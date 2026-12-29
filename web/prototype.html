@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229f">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229g">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229f"></script>
+  <script type="module" src="./static/js/app.js?v=20261229g"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7140,7 +7140,7 @@
         <div class="grid grid-cols-2 gap-3 max-w-md">
           <div class="space-y-1">
             <p class="text-[11px] font-semibold text-[var(--text-muted)]">Foto ini (<span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeConfirmTarget?.doc_type_to_set || aiReviewDlg.mergeDocKind)"></span>)</p>
-            <div class="h-24 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
+            <div class="h-32 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
               <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
                 <img :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url" alt="Foto sumber" class="h-full w-full object-contain" />
               </template>
@@ -7150,7 +7150,7 @@
             <p class="text-[11px] font-semibold text-[var(--text-muted)] truncate">
               Nota tujuan: <span x-text="aiReviewDlg.mergeConfirmTarget?.invoice_no || aiReviewDlg.mergeConfirmTarget?.supplier_name || 'Tanpa nomor'"></span>
             </p>
-            <div class="h-24 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
+            <div class="h-32 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
               <template x-if="aiReviewDlg.mergeConfirmTarget?.photo_url">
                 <img :src="aiReviewDlg.mergeConfirmTarget.photo_url" alt="Foto nota tujuan" class="h-full w-full object-contain" />
               </template>
@@ -7562,66 +7562,64 @@
               class="flex-1 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
               <!-- TAB 1: BARANG (DEFAULT) -->
               <div x-show="aiReviewDlg.activeTab === 'items'" class="space-y-3 p-3 sm:p-4">
-                <!-- Sinyal Cek Ringkas (tanpa bahasa teknis) -->
-                <template x-if="aiReviewDlg.hardFlags.length > 0">
+                <!-- Sinyal Cek Ringkas (tanpa bahasa teknis; anti-duplikasi dengan panel gabung foto) -->
+                <template x-if="visibleAiHardFlags().length > 0">
                   <div class="border-l-2 border-amber-500 pl-3 text-xs text-amber-800 dark:text-amber-300">
                     <ul class="space-y-0.5">
-                      <template x-for="(fl, fi) in aiReviewDlg.hardFlags" :key="fi">
+                      <template x-for="(fl, fi) in visibleAiHardFlags()" :key="fi">
                         <li x-text="formatAiHardFlagLabel(fl)"></li>
                       </template>
                     </ul>
                   </div>
                 </template>
 
-                <!-- Saran Gabung Foto ke Nota Utama (Open Canvas, Issue #148) -->
+                <!-- Saran Gabung Foto ke Nota Utama (Open Canvas Ringkas 1 Baris, Issue #150) -->
                 <template x-if="!isOlahNotaReadOnly && aiReviewDlg.mergeIsNonStandalone && aiReviewDlg.photos.length > 0">
                   <div class="border-l-2 border-amber-500 pl-3 py-1 space-y-2 text-xs" data-clarity-mask="true">
                     <p class="font-semibold text-[var(--text-primary)]">
-                      Foto ini terbaca sebagai <span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeDocKind)"></span> — sebaiknya digabung ke nota utamanya.
+                      Foto ini terbaca sebagai <span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeDocKind)"></span> (bukan faktur beli).
                     </p>
                     <p x-show="aiReviewDlg.mergeCandidatesLoading" class="text-[var(--text-muted)]">Mencari nota pasangan...</p>
                     <template x-if="!aiReviewDlg.mergeCandidatesLoading && aiReviewDlg.mergeCandidates.length > 0">
                       <div class="space-y-2 divide-y divide-[var(--border-subtle)]">
-                        <template x-for="cand in aiReviewDlg.mergeCandidates" :key="cand.id">
-                          <div class="flex items-start gap-2.5 pt-2 first:pt-0">
+                        <template x-for="(cand, ci) in (aiReviewDlg.mergeShowAllCandidates ? aiReviewDlg.mergeCandidates : aiReviewDlg.mergeCandidates.slice(0, 1))" :key="cand.id">
+                          <div class="flex items-center gap-2 pt-2 first:pt-0">
                             <template x-if="cand.photo_url">
-                              <img :src="cand.photo_url" alt="" class="h-11 w-11 shrink-0 rounded-lg object-cover bg-[var(--canvas-subtle)]" />
+                              <img :src="cand.photo_url" alt="" class="h-10 w-10 shrink-0 rounded-lg object-cover bg-[var(--canvas-subtle)]" />
                             </template>
-                            <div class="min-w-0 flex-1 space-y-0.5">
+                            <div class="min-w-0 flex-1">
                               <p class="font-semibold text-[var(--text-primary)] truncate">
                                 <span x-text="cand.invoice_no || 'Tanpa nomor'"></span>
-                                <span class="font-normal text-[var(--text-muted)]" x-text="cand.supplier_name ? ' · ' + cand.supplier_name : ''"></span>
+                                <span class="font-normal text-[var(--text-muted)] tabular-nums" x-text="' · ' + (cand.total_amount > 0 ? formatRp(cand.total_amount) : 'Rp 0')"></span>
                               </p>
-                              <p class="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                                <span x-text="cand.total_amount > 0 ? formatRp(cand.total_amount) : 'Rp 0'"></span>
-                                · <span x-text="formatIndonesianDateShort(cand.purchase_date)"></span>
-                                · <span x-text="(cand.photo_count || 0) + ' foto'"></span>
-                                <span x-show="cand.status === 'COMPLETED'"> · Sudah final</span>
-                              </p>
-                              <p class="text-[11px] text-amber-800 dark:text-amber-300" x-show="cand.reasons && cand.reasons.length > 0" x-text="'Cocok karena: ' + cand.reasons.join(', ')"></p>
-                              <div class="pt-1">
-                                <button
-                                  type="button"
-                                  @click="requestMergePhotoInto(cand)"
-                                  :disabled="aiReviewDlg.mergingPhoto"
-                                  class="inline-flex min-h-[32px] items-center rounded-full bg-[#163300] px-3 text-[11px] font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50">
-                                  Gabungkan Foto ke Nota Ini
-                                </button>
-                              </div>
+                              <p class="text-[11px] text-[var(--text-secondary)] truncate" x-text="(cand.reasons && cand.reasons.length > 0 ? cand.reasons.slice(0, 2).join(', ') : formatIndonesianDateShort(cand.purchase_date))"></p>
                             </div>
+                            <button
+                              type="button"
+                              @click="requestMergePhotoInto(cand)"
+                              :disabled="aiReviewDlg.mergingPhoto"
+                              class="inline-flex min-h-[32px] shrink-0 items-center rounded-full bg-[#163300] px-3 text-[11px] font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50">
+                              Gabungkan
+                            </button>
                           </div>
                         </template>
                       </div>
                     </template>
                     <p x-show="!aiReviewDlg.mergeCandidatesLoading && aiReviewDlg.mergeCandidates.length === 0" class="text-[11px] text-[var(--text-muted)]">
-                      Belum ditemukan nota pasangan otomatis. Kamu bisa pilih nota tujuan secara manual.
+                      Belum ditemukan nota pasangan otomatis.
                     </p>
-                    <div class="pt-0.5">
+                    <div class="flex flex-wrap items-center gap-3 text-[11px]">
+                      <button
+                        type="button"
+                        x-show="aiReviewDlg.mergeCandidates.length > 1"
+                        @click="aiReviewDlg.mergeShowAllCandidates = !aiReviewDlg.mergeShowAllCandidates"
+                        class="font-semibold text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+                        x-text="aiReviewDlg.mergeShowAllCandidates ? 'Sembunyikan pilihan lain' : 'Lihat ' + (aiReviewDlg.mergeCandidates.length - 1) + ' saran lain'"></button>
                       <button
                         type="button"
                         @click="toggleMergeSearchPanel()"
-                        class="text-[11px] font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
-                        x-text="aiReviewDlg.mergeSearchOpen ? 'Tutup pencarian manual' : 'Tidak cocok? Pilih Nota Tujuan Lain'"></button>
+                        class="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+                        x-text="aiReviewDlg.mergeSearchOpen ? 'Tutup pencarian' : 'Pilih nota lain'"></button>
                     </div>
                     <div x-show="aiReviewDlg.mergeSearchOpen" class="space-y-2 pt-1">
                       <input

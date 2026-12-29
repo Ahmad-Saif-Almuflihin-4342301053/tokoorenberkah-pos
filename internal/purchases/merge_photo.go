@@ -91,19 +91,59 @@ func normalizeMergeDocType(raw, fallback string) string {
 	return DocTypeLanjutan
 }
 
+func normalizeMediaURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "data:") {
+		return s
+	}
+	if strings.HasPrefix(s, "tenants/") || strings.HasPrefix(s, "receipts/") {
+		return "/media/" + s
+	}
+	return "/" + s
+}
+
+func hasNonYearThreeDigitRun(tok string) bool {
+	runs := strings.FieldsFunc(tok, func(r rune) bool { return !unicode.IsDigit(r) })
+	for _, r := range runs {
+		if len(r) >= 3 && r != "2024" && r != "2025" && r != "2026" && r != "2027" && r != "2028" {
+			return true
+		}
+	}
+	return false
+}
+
 func detectNonStandaloneDocKind(hardFlags, photoDocTypes []string, itemCount, totalAmount int64) string {
 	for _, fl := range hardFlags {
 		if strings.HasPrefix(fl, "dokumen_non_standar:") {
 			k := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(fl, "dokumen_non_standar:")))
 			if validMergeDocTypes[k] {
+				if k == DocTypeSuratJalan && totalAmount > 0 && itemCount > 0 {
+					continue
+				}
 				return k
 			}
 		}
 	}
-	for _, dt := range photoDocTypes {
-		k := strings.ToUpper(strings.TrimSpace(dt))
-		if validMergeDocTypes[k] {
-			return k
+	// Only treat photo doc_types as non-standalone when ALL photos are supporting docs
+	// (never when a supporting doc is already attached alongside an AUTO/FAKTUR page!).
+	if len(photoDocTypes) > 0 && !(totalAmount > 0 && itemCount > 0) {
+		allSupporting := true
+		firstKind := ""
+		for _, dt := range photoDocTypes {
+			k := strings.ToUpper(strings.TrimSpace(dt))
+			if !validMergeDocTypes[k] {
+				allSupporting = false
+				break
+			}
+			if firstKind == "" {
+				firstKind = k
+			}
+		}
+		if allSupporting && firstKind != "" {
+			return firstKind
 		}
 	}
 	hasEmptyItemsFlag := false
@@ -133,13 +173,9 @@ func invoiceMatchTokens(invoiceNo string) []string {
 		if tok == "2024" || tok == "2025" || tok == "2026" || tok == "2027" || tok == "2028" {
 			return
 		}
-		digits := 0
-		for _, r := range tok {
-			if unicode.IsDigit(r) {
-				digits++
-			}
-		}
-		if digits < 3 {
+		// Reject pure MM/YY or YY/MM date-like pairs (e.g. "11/26", "09/26")
+		// by requiring at least one non-year numeric run with >= 3 digits.
+		if !hasNonYearThreeDigitRun(tok) {
 			return
 		}
 		seen[tok] = struct{}{}
@@ -433,7 +469,7 @@ func (s *Service) ListMergeCandidates(
 			    COALESCE(s.name, ''), p.invoice_no, p.purchase_date,
 			    p.status, p.payment_status, p.total_amount,
 			    (SELECT COUNT(*) FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id),
-			    COALESCE(NULLIF(p.receipt_photo_url, ''), (SELECT ph.photo_url FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id ORDER BY ph.page_order ASC LIMIT 1), ''),
+			    COALESCE((SELECT ph.photo_url FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id ORDER BY ph.page_order ASC LIMIT 1), NULLIF(p.receipt_photo_url, ''), ''),
 			    (SELECT COUNT(*) FROM purchase_items pi WHERE pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id),
 			    COALESCE(pe.extracted_json, '{}'::jsonb),
 			    COALESCE(pe.hard_flags, '[]'::jsonb),
@@ -467,7 +503,7 @@ func (s *Service) ListMergeCandidates(
 			    COALESCE(s.name, ''), p.invoice_no, p.purchase_date,
 			    p.status, p.payment_status, p.total_amount,
 			    (SELECT COUNT(*) FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id),
-			    COALESCE(NULLIF(p.receipt_photo_url, ''), (SELECT ph.photo_url FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id ORDER BY ph.page_order ASC LIMIT 1), ''),
+			    COALESCE((SELECT ph.photo_url FROM purchase_photos ph WHERE ph.tenant_id = p.tenant_id AND ph.purchase_id = p.id ORDER BY ph.page_order ASC LIMIT 1), NULLIF(p.receipt_photo_url, ''), ''),
 			    (SELECT COUNT(*) FROM purchase_items pi WHERE pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id),
 			    COALESCE(pe.extracted_json, '{}'::jsonb),
 			    COALESCE(pe.hard_flags, '[]'::jsonb),
@@ -535,8 +571,14 @@ func (s *Service) ListMergeCandidates(
 			cItemCount = cSavedItems
 		}
 
-		// In automatic mode, never suggest another non-standard/empty-item draft as target.
+		// In automatic mode, never suggest 0-photo ghost rows or other non-standard/empty drafts.
 		if qTrim == "" {
+			if cPhotoCount <= 0 {
+				continue
+			}
+			if cTotal <= 0 && !(docTypeToSet == DocTypeLanjutan && cItemCount > 0) {
+				continue
+			}
 			otherKind := detectNonStandaloneDocKind(cFlags, nil, int64(cItemCount), cTotal)
 			if otherKind == DocTypeSuratJalan || otherKind == DocTypePelunasan || otherKind == DocTypeRetur || otherKind == DocTypeLanjutan {
 				continue
@@ -547,6 +589,19 @@ func (s *Service) ListMergeCandidates(
 			src, cID, cParentID, cSupplierID, cSupplier,
 			cInvoiceNo, cDate, cTotal, cItemNames, cItemCount,
 		)
+		// Never suggest a different known supplier unless there is a real core code or item match.
+		if qTrim == "" && src.supplierID.Valid && cSupplierID.Valid && src.supplierID != cSupplierID {
+			hasStrongMatch := false
+			for _, rs := range reasons {
+				if strings.HasPrefix(rs, "kode ") || strings.HasPrefix(rs, "barang ") {
+					hasStrongMatch = true
+					break
+				}
+			}
+			if !hasStrongMatch {
+				continue
+			}
+		}
 		if qTrim == "" && score < 25 {
 			continue
 		}
@@ -563,7 +618,7 @@ func (s *Service) ListMergeCandidates(
 			PaymentStatus: cPayStatus,
 			TotalAmount:   cTotal,
 			PhotoCount:    cPhotoCount,
-			PhotoURL:      cPhotoURL,
+			PhotoURL:      normalizeMediaURL(cPhotoURL),
 			DocTypeToSet:  docTypeToSet,
 			Score:         score,
 			Reasons:       reasons,

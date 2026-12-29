@@ -117,6 +117,73 @@ func TestMergeCandidatesAndPhotoMove(t *testing.T) {
 		`{"items":[]}`, `["item_kosong"]`,
 	)
 
+	t.Run("rejects false positives: attached SJ on invoice, MM/YY token, 0-photo ghost & normalizes /media/ thumbnail", func(t *testing.T) {
+		supB, err := svc.CreateSupplier(ctx, tenantA, purchases.CreateSupplierInput{Name: "BJ PLASTIK"})
+		if err != nil {
+			t.Fatalf("create supplier B: %v", err)
+		}
+		// Invoice with AUTO + attached SURAT_JALAN photo MUST NOT be treated as non-standalone!
+		mixedID := insertPurchase(
+			"INV-101/11/26", "DRAFT", "AUTO", "/media/mix1.webp", 690000, "2026-11-11", supA.ID, "",
+			`{"items":[{"raw_name":"Frybest Frying Fat 15 Kg"}]}`, `[]`,
+		)
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO purchase_photos (tenant_id, purchase_id, photo_key, photo_url, page_order, doc_type)
+			VALUES ($1, $2, '/media/mix2.webp', '/media/mix2.webp', 2, 'SURAT_JALAN')
+		`, tenantA, mixedID); err != nil {
+			t.Fatalf("insert attached SJ photo: %v", err)
+		}
+		mixedRes, err := svc.ListMergeCandidates(ctx, tenantA, mixedID, "")
+		if err != nil {
+			t.Fatalf("list candidates for mixed invoice: %v", err)
+		}
+		if mixedRes.IsNonStandalone {
+			t.Fatalf("expected invoice with attached SURAT_JALAN to remain standalone, got %+v", mixedRes)
+		}
+
+		// BJ PLASTIK invoice sharing only "11/26" MUST NOT match DO-101/11/28 (Golden Tribuana Food).
+		bjID := insertPurchase(
+			"0024/PJ/11/26", "DRAFT", "FAKTUR", "/media/bj.webp", 720000, "2026-11-02", supB.ID, "",
+			`{"items":[{"raw_name":"Plastik"}]}`, `[]`,
+		)
+		// 0-photo ghost row with same supplier & date MUST NOT be suggested automatically.
+		ghostID := insertPurchase(
+			"", "DRAFT", "AUTO", "", 0, "2026-12-28", supA.ID, "",
+			`{}`, `[]`,
+		)
+		// Relative receipt_photo_url without /media/ prefix MUST still normalize to /media/...
+		var noPrefixID pgtype.UUID
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO purchases (tenant_id, supplier_id, invoice_no, purchase_date, status, total_amount, receipt_photo_url, created_by)
+			VALUES ($1, $2, 'GTF-26.09.330-NP', '2026-09-28', 'DRAFT', 690000, 'tenants/demo/noprefix.webp', $3)
+			RETURNING id
+		`, tenantA, supA.ID, actorA).Scan(&noPrefixID); err != nil {
+			t.Fatalf("insert no-prefix purchase: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO purchase_photos (tenant_id, purchase_id, photo_key, photo_url, page_order, doc_type)
+			VALUES ($1, $2, 'tenants/demo/noprefix.webp', '/media/tenants/demo/noprefix.webp', 1, 'FAKTUR')
+		`, tenantA, noPrefixID); err != nil {
+			t.Fatalf("insert no-prefix photo: %v", err)
+		}
+
+		resDO, err := svc.ListMergeCandidates(ctx, tenantA, do101ID, "")
+		if err != nil {
+			t.Fatalf("list candidates for DO-101: %v", err)
+		}
+		for _, c := range resDO.Candidates {
+			if c.ID == bjID.String() {
+				t.Fatalf("MM/YY token 11/26 must NOT match BJ PLASTIK: %+v", c)
+			}
+			if c.ID == ghostID.String() {
+				t.Fatalf("0-photo ghost row must NOT be suggested: %+v", c)
+			}
+			if c.PhotoURL != "" && c.PhotoURL[0] != '/' {
+				t.Fatalf("expected normalized /media/ URL, got %q", c.PhotoURL)
+			}
+		}
+	})
+
 	t.Run("suggests matching candidates with human-readable reasons", func(t *testing.T) {
 		res, err := svc.ListMergeCandidates(ctx, tenantA, sjID, "")
 		if err != nil {
