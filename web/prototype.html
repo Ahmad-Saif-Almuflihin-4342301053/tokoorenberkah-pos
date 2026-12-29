@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229e">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229f">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229e"></script>
+  <script type="module" src="./static/js/app.js?v=20261229f"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7132,6 +7132,59 @@
         </div>
       </div>
 
+      <!-- Konfirmasi Gabung Foto ke Nota Lain (2 Foto Berdampingan, tanpa native confirm) -->
+      <div
+        x-show="aiReviewDlg.mergeConfirmTarget"
+        data-clarity-mask="true"
+        class="shrink-0 space-y-3 border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-4 py-3 text-xs text-[var(--text-primary)]">
+        <div class="grid grid-cols-2 gap-3 max-w-md">
+          <div class="space-y-1">
+            <p class="text-[11px] font-semibold text-[var(--text-muted)]">Foto ini (<span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeConfirmTarget?.doc_type_to_set || aiReviewDlg.mergeDocKind)"></span>)</p>
+            <div class="h-24 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
+              <template x-if="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex]">
+                <img :src="aiReviewDlg.photos[aiReviewDlg.activePhotoIndex].photo_url" alt="Foto sumber" class="h-full w-full object-contain" />
+              </template>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <p class="text-[11px] font-semibold text-[var(--text-muted)] truncate">
+              Nota tujuan: <span x-text="aiReviewDlg.mergeConfirmTarget?.invoice_no || aiReviewDlg.mergeConfirmTarget?.supplier_name || 'Tanpa nomor'"></span>
+            </p>
+            <div class="h-24 w-full overflow-hidden rounded-xl bg-[var(--canvas-subtle)] flex items-center justify-center">
+              <template x-if="aiReviewDlg.mergeConfirmTarget?.photo_url">
+                <img :src="aiReviewDlg.mergeConfirmTarget.photo_url" alt="Foto nota tujuan" class="h-full w-full object-contain" />
+              </template>
+              <template x-if="!aiReviewDlg.mergeConfirmTarget?.photo_url">
+                <span class="text-[11px] text-[var(--text-muted)]">Belum ada foto</span>
+              </template>
+            </div>
+          </div>
+        </div>
+        <p class="leading-relaxed text-[var(--text-body)]">
+          Foto ini akan dipindahkan ke sebelah foto <strong x-text="(aiReviewDlg.mergeConfirmTarget?.invoice_no || 'nota tujuan') + (aiReviewDlg.mergeConfirmTarget?.total_amount > 0 ? ' (' + formatRp(aiReviewDlg.mergeConfirmTarget.total_amount) + ')' : '')"></strong>.
+          File foto <strong>tidak hilang</strong>. Setelah berhasil dipindahkan, draft kosong ini akan dihapus.
+          <span x-show="(aiReviewDlg.mergeConfirmTarget?.doc_type_to_set || aiReviewDlg.mergeDocKind) === 'LANJUTAN'">AI akan otomatis membaca ulang kedua halaman menjadi 1 nota lengkap.</span>
+        </p>
+        <p x-show="aiReviewDlg.mergeError" role="alert" class="text-xs font-medium text-rose-600" x-text="aiReviewDlg.mergeError"></p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            @click="cancelMergePhotoInto()"
+            :disabled="aiReviewDlg.mergingPhoto"
+            class="min-h-[36px] rounded-full border border-[var(--border-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
+            Batal
+          </button>
+          <button
+            type="button"
+            @click="confirmMergePhotoInto()"
+            :disabled="aiReviewDlg.mergingPhoto"
+            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#163300] px-4 text-xs font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:pointer-events-none disabled:opacity-50">
+            <span x-show="aiReviewDlg.mergingPhoto" class="h-3 w-3 animate-spin rounded-full border-2 border-[#9FE870] border-t-transparent"></span>
+            <span x-text="aiReviewDlg.mergingPhoto ? 'Menggabungkan...' : 'Ya, Gabungkan &amp; Hapus Draft Ini'"></span>
+          </button>
+        </div>
+      </div>
+
       <!-- Konfirmasi Hapus Draft Nota (Inline, tanpa native confirm) -->
       <div
         x-show="aiReviewDlg.confirmDeleteDraftOpen"
@@ -7517,6 +7570,89 @@
                         <li x-text="formatAiHardFlagLabel(fl)"></li>
                       </template>
                     </ul>
+                  </div>
+                </template>
+
+                <!-- Saran Gabung Foto ke Nota Utama (Open Canvas, Issue #148) -->
+                <template x-if="!isOlahNotaReadOnly && aiReviewDlg.mergeIsNonStandalone && aiReviewDlg.photos.length > 0">
+                  <div class="border-l-2 border-amber-500 pl-3 py-1 space-y-2 text-xs" data-clarity-mask="true">
+                    <p class="font-semibold text-[var(--text-primary)]">
+                      Foto ini terbaca sebagai <span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeDocKind)"></span> — sebaiknya digabung ke nota utamanya.
+                    </p>
+                    <p x-show="aiReviewDlg.mergeCandidatesLoading" class="text-[var(--text-muted)]">Mencari nota pasangan...</p>
+                    <template x-if="!aiReviewDlg.mergeCandidatesLoading && aiReviewDlg.mergeCandidates.length > 0">
+                      <div class="space-y-2 divide-y divide-[var(--border-subtle)]">
+                        <template x-for="cand in aiReviewDlg.mergeCandidates" :key="cand.id">
+                          <div class="flex items-start gap-2.5 pt-2 first:pt-0">
+                            <template x-if="cand.photo_url">
+                              <img :src="cand.photo_url" alt="" class="h-11 w-11 shrink-0 rounded-lg object-cover bg-[var(--canvas-subtle)]" />
+                            </template>
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                              <p class="font-semibold text-[var(--text-primary)] truncate">
+                                <span x-text="cand.invoice_no || 'Tanpa nomor'"></span>
+                                <span class="font-normal text-[var(--text-muted)]" x-text="cand.supplier_name ? ' · ' + cand.supplier_name : ''"></span>
+                              </p>
+                              <p class="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                <span x-text="cand.total_amount > 0 ? formatRp(cand.total_amount) : 'Rp 0'"></span>
+                                · <span x-text="formatIndonesianDateShort(cand.purchase_date)"></span>
+                                · <span x-text="(cand.photo_count || 0) + ' foto'"></span>
+                                <span x-show="cand.status === 'COMPLETED'"> · Sudah final</span>
+                              </p>
+                              <p class="text-[11px] text-amber-800 dark:text-amber-300" x-show="cand.reasons && cand.reasons.length > 0" x-text="'Cocok karena: ' + cand.reasons.join(', ')"></p>
+                              <div class="pt-1">
+                                <button
+                                  type="button"
+                                  @click="requestMergePhotoInto(cand)"
+                                  :disabled="aiReviewDlg.mergingPhoto"
+                                  class="inline-flex min-h-[32px] items-center rounded-full bg-[#163300] px-3 text-[11px] font-bold text-[#9FE870] hover:bg-[#1f4700] disabled:opacity-50">
+                                  Gabungkan Foto ke Nota Ini
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                    <p x-show="!aiReviewDlg.mergeCandidatesLoading && aiReviewDlg.mergeCandidates.length === 0" class="text-[11px] text-[var(--text-muted)]">
+                      Belum ditemukan nota pasangan otomatis. Kamu bisa pilih nota tujuan secara manual.
+                    </p>
+                    <div class="pt-0.5">
+                      <button
+                        type="button"
+                        @click="toggleMergeSearchPanel()"
+                        class="text-[11px] font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+                        x-text="aiReviewDlg.mergeSearchOpen ? 'Tutup pencarian manual' : 'Tidak cocok? Pilih Nota Tujuan Lain'"></button>
+                    </div>
+                    <div x-show="aiReviewDlg.mergeSearchOpen" class="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        x-model="aiReviewDlg.mergeSearchQuery"
+                        @input="onMergeSearchInput()"
+                        placeholder="Cari nomor nota atau nama supplier..."
+                        class="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)]" />
+                      <p x-show="aiReviewDlg.mergeSearchLoading" class="text-[11px] text-[var(--text-muted)]">Mencari...</p>
+                      <template x-if="!aiReviewDlg.mergeSearchLoading && aiReviewDlg.mergeSearchResults.length > 0">
+                        <div class="space-y-2 divide-y divide-[var(--border-subtle)]">
+                          <template x-for="sc in aiReviewDlg.mergeSearchResults" :key="'ms-' + sc.id">
+                            <div class="flex items-center justify-between gap-2 pt-2 first:pt-0">
+                              <div class="min-w-0">
+                                <p class="font-semibold text-[var(--text-primary)] truncate" x-text="(sc.invoice_no || 'Tanpa nomor') + (sc.supplier_name ? ' · ' + sc.supplier_name : '')"></p>
+                                <p class="text-[11px] text-[var(--text-muted)] tabular-nums" x-text="(sc.total_amount > 0 ? formatRp(sc.total_amount) : 'Rp 0') + ' · ' + formatIndonesianDateShort(sc.purchase_date)"></p>
+                              </div>
+                              <button
+                                type="button"
+                                @click="requestMergePhotoInto(sc)"
+                                class="shrink-0 min-h-[32px] rounded-full border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
+                                Pilih
+                              </button>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+                      <p x-show="!aiReviewDlg.mergeSearchLoading && aiReviewDlg.mergeSearchQuery.trim().length > 0 && aiReviewDlg.mergeSearchResults.length === 0" class="text-[11px] text-[var(--text-muted)]">
+                        Tidak ada nota yang cocok dengan pencarian itu.
+                      </p>
+                    </div>
                   </div>
                 </template>
 

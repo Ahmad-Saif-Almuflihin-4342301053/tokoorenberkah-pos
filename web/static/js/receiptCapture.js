@@ -347,6 +347,39 @@ export function formatAiHppBasisSummary(header = {}, fmtCost = formatAiNumericDi
   return 'Harga belum termasuk pajak.';
 }
 
+export function formatMergeDocKindLabel(docKind) {
+  const k = String(docKind || '').trim().toUpperCase();
+  const map = {
+    SURAT_JALAN: 'Surat Jalan',
+    PELUNASAN: 'Bukti Pelunasan / Surat Bayar',
+    SEMENTARA: 'Nota Sementara',
+    RETUR: 'Nota Retur',
+    KONSINYASI: 'Nota Konsinyasi',
+    LANJUTAN: 'Halaman Lanjutan / Total',
+  };
+  return map[k] || 'Dokumen Pendukung';
+}
+
+export function shouldLoadMergeCandidates(purchase, ext) {
+  const status = String(purchase?.status || '').toUpperCase();
+  if (status === 'COMPLETED') return false;
+  const photos = Array.isArray(purchase?.photos) ? purchase.photos : [];
+  const photoCount = photos.length > 0 ? photos.length : Number(purchase?.photo_count || 0);
+  if (photoCount <= 0) return false;
+  const flags = Array.isArray(ext?.hard_flags) ? ext.hard_flags : [];
+  const nonStdKinds = new Set(['SURAT_JALAN', 'PELUNASAN', 'SEMENTARA', 'RETUR', 'KONSINYASI', 'LANJUTAN']);
+  if (flags.some((f) => {
+    const s = String(f || '');
+    return s === 'item_kosong' || s.startsWith('dokumen_non_standar:');
+  })) return true;
+  if (photos.some((ph) => nonStdKinds.has(String(ph?.doc_type || '').toUpperCase()))) return true;
+  const items = Array.isArray(ext?.extracted_json?.items)
+    ? ext.extracted_json.items
+    : (Array.isArray(purchase?.items) ? purchase.items : []);
+  if (items.length === 0 && Number(purchase?.total_amount || 0) > 0) return true;
+  return false;
+}
+
 export function formatSiblingRelayLabel(sib, fallbackIdx = 0, total = 0) {
   const idx = Number(sib?.index) > 0 ? Number(sib.index) : fallbackIdx + 1;
   const tot = Number(sib?.total) > 0 ? Number(sib.total) : total;
@@ -432,6 +465,17 @@ export function createAiReviewState() {
     reopenSubmitting: false,
     reopenError: '',
     reopenUsedDetails: [],
+    mergeDocKind: '',
+    mergeIsNonStandalone: false,
+    mergeCandidatesLoading: false,
+    mergeCandidates: [],
+    mergeSearchOpen: false,
+    mergeSearchQuery: '',
+    mergeSearchResults: [],
+    mergeSearchLoading: false,
+    mergeConfirmTarget: null,
+    mergingPhoto: false,
+    mergeError: '',
     uploadingPhoto: false,
     deletingPhoto: false,
     markPaidOpen: false,
@@ -1912,7 +1956,7 @@ export function createReceiptCaptureMethods(deps) {
       if (this._aiPollTimers) delete this._aiPollTimers[purchaseId];
       if (typeof this.pushToast === 'function') {
         this.pushToast(
-          freshSiblings.length > 1
+          autoSplitJustCommitted
             ? `AI selesai — terpisah jadi ${freshSiblings.length} nota`
             : 'AI selesai membaca nota'
         );
@@ -2540,6 +2584,138 @@ export function createReceiptCaptureMethods(deps) {
       return formatSiblingRelayLabel(sib, idx, total);
     },
 
+    formatMergeDocKindLabel(docKind) {
+      return formatMergeDocKindLabel(docKind);
+    },
+
+    async loadMergeCandidatesForAiReview(purchaseId) {
+      if (!purchaseId || typeof apiClient.getPurchaseMergeCandidates !== 'function') return;
+      if (!this.aiReviewDlg || this.aiReviewDlg.purchaseId !== purchaseId) return;
+      this.aiReviewDlg.mergeCandidatesLoading = true;
+      this.aiReviewDlg.mergeError = '';
+      try {
+        const res = await apiClient.getPurchaseMergeCandidates(purchaseId);
+        if (!this.aiReviewDlg || this.aiReviewDlg.purchaseId !== purchaseId) return;
+        this.aiReviewDlg.mergeDocKind = String(res?.doc_kind || '');
+        this.aiReviewDlg.mergeIsNonStandalone = Boolean(res?.is_non_standalone);
+        this.aiReviewDlg.mergeCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
+      } catch (_) {
+        if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === purchaseId) {
+          this.aiReviewDlg.mergeCandidates = [];
+        }
+      } finally {
+        if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === purchaseId) {
+          this.aiReviewDlg.mergeCandidatesLoading = false;
+        }
+      }
+    },
+
+    toggleMergeSearchPanel() {
+      const d = this.aiReviewDlg;
+      if (!d) return;
+      d.mergeSearchOpen = !d.mergeSearchOpen;
+      d.mergeError = '';
+      if (d.mergeSearchOpen && d.mergeSearchQuery && d.mergeSearchResults.length === 0) {
+        this.runMergeCandidateSearch(d.mergeSearchQuery);
+      }
+    },
+
+    onMergeSearchInput() {
+      const d = this.aiReviewDlg;
+      if (!d) return;
+      const q = String(d.mergeSearchQuery || '').trim();
+      if (this._mergeSearchTimer) clearTimeout(this._mergeSearchTimer);
+      if (!q) {
+        d.mergeSearchResults = [];
+        d.mergeSearchLoading = false;
+        return;
+      }
+      this._mergeSearchTimer = setTimeout(() => {
+        this.runMergeCandidateSearch(q);
+      }, 250);
+    },
+
+    async runMergeCandidateSearch(q) {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || typeof apiClient.getPurchaseMergeCandidates !== 'function') return;
+      const pid = d.purchaseId;
+      d.mergeSearchLoading = true;
+      try {
+        const res = await apiClient.getPurchaseMergeCandidates(pid, q);
+        if (!this.aiReviewDlg || this.aiReviewDlg.purchaseId !== pid) return;
+        this.aiReviewDlg.mergeSearchResults = Array.isArray(res?.candidates) ? res.candidates : [];
+      } catch (_) {
+        if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === pid) {
+          this.aiReviewDlg.mergeSearchResults = [];
+        }
+      } finally {
+        if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === pid) {
+          this.aiReviewDlg.mergeSearchLoading = false;
+        }
+      }
+    },
+
+    requestMergePhotoInto(candidate) {
+      const d = this.aiReviewDlg;
+      if (!d || !candidate || !candidate.id) return;
+      d.mergeConfirmTarget = candidate;
+      d.mergeError = '';
+    },
+
+    cancelMergePhotoInto() {
+      const d = this.aiReviewDlg;
+      if (!d || d.mergingPhoto) return;
+      d.mergeConfirmTarget = null;
+      d.mergeError = '';
+    },
+
+    async confirmMergePhotoInto() {
+      const d = this.aiReviewDlg;
+      if (!d || !d.purchaseId || !d.mergeConfirmTarget?.id || d.mergingPhoto) return;
+      const sourceId = d.purchaseId;
+      const target = d.mergeConfirmTarget;
+      const docType = String(target.doc_type_to_set || d.mergeDocKind || 'LANJUTAN').toUpperCase();
+      d.mergingPhoto = true;
+      d.mergeError = '';
+      try {
+        const res = await apiClient.mergePurchasePhotoInto(sourceId, {
+          target_purchase_id: target.id,
+          doc_type: docType,
+        });
+        if (Array.isArray(this.purchases)) {
+          this.purchases = this.purchases.filter((p) => p && p.id !== sourceId);
+        }
+        if (this.aiExtractionsByPurchaseId && sourceId in this.aiExtractionsByPurchaseId) {
+          const next = { ...this.aiExtractionsByPurchaseId };
+          delete next[sourceId];
+          this.aiExtractionsByPurchaseId = next;
+        }
+        d.mergeConfirmTarget = null;
+        d.dirty = false;
+        if (typeof this.loadPurchasesModule === 'function') {
+          await this.loadPurchasesModule(true);
+        }
+        const targetLabel = target.invoice_no || target.supplier_name || 'nota tujuan';
+        if (typeof this.pushToast === 'function') {
+          this.pushToast(
+            res?.should_reextract
+              ? `Foto digabung ke ${targetLabel}. AI sedang membaca ulang...`
+              : `Foto digabung ke ${targetLabel}. Draft kosong sudah dihapus.`
+          );
+        }
+        await this.openAiReviewForPurchase(target.id);
+        if (res?.should_reextract && typeof this.startAiExtractionForPurchase === 'function') {
+          this.startAiExtractionForPurchase(target.id);
+        }
+      } catch (err) {
+        if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === sourceId) {
+          this.aiReviewDlg.mergeError = err?.message || 'Gagal menggabungkan foto. Coba lagi.';
+        }
+      } finally {
+        if (this.aiReviewDlg) this.aiReviewDlg.mergingPhoto = false;
+      }
+    },
+
     formatIndonesianDateShort(iso) {
       return formatIndonesianDateShort(iso);
     },
@@ -2653,6 +2829,13 @@ export function createReceiptCaptureMethods(deps) {
           reopenError: '',
           reopenUsedDetails: [],
         };
+        if (
+          this.dataSource === 'api'
+          && typeof apiClient.getPurchaseMergeCandidates === 'function'
+          && shouldLoadMergeCandidates(purchase || { id: purchaseId }, ext || {})
+        ) {
+          this.loadMergeCandidatesForAiReview(purchaseId);
+        }
       } catch (err) {
         this.aiReviewDlg.loading = false;
         this.aiReviewDlg.error = err?.message || 'Belum ada hasil ekstraksi AI untuk nota ini.';
@@ -2670,6 +2853,10 @@ export function createReceiptCaptureMethods(deps) {
           for (const k of openAiCombos) this.closeComboMenu?.(k);
           return;
         }
+      }
+      if (!force && this.aiReviewDlg?.mergeConfirmTarget) {
+        this.cancelMergePhotoInto();
+        return;
       }
       if (!force && this.aiReviewDlg?.reopenConfirmOpen) {
         this.cancelReopenPurchase();

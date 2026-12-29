@@ -17,6 +17,47 @@ func registerPurchaseExtractRoutes(pr chi.Router, svc *purchases.Service) {
 	pr.Post("/{id}/commit", handleCommitPurchase(svc))
 	pr.Post("/{id}/reopen", handleReopenPurchase(svc))
 	pr.Post("/{id}/split-documents", handleSplitPurchaseDocuments(svc))
+	pr.Get("/{id}/merge-candidates", handleListMergeCandidates(svc))
+	pr.Post("/{id}/merge-photo-into", handleMergePurchasePhotoInto(svc))
+}
+
+func handleListMergeCandidates(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		res, err := svc.ListMergeCandidates(r.Context(), p.TenantID, purchaseID, r.URL.Query().Get("q"))
+		if err != nil {
+			writePurchaseExtractError(w, "list_merge_candidates_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+func handleMergePurchasePhotoInto(svc *purchases.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFromContext(r.Context())
+		purchaseID, err := db.ParseUUID(chi.URLParam(r, "id"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_id", "ID pembelian tidak valid.")
+			return
+		}
+		var body purchases.MergePhotoInput
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_json", "Format JSON tidak valid.")
+			return
+		}
+		res, err := svc.MergePurchasePhotosInto(r.Context(), p.TenantID, purchaseID, body)
+		if err != nil {
+			writePurchaseExtractError(w, "merge_purchase_photo_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
 }
 
 func handleReopenPurchase(svc *purchases.Service) http.HandlerFunc {
