@@ -296,6 +296,16 @@ export const apiClient = {
     requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}`, {
       method: 'DELETE',
     }),
+  getProductPurchaseHistory: (productId) =>
+    requestJson(`/api/v1/purchases/products/${encodeURIComponent(productId)}/history`),
+  updatePurchaseItemMeta: (purchaseId, itemId, payload) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/items/${encodeURIComponent(itemId)}/meta`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
   addPurchasePhoto: (purchaseId, formData) =>
     requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}/photos`, {
       method: 'POST',

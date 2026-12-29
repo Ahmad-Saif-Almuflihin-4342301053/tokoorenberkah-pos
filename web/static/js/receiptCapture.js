@@ -848,6 +848,13 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
       if (it?.location_id && String(it.location_id).trim()) {
         itemPayload.location_id = String(it.location_id).trim();
       }
+      if (it?.track_expiry === true || String(it?.expiry_date || '').trim()) {
+        itemPayload.track_expiry = true;
+      }
+      const normExp = normalizeIsoDate(it?.expiry_date);
+      if (normExp) {
+        itemPayload.expiry_date = normExp;
+      }
       if (it?.use_line_total_for_hpp) {
         itemPayload.use_line_total_for_hpp = true;
         const sub = Math.round(computeAiRowLineSubtotal(it));
@@ -2242,6 +2249,8 @@ export function createReceiptCaptureMethods(deps) {
           effective_unit_hpp_backend: beEff != null ? Number(beEff) : null,
           effective_hpp: 0,
           save_alias: Boolean(matchedProd?.id || it?.product_id),
+          track_expiry: Boolean(matchedProd?.track_expiry || it?.expiry_date),
+          expiry_date: normalizeIsoDate(it?.expiry_date),
           pickerOpen: false,
           productCreating: false,
           unreadable: Boolean(it?.unreadable),
@@ -3283,6 +3292,8 @@ export function createReceiptCaptureMethods(deps) {
         effective_unit_hpp_backend: null,
         effective_hpp: 0,
         save_alias: false,
+        track_expiry: false,
+        expiry_date: '',
         pickerOpen: false,
         productCreating: false,
         unreadable: false,
@@ -3722,6 +3733,7 @@ export function createReceiptCaptureMethods(deps) {
       row.unit_options = [];
       row.units = [];
       row._unitsEditedManual = false;
+      row.track_expiry = Boolean(row.expiry_date);
       row.unit_conversion_required = false;
       row.unit_conversion = '';
       row.unit_conversion_custom = false;
@@ -3739,6 +3751,7 @@ export function createReceiptCaptureMethods(deps) {
       row.product_query = option.name || prod?.name || '';
       row.save_alias = Boolean(row.product_id && row.raw_name);
       if (prod) {
+        row.track_expiry = Boolean(prod.track_expiry || row.expiry_date);
         row.unit_options = this._buildAiUnitOptions(prod);
         if (prevProdId !== nextProdId || !row._unitsEditedManual || !Array.isArray(row.units) || row.units.length === 0) {
           row.units = typeof this._buildAiItemUnitsFromProduct === 'function'
@@ -3774,6 +3787,31 @@ export function createReceiptCaptureMethods(deps) {
     getAiRowCatalogProduct(row) {
       if (!row?.product_id) return null;
       return (this.products || []).find((p) => p && p.id === row.product_id) || null;
+    },
+
+    getAiRowReadOnlyUnitsSummary(row) {
+      if (!row?.product_id) return null;
+      const prod = (this.products || []).find((p) => p && String(p.id) === String(row.product_id));
+      if (!prod) return null;
+      const units = getNormalizedCatalogUnits(prod);
+      if (units.length === 0) return null;
+      const baseCost = Number(prod.cost_price || 0);
+      const baseUnit = String(prod.base_unit || 'PCS').toUpperCase();
+      return {
+        productId: prod.id,
+        baseUnit,
+        units: units.map((u) => {
+          const modal = Math.round(baseCost * Number(u.conversion_qty || 1));
+          const retail = Math.round(Number(u.retail_price || 0));
+          return {
+            unit_name: u.unit_name,
+            conversion_qty: u.conversion_qty,
+            is_base: u.is_base,
+            modal,
+            retail_price: retail,
+          };
+        }),
+      };
     },
 
     getAiRowCatalogSummary(row) {
