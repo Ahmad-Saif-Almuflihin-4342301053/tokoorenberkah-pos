@@ -1838,7 +1838,8 @@ export function createReceiptCaptureMethods(deps) {
       const looksMultiPreSplit = extDocs.length > 1 || Boolean(initialExt?.extracted_json?.multi_receipt_detected);
 
       // Re-fetch latest extraction when backend auto-split has committed siblings so we don't keep pre-split docs.
-      if (freshSiblings.length > 1 && looksMultiPreSplit && typeof apiClient?.getLatestPurchaseExtraction === 'function') {
+      const autoSplitJustCommitted = freshSiblings.length > 1 && looksMultiPreSplit;
+      if (autoSplitJustCommitted && typeof apiClient?.getLatestPurchaseExtraction === 'function') {
         const extRes = await apiClient.getLatestPurchaseExtraction(purchaseId).catch(() => null);
         const refreshedExt = extRes?.extraction || extRes;
         if (refreshedExt && refreshedExt.status) {
@@ -1847,6 +1848,9 @@ export function createReceiptCaptureMethods(deps) {
             ...(this.aiExtractionsByPurchaseId || {}),
             [purchaseId]: refreshedExt,
           };
+        }
+        if (typeof this.pushToast === 'function') {
+          this.pushToast(`Nota dipisah menjadi ${freshSiblings.length} nota terpisah di daftar Nota Pengeluaran.`);
         }
       }
 
@@ -3080,7 +3084,10 @@ export function createReceiptCaptureMethods(deps) {
     formatAiHardFlagLabel(fl) {
       const raw = typeof fl === 'string' ? fl : (fl?.message || fl?.code || '');
       if (raw.startsWith('dokumen_non_standar:')) {
-        const kind = raw.slice('dokumen_non_standar:'.length).replace(/_/g, ' ');
+        const kind = raw.slice('dokumen_non_standar:'.length).replace(/_/g, ' ').trim();
+        if (kind.toUpperCase() === 'SURAT JALAN') {
+          return 'Dokumen ini terbaca sebagai SURAT JALAN — jika ada Fakturnya, lampirkan foto ini di Faktur lalu hapus draft ini.';
+        }
         return `Dokumen ini terbaca sebagai ${kind} (bukan nota kulakan biasa).`;
       }
       const map = {
