@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229c">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229d">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229c"></script>
+  <script type="module" src="./static/js/app.js?v=20261229d"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -3055,12 +3055,13 @@
                         x-transition
                         class="absolute top-full right-0 z-30 mt-2 w-72 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 shadow-lg">
                         <div class="space-y-1">
-                          <label class="block text-xs font-semibold text-[var(--text-muted)]">Keperluan</label>
-                          <select x-model="purchaseExpenseFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
+                          <label class="block text-xs font-semibold text-[var(--text-muted)]">Status nota</label>
+                          <select x-model="purchaseStatusFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
                             <option value="ALL">Semua</option>
-                            <option value="BARANG">Beli barang</option>
-                            <option value="OPERASIONAL">Operasional</option>
-                            <option value="UNSET">Belum ditentukan</option>
+                            <option value="DRAFT">Perlu dicek (Draft)</option>
+                            <option value="NEEDS_ATTENTION">Bermasalah / Cek Foto</option>
+                            <option value="NEEDS_SUPPLIER">Belum ada PT</option>
+                            <option value="COMPLETED">Sudah tersimpan</option>
                           </select>
                         </div>
                         <div class="space-y-1">
@@ -3070,15 +3071,7 @@
                             <option value="UNPAID">Belum lunas</option>
                             <option value="PARTIAL">Sebagian</option>
                             <option value="PAID">Lunas</option>
-                            <option value="UNKNOWN">Belum final</option>
-                          </select>
-                        </div>
-                        <div class="space-y-1">
-                          <label class="block text-xs font-semibold text-[var(--text-muted)]">Jenis nota</label>
-                          <select x-model="purchaseDocTypeFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
-                            <template x-for="opt in purchaseDocTypeOptions" :key="opt.value">
-                              <option :value="opt.value" x-text="opt.label"></option>
-                            </template>
+                            <option value="UNKNOWN">Belum dicatat</option>
                           </select>
                         </div>
                         <div class="space-y-1">
@@ -3222,21 +3215,22 @@
                         x-transition
                         class="absolute top-full right-0 z-30 mt-2 w-72 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-4 shadow-lg">
                         <div class="space-y-1">
+                          <label class="block text-xs font-semibold text-[var(--text-muted)]">Status nota</label>
+                          <select x-model="purchasePartyStatusFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
+                            <option value="ALL">Semua</option>
+                            <option value="DRAFT">Perlu dicek (Draft)</option>
+                            <option value="NEEDS_ATTENTION">Bermasalah / Cek Foto</option>
+                            <option value="COMPLETED">Sudah tersimpan</option>
+                          </select>
+                        </div>
+                        <div class="space-y-1">
                           <label class="block text-xs font-semibold text-[var(--text-muted)]">Status bayar</label>
                           <select x-model="purchasePartyPaymentFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
                             <option value="ALL">Semua</option>
                             <option value="UNPAID">Belum lunas</option>
                             <option value="PARTIAL">Sebagian</option>
                             <option value="PAID">Lunas</option>
-                            <option value="UNKNOWN">Belum final</option>
-                          </select>
-                        </div>
-                        <div class="space-y-1">
-                          <label class="block text-xs font-semibold text-[var(--text-muted)]">Jenis nota</label>
-                          <select x-model="purchasePartyDocTypeFilter" class="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-2.5 text-sm text-[var(--text-primary)]">
-                            <template x-for="opt in purchaseDocTypeOptions" :key="opt.value">
-                              <option :value="opt.value" x-text="opt.label"></option>
-                            </template>
+                            <option value="UNKNOWN">Belum dicatat</option>
                           </select>
                         </div>
                         <div class="grid grid-cols-2 gap-2">

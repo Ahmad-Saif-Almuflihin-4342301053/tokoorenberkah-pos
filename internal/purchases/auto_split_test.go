@@ -561,3 +561,139 @@ func TestAutoSplit_Tier2SuratJalanAndAdjacentContinuation(t *testing.T) {
 		}
 	})
 }
+
+func TestAutoSplit_Issue144ZeroItemTailAndFuzzySupplier(t *testing.T) {
+	t.Run("reversed order 0-item signature tail merges into adjacent open body (c55b0f41 + 2e15e87a)", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				PurchaseDate: "2026-11-30",
+				GrandTotal:   4507500.0,
+				Items:        nil,
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:       "NOTA_BELI",
+				SupplierName:  "CV. Kantja Nusantara",
+				InvoiceNumber: "SI.2026.11.02449",
+				PurchaseDate:  "2026-11-30",
+				Items: []ExtractedLineItem{
+					{RawName: "Item 1", Qty: 5, LineSubtotal: 1000000.0},
+					{RawName: "Item 2", Qty: 3, LineSubtotal: 3507500.0},
+				},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 {
+			t.Fatalf("expected 1 merged doc, got %d (%+v)", len(docs), docs)
+		}
+		if primary.InvoiceNumber != "SI.2026.11.02449" || primary.PurchaseDate != "2026-11-30" {
+			t.Fatalf("expected invoice/date preserved, got inv=%q date=%q", primary.InvoiceNumber, primary.PurchaseDate)
+		}
+		if !reflect.DeepEqual(primary.PageNumbers, []int{1, 2}) || len(primary.Items) != 2 {
+			t.Fatalf("expected pages [1 2] and 2 items, got pages=%v items=%d", primary.PageNumbers, len(primary.Items))
+		}
+		gt, ok := ParseAmount(primary.GrandTotal)
+		if !ok || gt != 4507500 {
+			t.Fatalf("expected grand_total 4507500, got %v", primary.GrandTotal)
+		}
+	})
+
+	t.Run("normal order open body + 0-item tail merges into 1 doc", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:       "NOTA_BELI",
+				SupplierName:  "CV. Kantja Nusantara",
+				InvoiceNumber: "SI.2026.11.02450",
+				PurchaseDate:  "2026-11-30",
+				Items:         []ExtractedLineItem{{RawName: "Item 1", Qty: 2, LineSubtotal: 250000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:    "NOTA_BELI",
+				GrandTotal: 250000.0,
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || !reflect.DeepEqual(primary.PageNumbers, []int{1, 2}) || len(primary.Items) != 1 {
+			t.Fatalf("expected 1 merged doc pages [1 2], got docs=%d pages=%v items=%d", len(docs), primary.PageNumbers, len(primary.Items))
+		}
+		gt, ok := ParseAmount(primary.GrandTotal)
+		if !ok || gt != 250000 {
+			t.Fatalf("expected grand_total 250000, got %v", primary.GrandTotal)
+		}
+	})
+
+	t.Run("standalone BIAYA or PELUNASAN 0-item page does NOT merge into open invoice", func(t *testing.T) {
+		for _, dt := range []string{"BIAYA", "PELUNASAN"} {
+			chunks := []PageExtractionChunk{
+				{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+					DocType:      "NOTA_BELI",
+					SupplierName: "PT Sumber",
+					PurchaseDate: "2026-11-30",
+					Items:        []ExtractedLineItem{{RawName: "Gula", Qty: 5, LineSubtotal: 100000.0}},
+				}},
+				{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+					DocType:    dt,
+					GrandTotal: 50000.0,
+				}},
+			}
+			_, docs, _ := stitchExtractedPages(chunks)
+			if len(docs) != 2 {
+				t.Fatalf("%s 0-item page must stay separate, got %d docs", dt, len(docs))
+			}
+		}
+	})
+
+	t.Run("0-item tail with conflicting date does NOT merge into open body", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				SupplierName: "CV. Kantja Nusantara",
+				PurchaseDate: "2026-11-28",
+				Items:        []ExtractedLineItem{{RawName: "Item 1", Qty: 1, LineSubtotal: 100000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				PurchaseDate: "2026-11-30",
+				GrandTotal:   100000.0,
+			}},
+		}
+		_, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 2 {
+			t.Fatalf("conflicting date tail must not merge, got %d docs", len(docs))
+		}
+	})
+
+	t.Run("matchUniqueFuzzySupplierKey resolves unique 1-2 char OCR typo and rejects ambiguity or short names", func(t *testing.T) {
+		idKantja := pgtype.UUID{Bytes: [16]byte{0x01}, Valid: true}
+		idOther := pgtype.UUID{Bytes: [16]byte{0x02}, Valid: true}
+		idAmbig2 := pgtype.UUID{Bytes: [16]byte{0x03}, Valid: true}
+
+		candidates := []supplierLookupCandidate{
+			{id: idKantja, key: normalizeSupplierLookupKey("CV. Kantja Nusantara")},
+			{id: idOther, key: normalizeSupplierLookupKey("PT. Srikandi Kencana Unggul")},
+		}
+		for _, typo := range []string{"CV. Kantia Nusantara", "CV. Kantija Nusantara"} {
+			got, ok := matchUniqueFuzzySupplierKey(normalizeSupplierLookupKey(typo), candidates)
+			if !ok || got != idKantja {
+				t.Fatalf("expected %q to fuzzy-match Kantja (%v), got ok=%v id=%v", typo, idKantja, ok, got)
+			}
+		}
+
+		// Ambiguous: two active suppliers both >= 0.85 similarity -> must return false
+		ambigCandidates := []supplierLookupCandidate{
+			{id: idKantja, key: normalizeSupplierLookupKey("CV. Kantja Nusantara")},
+			{id: idAmbig2, key: normalizeSupplierLookupKey("CV. Kantia Nusantara")},
+		}
+		if _, ok := matchUniqueFuzzySupplierKey(normalizeSupplierLookupKey("CV. Kantija Nusantara"), ambigCandidates); ok {
+			t.Fatalf("expected ambiguous fuzzy supplier lookup to return false")
+		}
+
+		// Short name (< 8 chars after normalization) -> must return false
+		shortCandidates := []supplierLookupCandidate{
+			{id: idKantja, key: normalizeSupplierLookupKey("CV. Jaya")},
+		}
+		if _, ok := matchUniqueFuzzySupplierKey(normalizeSupplierLookupKey("CV. Jayo"), shortCandidates); ok {
+			t.Fatalf("expected short supplier name (< 8 chars) to reject fuzzy match")
+		}
+	})
+}

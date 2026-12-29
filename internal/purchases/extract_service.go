@@ -1079,6 +1079,7 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 		}
 	}
 	if len(docs) > 1 {
+		docs = mergeZeroItemTailPages(docs)
 		docs = attachDeliveryNotesToInvoices(docs)
 		sortDocsByFirstPage(docs)
 	}
@@ -1289,6 +1290,68 @@ func itemNameOnlyOverlapRatio(invItems, sjItems []ExtractedLineItem) float64 {
 		return 0
 	}
 	return float64(matched) / float64(total)
+}
+
+func isZeroItemTailPage(d ExtractedReceipt) bool {
+	if len(d.Items) > 0 || !hasFinishedGrandTotal(d) {
+		return false
+	}
+	if normalizeSupplierLookupKey(d.SupplierName) != "" {
+		return false
+	}
+	return !isNonContinuationDocType(d)
+}
+
+func pagesAdjacent(a, b ExtractedReceipt) bool {
+	maxA, minA := docMaxPage(a), docMinPage(a)
+	maxB, minB := docMaxPage(b), docMinPage(b)
+	if maxA <= 0 || maxB <= 0 {
+		return false
+	}
+	return maxA+1 == minB || maxB+1 == minA
+}
+
+// mergeZeroItemTailPages merges an adjacent 0-item summary/signature tail page (with grand_total > 0)
+// into its neighboring open invoice body page (items > 0, no grand_total yet), in normal or reversed order.
+func mergeZeroItemTailPages(docs []ExtractedReceipt) []ExtractedReceipt {
+	consumed := make([]bool, len(docs))
+	for i := range docs {
+		if consumed[i] || !isZeroItemTailPage(docs[i]) {
+			continue
+		}
+		tail := docs[i]
+		targetIdx := -1
+		for j := range docs {
+			if j == i || consumed[j] {
+				continue
+			}
+			body := docs[j]
+			if len(body.Items) == 0 || hasFinishedGrandTotal(body) || isNonContinuationDocType(body) {
+				continue
+			}
+			if bDate, tDate := strings.TrimSpace(body.PurchaseDate), strings.TrimSpace(tail.PurchaseDate); bDate != "" && tDate != "" && bDate != tDate {
+				continue
+			}
+			if bInv, tInv := strings.TrimSpace(body.InvoiceNumber), strings.TrimSpace(tail.InvoiceNumber); bInv != "" && tInv != "" && !strings.EqualFold(bInv, tInv) {
+				continue
+			}
+			if pagesAdjacent(body, tail) {
+				targetIdx = j
+				break
+			}
+		}
+		if targetIdx >= 0 {
+			docs[targetIdx] = mergeIntoDocument(docs[targetIdx], tail)
+			consumed[i] = true
+		}
+	}
+	out := make([]ExtractedReceipt, 0, len(docs))
+	for i, d := range docs {
+		if !consumed[i] {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // attachDeliveryNotesToInvoices (Opsi 1) attaches compatible SURAT_JALAN photos as

@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229c';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229d';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261229c';
+} from './receiptCapture.js?v=20261229d';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2040,7 +2040,8 @@ function purchaseMatchesSearch(p, q) {
 }
 
 function purchasePhotoCount(p) {
-  if (Array.isArray(p?.photos) && p.photos.length > 0) return p.photos.length;
+  if (Array.isArray(p?.photos)) return p.photos.length > 0 ? p.photos.length : (p?.receipt_photo_url ? 1 : 0);
+  if (Number(p?.photo_count || 0) > 0) return Number(p.photo_count);
   return p?.receipt_photo_url ? 1 : 0;
 }
 
@@ -2069,9 +2070,35 @@ function purchaseFormatTimeWib(iso) {
   }
 }
 
+export function purchaseNeedsAttention(p) {
+  if (!p) return false;
+  if (String(p.status || '').toUpperCase() === 'COMPLETED') return false;
+  const extStatus = String(p.extraction_status || '').toUpperCase();
+  if (p.extraction_has_issue) return true;
+  if (extStatus === 'FAILED' || extStatus === 'STALE' || extStatus === 'NEEDS_REVIEW') return true;
+  const hasPhoto = purchasePhotoCount(p) > 0;
+  if (hasPhoto && Number(p.total_amount || 0) <= 0 && (extStatus === 'READY_REVIEW' || extStatus === 'SUCCEEDED')) {
+    return true;
+  }
+  return false;
+}
+
+export function purchaseMatchesWorkStatus(p, workStatus = 'ALL') {
+  const target = String(workStatus || 'ALL').toUpperCase();
+  if (target === 'ALL' || !target) return true;
+  if (!p) return false;
+  const st = String(p.status || 'DRAFT').toUpperCase();
+  if (target === 'NEEDS_ATTENTION') return purchaseNeedsAttention(p);
+  if (target === 'NEEDS_SUPPLIER') return st === 'NEEDS_SUPPLIER' || (!p.supplier_id && st !== 'COMPLETED');
+  if (target === 'COMPLETED') return st === 'COMPLETED';
+  if (target === 'DRAFT') return st !== 'COMPLETED';
+  return st === target;
+}
+
 export function groupPurchasesByParty(purchases, opts = {}) {
   const list = Array.isArray(purchases) ? purchases : [];
   const q = String(opts.q || '').trim().toLowerCase();
+  const workStatus = String(opts.workStatus || 'ALL').toUpperCase();
   const expenseCategory = String(opts.expenseCategory || 'ALL').toUpperCase();
   const paymentStatus = String(opts.paymentStatus || 'ALL').toUpperCase();
   const docType = String(opts.docType || 'ALL').toUpperCase();
@@ -2080,6 +2107,7 @@ export function groupPurchasesByParty(purchases, opts = {}) {
   const buckets = new Map();
   for (const p of list) {
     if (!p) continue;
+    if (!purchaseMatchesWorkStatus(p, workStatus)) continue;
     const cat = String(p.expense_category || 'UNSET').toUpperCase();
     if (expenseCategory !== 'ALL' && cat !== expenseCategory) continue;
     const pay = String(p.payment_status || 'UNPAID').toUpperCase();
@@ -2143,6 +2171,7 @@ export function groupPurchasesByParty(purchases, opts = {}) {
 export function groupPartyPurchasesByDate(purchases, opts = {}) {
   const list = Array.isArray(purchases) ? purchases : [];
   const q = String(opts.q || '').trim().toLowerCase();
+  const workStatus = String(opts.workStatus || 'ALL').toUpperCase();
   const paymentStatus = String(opts.paymentStatus || 'ALL').toUpperCase();
   const docType = String(opts.docType || 'ALL').toUpperCase();
   const dateFrom = String(opts.dateFrom || '').trim();
@@ -2151,6 +2180,7 @@ export function groupPartyPurchasesByDate(purchases, opts = {}) {
   const buckets = new Map();
   for (const p of list) {
     if (!p) continue;
+    if (!purchaseMatchesWorkStatus(p, workStatus)) continue;
     const pay = String(p.payment_status || 'UNPAID').toUpperCase();
     if (paymentStatus !== 'ALL' && pay !== paymentStatus) continue;
     if (!purchaseMatchesDocType(p, docType)) continue;
@@ -2389,12 +2419,14 @@ export function createPosApp() {
     purchaseSearch: '',
     selectedPurchasePartyKey: null,
     purchaseFilterOpen: false,
+    purchaseStatusFilter: 'ALL',
     purchaseExpenseFilter: 'ALL',
     purchasePaymentFilter: 'ALL',
     purchaseDocTypeFilter: 'ALL',
     purchaseSort: 'newest',
     purchasePartySearch: '',
     purchasePartyFilterOpen: false,
+    purchasePartyStatusFilter: 'ALL',
     purchasePartyPaymentFilter: 'ALL',
     purchasePartyDocTypeFilter: 'ALL',
     purchasePartyDateFrom: '',
@@ -8993,17 +9025,16 @@ export function createPosApp() {
 
     get purchaseActiveFilterCount() {
       let n = 0;
-      if (this.purchaseExpenseFilter !== 'ALL') n++;
+      if (this.purchaseStatusFilter !== 'ALL') n++;
       if (this.purchasePaymentFilter !== 'ALL') n++;
-      if (this.purchaseDocTypeFilter !== 'ALL') n++;
       if (this.purchaseSort !== 'newest') n++;
       return n;
     },
 
     get purchasePartyActiveFilterCount() {
       let n = 0;
+      if (this.purchasePartyStatusFilter !== 'ALL') n++;
       if (this.purchasePartyPaymentFilter !== 'ALL') n++;
-      if (this.purchasePartyDocTypeFilter !== 'ALL') n++;
       if (this.purchasePartyDateFrom) n++;
       if (this.purchasePartyDateTo) n++;
       return n;
@@ -9012,6 +9043,7 @@ export function createPosApp() {
     get purchasePartyGroups() {
       return groupPurchasesByParty(this.purchases, {
         q: this.purchaseSearch,
+        workStatus: this.purchaseStatusFilter,
         expenseCategory: this.purchaseExpenseFilter,
         paymentStatus: this.purchasePaymentFilter,
         docType: this.purchaseDocTypeFilter,
@@ -9031,6 +9063,7 @@ export function createPosApp() {
       if (!grp) return [];
       return groupPartyPurchasesByDate(grp.purchases, {
         q: this.purchasePartySearch,
+        workStatus: this.purchasePartyStatusFilter,
         paymentStatus: this.purchasePartyPaymentFilter,
         docType: this.purchasePartyDocTypeFilter,
         dateFrom: this.purchasePartyDateFrom,
@@ -9043,6 +9076,7 @@ export function createPosApp() {
       this.purchaseFilterOpen = false;
       this.purchasePartySearch = '';
       this.purchasePartyFilterOpen = false;
+      this.purchasePartyStatusFilter = 'ALL';
       this.purchasePartyPaymentFilter = 'ALL';
       this.purchasePartyDocTypeFilter = 'ALL';
       this.purchasePartyDateFrom = '';
@@ -9050,6 +9084,7 @@ export function createPosApp() {
     },
 
     resetPurchaseFilters() {
+      this.purchaseStatusFilter = 'ALL';
       this.purchaseExpenseFilter = 'ALL';
       this.purchasePaymentFilter = 'ALL';
       this.purchaseDocTypeFilter = 'ALL';
@@ -9057,6 +9092,7 @@ export function createPosApp() {
     },
 
     resetPurchasePartyFilters() {
+      this.purchasePartyStatusFilter = 'ALL';
       this.purchasePartyPaymentFilter = 'ALL';
       this.purchasePartyDocTypeFilter = 'ALL';
       this.purchasePartyDateFrom = '';
