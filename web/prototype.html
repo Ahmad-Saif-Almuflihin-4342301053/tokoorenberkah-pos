@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229d">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229d"></script>
+  <script type="module" src="./static/js/app.js?v=20261229e"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7091,14 +7091,6 @@
               Lewati
             </button>
           </template>
-          <template x-if="!isOlahNotaReadOnly && olahNotaNextSibling">
-            <button
-              type="button"
-              @click="submitAiReviewCommit({ continueNext: true })"
-              :disabled="aiReviewDlg.committing || aiReviewDlg.loading"
-              class="inline-flex min-h-[44px] items-center rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50"
-              x-text="'Simpan &amp; Lanjut Nota ' + (olahNotaNextSibling.index || '') + '/' + (olahNotaNextSibling.total || aiReviewDlg.siblings.length)"></button>
-          </template>
           <div x-show="!isOlahNotaReadOnly" class="relative flex shrink-0 items-stretch">
             <button
               type="button"
@@ -7290,21 +7282,6 @@
         role="alert"
         class="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
         x-text="aiReviewDlg.error"></div>
-
-      <!-- Bar Estafet Multi-Nota (Nota 1/N .. N/N) -->
-      <div
-        x-show="!aiReviewDlg.loading && aiReviewDlg.siblings && aiReviewDlg.siblings.length > 1"
-        class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 py-2 text-xs"
-        data-clarity-mask="true">
-        <template x-for="(sib, si) in aiReviewDlg.siblings" :key="sib.id || si">
-          <button
-            type="button"
-            @click="openAiReviewSibling(sib)"
-            :class="sib.id === aiReviewDlg.purchaseId ? 'border-b-2 border-[var(--text-primary)] font-bold text-[var(--text-primary)]' : 'border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'"
-            class="shrink-0 px-2 py-1 whitespace-nowrap"
-            x-text="formatSiblingRelayLabel(sib, si, aiReviewDlg.siblings.length)"></button>
-        </template>
-      </div>
 
       <!-- Peringatan Foto Berubah (Ekstraksi AI Basi / STALE, Issue #140) -->
       <div
