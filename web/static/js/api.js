@@ -340,6 +340,20 @@ export const apiClient = {
         method: 'POST',
       }
     ),
+  getPurchaseMergeCandidates: (purchaseId, q = '') => {
+    const qs = q ? `?q=${encodeURIComponent(String(q).trim())}` : '';
+    return requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/merge-candidates${qs}`
+    );
+  },
+  mergePurchasePhotoInto: (purchaseId, payload) =>
+    requestJson(
+      `/api/v1/purchases/${encodeURIComponent(purchaseId)}/merge-photo-into`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
   triggerPurchaseExtraction: (purchaseId) =>
     requestJson(
       `/api/v1/purchases/${encodeURIComponent(purchaseId)}/extract`,
