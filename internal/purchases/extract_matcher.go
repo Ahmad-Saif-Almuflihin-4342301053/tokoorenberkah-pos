@@ -444,6 +444,37 @@ func normalizeSupplierLookupKey(raw string) string {
 	return strings.Join(out, " ")
 }
 
+type supplierLookupCandidate struct {
+	id  pgtype.UUID
+	key string
+}
+
+// matchUniqueFuzzySupplierKey tolerates 1-2 character OCR typos (e.g. "kantja" vs "kantia"/"kantija")
+// for supplier names >= 8 chars ONLY when exactly one active supplier matches >= 0.85 similarity.
+func matchUniqueFuzzySupplierKey(targetKey string, candidates []supplierLookupCandidate) (pgtype.UUID, bool) {
+	if len(targetKey) < 8 {
+		return pgtype.UUID{}, false
+	}
+	var matchedID pgtype.UUID
+	matchCount := 0
+	for _, c := range candidates {
+		if !c.id.Valid || len(c.key) < 8 {
+			continue
+		}
+		if sequenceRatio(targetKey, c.key) >= 0.85 {
+			matchedID = c.id
+			matchCount++
+			if matchCount > 1 {
+				return pgtype.UUID{}, false
+			}
+		}
+	}
+	if matchCount == 1 {
+		return matchedID, true
+	}
+	return pgtype.UUID{}, false
+}
+
 func lookupSupplierByOCRName(ctx context.Context, rq rowQuerier, tenantID pgtype.UUID, ocrName string) (pgtype.UUID, bool) {
 	cleaned := strings.TrimSpace(ocrName)
 	if cleaned == "" {
@@ -474,17 +505,25 @@ func lookupSupplierByOCRName(ctx context.Context, rq rowQuerier, tenantID pgtype
 	}
 	defer rows.Close()
 
+	candidates := make([]supplierLookupCandidate, 0, 16)
 	for rows.Next() {
 		var candID pgtype.UUID
 		var candName string
 		if scanErr := rows.Scan(&candID, &candName); scanErr != nil {
 			continue
 		}
-		if candID.Valid && normalizeSupplierLookupKey(candName) == targetKey {
+		if !candID.Valid {
+			continue
+		}
+		candKey := normalizeSupplierLookupKey(candName)
+		if candKey == targetKey {
 			return candID, true
 		}
+		if candKey != "" {
+			candidates = append(candidates, supplierLookupCandidate{id: candID, key: candKey})
+		}
 	}
-	return pgtype.UUID{}, false
+	return matchUniqueFuzzySupplierKey(targetKey, candidates)
 }
 
 func loadActiveProductsForMatch(ctx context.Context, rq rowQuerier, tenantID pgtype.UUID) ([]activeProductRow, error) {

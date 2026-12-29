@@ -130,6 +130,7 @@ type PurchaseDTO struct {
 	Notes               string               `json:"notes"`
 	ExtraMetadata       json.RawMessage      `json:"extra_metadata,omitempty"`
 	ExtractionStatus    string               `json:"extraction_status,omitempty"`
+	ExtractionHasIssue  bool                 `json:"extraction_has_issue,omitempty"`
 	CreatedBy           string               `json:"created_by,omitempty"`
 	CreatedAt           string               `json:"created_at"`
 	UpdatedAt           string               `json:"updated_at"`
@@ -441,13 +442,26 @@ func (s *Service) ListPurchases(ctx context.Context, tenantID pgtype.UUID, filte
 		    p.notes,
 		    p.extra_metadata,
 		    COALESCE(pe.status, '') AS extraction_status,
+		    COALESCE(pe.has_issue, false) AS extraction_has_issue,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
 		LEFT JOIN LATERAL (
-		    SELECT status
+		    SELECT status,
+		           (
+		               status = 'FAILED'
+		               OR (jsonb_typeof(hard_flags) = 'array' AND jsonb_array_length(hard_flags) > 0)
+		               OR (
+		                   jsonb_typeof(extracted_json->'items') = 'array'
+		                   AND EXISTS (
+		                       SELECT 1
+		                       FROM jsonb_array_elements(extracted_json->'items') it
+		                       WHERE COALESCE(it->>'unreadable', '') = 'true'
+		                   )
+		               )
+		           ) AS has_issue
 		    FROM purchase_extractions
 		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
 		    ORDER BY created_at DESC, id DESC
@@ -591,13 +605,26 @@ func (s *Service) getPurchaseTx(ctx context.Context, rq rowQuerier, tenantID, pu
 		    p.notes,
 		    p.extra_metadata,
 		    COALESCE(pe.status, '') AS extraction_status,
+		    COALESCE(pe.has_issue, false) AS extraction_has_issue,
 		    p.created_by,
 		    p.created_at,
 		    p.updated_at
 		FROM purchases p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.tenant_id = p.tenant_id
 		LEFT JOIN LATERAL (
-		    SELECT status
+		    SELECT status,
+		           (
+		               status = 'FAILED'
+		               OR (jsonb_typeof(hard_flags) = 'array' AND jsonb_array_length(hard_flags) > 0)
+		               OR (
+		                   jsonb_typeof(extracted_json->'items') = 'array'
+		                   AND EXISTS (
+		                       SELECT 1
+		                       FROM jsonb_array_elements(extracted_json->'items') it
+		                       WHERE COALESCE(it->>'unreadable', '') = 'true'
+		                   )
+		               )
+		           ) AS has_issue
 		    FROM purchase_extractions
 		    WHERE tenant_id = p.tenant_id AND purchase_id = p.id
 		    ORDER BY created_at DESC, id DESC
@@ -1686,6 +1713,7 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		notes               string
 		extraMetadata       []byte
 		extractionStatus    string
+		extractionHasIssue  bool
 		createdBy           pgtype.UUID
 		createdAt           pgtype.Timestamptz
 		updatedAt           pgtype.Timestamptz
@@ -1711,6 +1739,7 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 		&notes,
 		&extraMetadata,
 		&extractionStatus,
+		&extractionHasIssue,
 		&createdBy,
 		&createdAt,
 		&updatedAt,
@@ -1719,23 +1748,24 @@ func scanPurchaseRow(row scanner, store storage.Store) (PurchaseDTO, pgtype.UUID
 	}
 
 	dto := PurchaseDTO{
-		ID:              id.String(),
-		SupplierName:    supplierName,
-		AccountingRole:  accountingRole,
-		CommittedAt:     formatTimestamptz(committedAt),
-		SalesName:       salesName,
-		DueDate:         formatDate(dueDate),
-		InvoiceNo:       invoiceNo,
-		PurchaseDate:    formatDate(purchaseDate),
-		TotalAmount:     totalAmount,
-		PaymentStatus:   paymentStatus,
-		Status:          status,
-		ReceiptPhotoURL: resolvePhotoPublicURL(store, receiptURL),
-		ExpenseCategory: expenseCategory,
-		AffectStock:      affectStock,
-		Notes:            notes,
-		ExtraMetadata:    normalizeExtraMetadata(extraMetadata),
-		ExtractionStatus: extractionStatus,
+		ID:                 id.String(),
+		SupplierName:       supplierName,
+		AccountingRole:     accountingRole,
+		CommittedAt:        formatTimestamptz(committedAt),
+		SalesName:          salesName,
+		DueDate:            formatDate(dueDate),
+		InvoiceNo:          invoiceNo,
+		PurchaseDate:       formatDate(purchaseDate),
+		TotalAmount:        totalAmount,
+		PaymentStatus:      paymentStatus,
+		Status:             status,
+		ReceiptPhotoURL:    resolvePhotoPublicURL(store, receiptURL),
+		ExpenseCategory:    expenseCategory,
+		AffectStock:        affectStock,
+		Notes:              notes,
+		ExtraMetadata:      normalizeExtraMetadata(extraMetadata),
+		ExtractionStatus:   extractionStatus,
+		ExtractionHasIssue: extractionHasIssue,
 		CreatedAt:        formatTimestamptz(createdAt),
 		UpdatedAt:       formatTimestamptz(updatedAt),
 		Items:           []PurchaseItemDTO{},
