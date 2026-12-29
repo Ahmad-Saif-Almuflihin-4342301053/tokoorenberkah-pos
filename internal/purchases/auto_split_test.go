@@ -440,4 +440,124 @@ func TestAutoSplit_ExplicitParentSupplierInheritance(t *testing.T) {
 			t.Fatalf("expected normalized matching supplier name to inherit parent supplier")
 		}
 	})
+
+	t.Run("left-truncated PT header inherits parent supplier without false positives", func(t *testing.T) {
+		if !shouldInheritParentSupplierByName("PT. SRIKANDI KENCANA UNGGUL", "KANDI KENCANA UNGGUL") {
+			t.Fatalf("expected left-truncated 'KANDI KENCANA UNGGUL' to match parent")
+		}
+		if !shouldInheritParentSupplierByName("PT. SRIKANDI KENCANA UNGGUL", "PT. KENCANA UNGGUL") {
+			t.Fatalf("expected left-truncated 'PT. KENCANA UNGGUL' to match parent")
+		}
+		if shouldInheritParentSupplierByName("PT. SRIKANDI KENCANA UNGGUL", "UNGGUL") {
+			t.Fatalf("single generic word must not match parent")
+		}
+		if shouldInheritParentSupplierByName("PT. SINAR MAJU JAYA", "TOKO MAJU JAYA") {
+			t.Fatalf("short generic suffix (<10 chars) must not match parent")
+		}
+	})
+}
+
+func TestAutoSplit_Tier2SuratJalanAndAdjacentContinuation(t *testing.T) {
+	t.Run("Opsi 1: Faktur + SURAT_JALAN attaches photo page WITHOUT merging SJ items", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:       "NOTA_BELI",
+				SupplierName:  "PT. MITRA SEJAHTERA",
+				InvoiceNumber: "SI-001",
+				PurchaseDate:  "2026-12-20",
+				GrandTotal:    250000.0,
+				Items:         []ExtractedLineItem{{RawName: "Mika 18", Qty: 5, LineSubtotal: 250000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:       "SURAT_JALAN",
+				SupplierName:  "PT MITRA SEJAHTERA",
+				InvoiceNumber: "SJ-001",
+				PurchaseDate:  "2026-12-20",
+				Items:         []ExtractedLineItem{{RawName: "Mika 18", Qty: 5, LineSubtotal: 0.0}},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 {
+			t.Fatalf("expected 1 invoice doc with attached SJ photo, got %d (%+v)", len(docs), docs)
+		}
+		if !reflect.DeepEqual(primary.PageNumbers, []int{1, 2}) {
+			t.Fatalf("expected merged page numbers [1 2], got %v", primary.PageNumbers)
+		}
+		if len(primary.Items) != 1 {
+			t.Fatalf("expected zero SJ items merged into invoice (want 1 item), got %d", len(primary.Items))
+		}
+		gt, ok := ParseAmount(primary.GrandTotal)
+		if !ok || gt != 250000 {
+			t.Fatalf("expected invoice grand_total preserved at 250000, got %v", primary.GrandTotal)
+		}
+	})
+
+	t.Run("standalone SURAT_JALAN without matching invoice stays separate", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				SupplierName: "PT A",
+				PurchaseDate: "2026-12-20",
+				GrandTotal:   100000.0,
+				Items:        []ExtractedLineItem{{RawName: "Gula", Qty: 5, LineSubtotal: 100000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				SupplierName: "PT B",
+				PurchaseDate: "2026-12-21",
+				GrandTotal:   200000.0,
+				Items:        []ExtractedLineItem{{RawName: "Tepung", Qty: 10, LineSubtotal: 200000.0}},
+			}},
+			{StartPage: 3, EndPage: 3, Receipt: ExtractedReceipt{
+				DocType:      "SURAT_JALAN",
+				SupplierName: "CV C",
+				PurchaseDate: "2026-12-22",
+				Items:        []ExtractedLineItem{{RawName: "Susu", Qty: 2}},
+			}},
+		}
+		_, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 3 {
+			t.Fatalf("expected unrelated SURAT_JALAN to remain separate (3 docs), got %d", len(docs))
+		}
+	})
+
+	t.Run("consecutive continuation page without PT header and without item overlap still merges", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				DocType:      "NOTA_BELI",
+				SupplierName: "PT. Panjang Sekali",
+				PurchaseDate: "2026-12-20",
+				Items:        []ExtractedLineItem{{RawName: "Item Hal 1", Qty: 1, LineSubtotal: 100000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				DocType:    "NOTA_BELI",
+				GrandTotal: 250000.0,
+				Items:      []ExtractedLineItem{{RawName: "Item Hal 2", Qty: 1, LineSubtotal: 150000.0}},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 2 || !reflect.DeepEqual(primary.PageNumbers, []int{1, 2}) {
+			t.Fatalf("expected adjacent continuation merge into 1 doc with 2 items & pages [1 2], got docs=%d items=%d pages=%v", len(docs), len(primary.Items), primary.PageNumbers)
+		}
+	})
+
+	t.Run("continuation page with left-truncated PT header merges into page 1", func(t *testing.T) {
+		chunks := []PageExtractionChunk{
+			{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+				SupplierName: "PT. SRIKANDI KENCANA UNGGUL",
+				PurchaseDate: "2026-12-20",
+				Items:        []ExtractedLineItem{{RawName: "Barang 1", Qty: 1, LineSubtotal: 50000.0}},
+			}},
+			{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+				SupplierName: "KANDI KENCANA UNGGUL",
+				PurchaseDate: "2026-12-20",
+				GrandTotal:   120000.0,
+				Items:        []ExtractedLineItem{{RawName: "Barang 2", Qty: 1, LineSubtotal: 70000.0}},
+			}},
+		}
+		primary, docs, _ := stitchExtractedPages(chunks)
+		if len(docs) != 1 || len(primary.Items) != 2 {
+			t.Fatalf("expected left-truncated PT continuation to merge into 1 doc with 2 items, got docs=%d items=%d", len(docs), len(primary.Items))
+		}
+	})
 }

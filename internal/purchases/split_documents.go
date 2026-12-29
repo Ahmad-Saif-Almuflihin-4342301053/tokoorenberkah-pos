@@ -799,7 +799,30 @@ func resolveSplitChildFallbackSupplier(srcSupplierID pgtype.UUID, docSupplierNam
 func shouldInheritParentSupplierByName(srcSupplierName, docSupplierName string) bool {
 	docKey := normalizeSupplierLookupKey(docSupplierName)
 	srcKey := normalizeSupplierLookupKey(srcSupplierName)
-	return docKey != "" && srcKey != "" && docKey == srcKey
+	return suppliersMatchNormalized(srcKey, docKey)
+}
+
+// suppliersMatchNormalized returns true when keys match exactly or one is a
+// significant left-truncated suffix (>= 2 words, >= 10 chars, >= 45% length)
+// of the other, handling clipped PT headers on receipt photos.
+func suppliersMatchNormalized(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	shorter, longer := a, b
+	if len(shorter) > len(longer) {
+		shorter, longer = longer, shorter
+	}
+	if len(strings.Fields(shorter)) < 2 || len(shorter) < 10 {
+		return false
+	}
+	if !strings.HasSuffix(longer, shorter) {
+		return false
+	}
+	return float64(len(shorter))/float64(len(longer)) >= 0.45
 }
 
 func resolveSplitPaymentStatus(raw, fallback string) string {

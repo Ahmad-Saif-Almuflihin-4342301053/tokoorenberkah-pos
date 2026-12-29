@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261228h';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229b';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261228h';
+} from './receiptCapture.js?v=20261229b';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2406,6 +2406,9 @@ export function createPosApp() {
     purchaseSupplierQuery: '',
     purchaseSubmitting: false,
     receiptViewer: { zoom: 1, rotate: 0, mobileExpanded: false },
+    // Feature flags (Issue #137: AI-first single intake; set true to re-enable legacy UI)
+    showTidyGachaCard: false,
+    showLegacyBarangIntake: false,
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
     receiptViewerDlg: createReceiptViewerState(),

@@ -233,10 +233,11 @@ func (s *Service) CommitPurchase(
 		return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
 	}
 
+	createdByName := make(map[string]*lockedProductRow)
 	for _, it := range items {
 		stats, err := commitSingleItemTx(
 			ctx, tx, tenantID, actorID, purchaseID, cur, invoiceLabel,
-			shouldMutateStock, it, lockedProducts,
+			shouldMutateStock, it, lockedProducts, createdByName,
 		)
 		if err != nil {
 			return CommitPurchaseResult{}, err
@@ -563,16 +564,30 @@ func lockProductsForCommit(
 	return locked, nil
 }
 
+func resolveBatchReceivedAt(purchaseDate pgtype.Date, now time.Time) time.Time {
+	if !purchaseDate.Valid {
+		return now
+	}
+	todayUTC := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	pDayUTC := time.Date(purchaseDate.Time.Year(), purchaseDate.Time.Month(), purchaseDate.Time.Day(), 0, 0, 0, 0, time.UTC)
+	if pDayUTC.Equal(todayUTC) {
+		return now
+	}
+	return pDayUTC
+}
+
 func createBatchForCommit(
 	ctx context.Context,
 	tx pgx.Tx,
 	tenantID, actorID, purchaseID, supplierID, locationID pgtype.UUID,
+	purchaseDate pgtype.Date,
 	invoiceLabel string,
 	it preparedCommitItem,
 	conv, unitCostPerBase, currentStock float64,
 ) (pgtype.UUID, error) {
 	addedBaseQty := RoundQty3(it.qty * conv)
 	now := time.Now().UTC()
+	receivedAt := resolveBatchReceivedAt(purchaseDate, now)
 	batchCode := newPurchaseBatchCode(now)
 	note := fmt.Sprintf("Pembelian %s", invoiceLabel)
 
@@ -595,7 +610,7 @@ func createBatchForCommit(
 		db.NumericFromFloat(addedBaseQty, 3),
 		db.NumericFromFloat(unitCostPerBase, 4),
 		note,
-		pgtype.Timestamptz{Time: now, Valid: true},
+		pgtype.Timestamptz{Time: receivedAt, Valid: true},
 		supplierID,
 		purchaseID,
 		locationID,

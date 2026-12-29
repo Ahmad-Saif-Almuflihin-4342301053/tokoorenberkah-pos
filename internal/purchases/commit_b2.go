@@ -113,6 +113,11 @@ func computeCommitUnitCostPerBase(it preparedCommitItem, conv, fallbackCost floa
 	if it.unitCost > 0 {
 		return RoundCost4(it.unitCost / conv)
 	}
+	// Explicit bonus/free line (qty > 0, unit_cost = 0, subtotal = 0) gets batch unit_cost = 0
+	// without overwriting master products.cost_price (guarded by shouldUpdateExistingHPP).
+	if it.qty > 0 && it.unitCost == 0 && it.subtotal == 0 {
+		return 0
+	}
 	return fallbackCost
 }
 
@@ -531,6 +536,14 @@ type commitItemStats struct {
 	productsCreated    int
 }
 
+func inlineProductDedupKey(it preparedCommitItem) string {
+	name := strings.TrimSpace(it.productName)
+	if name == "" {
+		name = strings.TrimSpace(it.rawItemName)
+	}
+	return strings.ToLower(name)
+}
+
 func commitSingleItemTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -540,6 +553,7 @@ func commitSingleItemTx(
 	shouldMutateStock bool,
 	it preparedCommitItem,
 	lockedProducts map[string]*lockedProductRow,
+	createdByName map[string]*lockedProductRow,
 ) (commitItemStats, error) {
 	var (
 		stats          commitItemStats
@@ -549,14 +563,22 @@ func commitSingleItemTx(
 	rawName := it.rawItemName
 
 	if !it.productID.Valid && shouldMutateStock {
-		prod, err := createInlineProductForCommitTx(ctx, tx, tenantID, actorID, it, invoiceLabel)
-		if err != nil {
-			return stats, err
+		dedupKey := inlineProductDedupKey(it)
+		if existing, dup := createdByName[dedupKey]; dedupKey != "" && dup {
+			it.productID = existing.id
+		} else {
+			prod, err := createInlineProductForCommitTx(ctx, tx, tenantID, actorID, it, invoiceLabel)
+			if err != nil {
+				return stats, err
+			}
+			it.productID = prod.id
+			lockedProducts[prod.id.String()] = prod
+			if dedupKey != "" {
+				createdByName[dedupKey] = prod
+			}
+			isNewlyCreated = true
+			stats.productsCreated++
 		}
-		it.productID = prod.id
-		lockedProducts[prod.id.String()] = prod
-		isNewlyCreated = true
-		stats.productsCreated++
 	}
 
 	if it.productID.Valid {
@@ -640,7 +662,7 @@ func applyCommittedStockAndHPPTx(
 	if shouldMutateStock && it.qty > 0 {
 		batchID, err = createBatchForCommit(
 			ctx, tx, tenantID, actorID, purchaseID, cur.supplierID, prod.locationID,
-			invoiceLabel, it, conv, unitCostPerBase, prod.currentStock,
+			cur.purchaseDate, invoiceLabel, it, conv, unitCostPerBase, prod.currentStock,
 		)
 		if err != nil {
 			return pgtype.UUID{}, err

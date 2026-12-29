@@ -1079,6 +1079,7 @@ func stitchExtractedPages(chunks []PageExtractionChunk) (ExtractedReceipt, []Ext
 		}
 	}
 	if len(docs) > 1 {
+		docs = attachDeliveryNotesToInvoices(docs)
 		sortDocsByFirstPage(docs)
 	}
 
@@ -1181,6 +1182,191 @@ func findMergeableDocIndex(docs []ExtractedReceipt, next ExtractedReceipt) int {
 			return i
 		}
 	}
+	for i := len(docs) - 1; i >= 0; i-- {
+		if isAdjacentContinuation(docs[i], next) {
+			return i
+		}
+	}
+	return -1
+}
+
+func docMaxPage(d ExtractedReceipt) int {
+	maxP := 0
+	for _, p := range d.PageNumbers {
+		if p > maxP {
+			maxP = p
+		}
+	}
+	return maxP
+}
+
+func docMinPage(d ExtractedReceipt) int {
+	minP := 0
+	for _, p := range d.PageNumbers {
+		if p > 0 && (minP == 0 || p < minP) {
+			minP = p
+		}
+	}
+	return minP
+}
+
+func isDeliveryNoteDoc(d ExtractedReceipt) bool {
+	return strings.EqualFold(strings.TrimSpace(d.DocType), "SURAT_JALAN") ||
+		strings.EqualFold(strings.TrimSpace(d.DocRole), "DELIVERY_NOTE")
+}
+
+func isNonContinuationDocType(d ExtractedReceipt) bool {
+	dt := strings.ToUpper(strings.TrimSpace(d.DocType))
+	switch dt {
+	case "SURAT_JALAN", "PELUNASAN", "RETUR", "BIAYA", "OPERASIONAL":
+		return true
+	}
+	return isDeliveryNoteDoc(d)
+}
+
+func isPurchaseInvoiceCandidate(d ExtractedReceipt) bool {
+	dt := strings.ToUpper(strings.TrimSpace(d.DocType))
+	switch dt {
+	case "SURAT_JALAN", "PELUNASAN", "RETUR":
+		return false
+	}
+	return !isDeliveryNoteDoc(d)
+}
+
+// isAdjacentContinuation merges a consecutive photo without PT header or item overlap
+// into the immediately preceding open (no grand_total yet) invoice page.
+func isAdjacentContinuation(prev, next ExtractedReceipt) bool {
+	if hasFinishedGrandTotal(prev) {
+		return false
+	}
+	if isNonContinuationDocType(prev) || isNonContinuationDocType(next) {
+		return false
+	}
+	if normalizeSupplierLookupKey(next.SupplierName) != "" {
+		return false
+	}
+	invA := normalizedInvoiceKey(prev.InvoiceNumber)
+	invB := normalizedInvoiceKey(next.InvoiceNumber)
+	if invA != "" && invB != "" && invA != invB {
+		return false
+	}
+	dateA := normalizedDateKey(prev.PurchaseDate)
+	dateB := normalizedDateKey(next.PurchaseDate)
+	if dateA != "" && dateB != "" && dateA != dateB {
+		return false
+	}
+	prevMax := docMaxPage(prev)
+	nextMin := docMinPage(next)
+	return prevMax > 0 && nextMin == prevMax+1
+}
+
+func itemNameOnlyOverlapRatio(invItems, sjItems []ExtractedLineItem) float64 {
+	if len(invItems) == 0 || len(sjItems) == 0 {
+		return 0
+	}
+	invNames := make(map[string]struct{}, len(invItems))
+	for _, it := range invItems {
+		if k := NormalizeAliasKey(it.RawName); k != "" {
+			invNames[k] = struct{}{}
+		}
+	}
+	if len(invNames) == 0 {
+		return 0
+	}
+	matched := 0
+	total := 0
+	for _, it := range sjItems {
+		k := NormalizeAliasKey(it.RawName)
+		if k == "" {
+			continue
+		}
+		total++
+		if _, ok := invNames[k]; ok {
+			matched++
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(matched) / float64(total)
+}
+
+// attachDeliveryNotesToInvoices (Opsi 1) attaches compatible SURAT_JALAN photos as
+// page attachments on their matching invoice WITHOUT merging SJ items or totals.
+func attachDeliveryNotesToInvoices(docs []ExtractedReceipt) []ExtractedReceipt {
+	invoiceIndices := make([]int, 0, len(docs))
+	for i, d := range docs {
+		if isPurchaseInvoiceCandidate(d) {
+			invoiceIndices = append(invoiceIndices, i)
+		}
+	}
+	if len(invoiceIndices) == 0 {
+		return docs
+	}
+	attached := make([]bool, len(docs))
+	for i, sj := range docs {
+		if !isDeliveryNoteDoc(sj) {
+			continue
+		}
+		targetIdx := findInvoiceForDeliveryNote(docs, invoiceIndices, sj)
+		if targetIdx < 0 {
+			continue
+		}
+		docs[targetIdx].PageNumbers = mergePageNumbers(docs[targetIdx].PageNumbers, sj.PageNumbers)
+		if len(sj.PageNumbers) > 0 {
+			note := fmt.Sprintf("Halaman %v dilampirkan sebagai Surat Jalan (tanpa menggandakan barang).", sj.PageNumbers)
+			docs[targetIdx].Notes = appendUniqueFlag(docs[targetIdx].Notes, note)
+		}
+		attached[i] = true
+	}
+	out := make([]ExtractedReceipt, 0, len(docs))
+	for i, d := range docs {
+		if !attached[i] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func findInvoiceForDeliveryNote(docs []ExtractedReceipt, invoiceIndices []int, sj ExtractedReceipt) int {
+	supSJ := normalizeSupplierLookupKey(sj.SupplierName)
+	dateSJ := normalizedDateKey(sj.PurchaseDate)
+	invSJ := normalizedInvoiceKey(sj.InvoiceNumber)
+
+	bestIdx := -1
+	bestScore := 0
+	compatibleCount := 0
+	lastCompatibleIdx := -1
+
+	for _, idx := range invoiceIndices {
+		inv := docs[idx]
+		supInv := normalizeSupplierLookupKey(inv.SupplierName)
+		dateInv := normalizedDateKey(inv.PurchaseDate)
+		supOK := (supInv == "" || supSJ == "") || suppliersMatchForContinuation(supInv, supSJ)
+		dateOK := dateInv == "" || dateSJ == "" || dateInv == dateSJ
+		if !supOK || !dateOK {
+			continue
+		}
+		compatibleCount++
+		lastCompatibleIdx = idx
+
+		score := 0
+		if invNo := normalizedInvoiceKey(inv.InvoiceNumber); invNo != "" && invSJ != "" && invNo == invSJ {
+			score = 100
+		} else if ratio := itemNameOnlyOverlapRatio(inv.Items, sj.Items); ratio >= 0.50 {
+			score = 50 + int(math.Round(ratio*40))
+		}
+		if score > bestScore {
+			bestScore = score
+			bestIdx = idx
+		}
+	}
+	if bestIdx >= 0 {
+		return bestIdx
+	}
+	if compatibleCount == 1 && len(invoiceIndices) == 1 {
+		return lastCompatibleIdx
+	}
 	return -1
 }
 
@@ -1229,7 +1415,7 @@ func suppliersMatchForContinuation(supA, supB string) bool {
 	if supA == "" || supB == "" {
 		return false
 	}
-	if supA == supB {
+	if suppliersMatchNormalized(supA, supB) {
 		return true
 	}
 	minLen := len(supA)
@@ -1314,6 +1500,11 @@ func isCarryOverSubtotal(a, b ExtractedReceipt) bool {
 }
 
 func shouldMergeDocuments(a, b ExtractedReceipt) bool {
+	// Never merge a SURAT_JALAN's zero-priced items into a purchase invoice via normal merge;
+	// attachDeliveryNotesToInvoices handles photo attachment without duplicating items.
+	if isDeliveryNoteDoc(a) != isDeliveryNoteDoc(b) {
+		return false
+	}
 	invA := normalizedInvoiceKey(a.InvoiceNumber)
 	invB := normalizedInvoiceKey(b.InvoiceNumber)
 	// Same non-empty invoice number always merges (handles page_order reversal too).
