@@ -203,13 +203,20 @@ func (s *Service) CommitPurchase(
 		cur.totalAmount = ComputePurchaseTotal(nil, subtotals)
 	}
 
+	shouldMutateStock := cur.affectStock && cur.accountingRole == AccountingRolePrimary
+	shouldCreateInlineCatalog := shouldAllowInlineCatalogCreate(cur)
+	if shouldCreateInlineCatalog {
+		if err := resolveInlineExistingProductsTx(ctx, tx, tenantID, shouldMutateStock, items); err != nil {
+			return CommitPurchaseResult{}, err
+		}
+	}
+
 	// Lock all referenced products in deterministic ascending ID order to prevent deadlocks.
 	lockedProducts, err := lockProductsForCommit(ctx, tx, tenantID, items)
 	if err != nil {
 		return CommitPurchaseResult{}, err
 	}
 
-	shouldMutateStock := cur.affectStock && cur.accountingRole == AccountingRolePrimary
 	invoiceLabel := cur.invoiceNo
 	if invoiceLabel == "" {
 		invoiceLabel = purchaseID.String()

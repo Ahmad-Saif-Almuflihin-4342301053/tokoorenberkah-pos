@@ -92,3 +92,40 @@ func TestPrepareCommitItemsPrecisionAndValidation(t *testing.T) {
 		t.Fatalf("expected updateHPP to inherit default true")
 	}
 }
+
+
+func TestShouldAllowInlineCatalogCreate(t *testing.T) {
+	cases := []struct {
+		name string
+		cur  lockedPurchaseCommitRow
+		want bool
+	}{
+		{
+			name: "PRIMARY + BARANG + affectStock=true allows inline catalog create",
+			cur:  lockedPurchaseCommitRow{accountingRole: AccountingRolePrimary, expenseCategory: ExpenseBarang, affectStock: true},
+			want: true,
+		},
+		{
+			name: "PRIMARY + BARANG + affectStock=false (Arsip Lama) allows inline catalog create with 0 stock",
+			cur:  lockedPurchaseCommitRow{accountingRole: AccountingRolePrimary, expenseCategory: ExpenseBarang, affectStock: false},
+			want: true,
+		},
+		{
+			name: "PRIMARY + OPERASIONAL blocks inline catalog create",
+			cur:  lockedPurchaseCommitRow{accountingRole: AccountingRolePrimary, expenseCategory: ExpenseOperasional, affectStock: false},
+			want: false,
+		},
+		{
+			name: "REFERENCE_ONLY blocks inline catalog create",
+			cur:  lockedPurchaseCommitRow{accountingRole: AccountingRoleReferenceOnly, expenseCategory: ExpenseBarang, affectStock: false},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldAllowInlineCatalogCreate(tc.cur); got != tc.want {
+				t.Fatalf("shouldAllowInlineCatalogCreate(%+v) = %v, want %v", tc.cur, got, tc.want)
+			}
+		})
+	}
+}
