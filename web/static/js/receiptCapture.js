@@ -366,17 +366,26 @@ export function shouldLoadMergeCandidates(purchase, ext) {
   const photos = Array.isArray(purchase?.photos) ? purchase.photos : [];
   const photoCount = photos.length > 0 ? photos.length : Number(purchase?.photo_count || 0);
   if (photoCount <= 0) return false;
-  const flags = Array.isArray(ext?.hard_flags) ? ext.hard_flags : [];
-  const nonStdKinds = new Set(['SURAT_JALAN', 'PELUNASAN', 'SEMENTARA', 'RETUR', 'KONSINYASI', 'LANJUTAN']);
-  if (flags.some((f) => {
-    const s = String(f || '');
-    return s === 'item_kosong' || s.startsWith('dokumen_non_standar:');
-  })) return true;
-  if (photos.some((ph) => nonStdKinds.has(String(ph?.doc_type || '').toUpperCase()))) return true;
+  const totalAmount = Number(purchase?.total_amount || 0);
   const items = Array.isArray(ext?.extracted_json?.items)
     ? ext.extracted_json.items
     : (Array.isArray(purchase?.items) ? purchase.items : []);
-  if (items.length === 0 && Number(purchase?.total_amount || 0) > 0) return true;
+  const flags = Array.isArray(ext?.hard_flags) ? ext.hard_flags : [];
+  const nonStdKinds = new Set(['SURAT_JALAN', 'PELUNASAN', 'SEMENTARA', 'RETUR', 'KONSINYASI', 'LANJUTAN']);
+  // Never flag a real invoice that already has price/items + an attached SURAT_JALAN thumbnail.
+  if (flags.some((f) => {
+    const s = String(f || '');
+    if (s === 'item_kosong') return true;
+    if (s.startsWith('dokumen_non_standar:')) {
+      if (s === 'dokumen_non_standar:SURAT_JALAN' && totalAmount > 0 && items.length > 0) return false;
+      return true;
+    }
+    return false;
+  })) return true;
+  if (photos.length > 0 && !(totalAmount > 0 && items.length > 0) && photos.every((ph) => nonStdKinds.has(String(ph?.doc_type || '').toUpperCase()))) {
+    return true;
+  }
+  if (items.length === 0 && totalAmount > 0) return true;
   return false;
 }
 
@@ -469,6 +478,7 @@ export function createAiReviewState() {
     mergeIsNonStandalone: false,
     mergeCandidatesLoading: false,
     mergeCandidates: [],
+    mergeShowAllCandidates: false,
     mergeSearchOpen: false,
     mergeSearchQuery: '',
     mergeSearchResults: [],
@@ -2584,6 +2594,15 @@ export function createReceiptCaptureMethods(deps) {
       return formatSiblingRelayLabel(sib, idx, total);
     },
 
+    visibleAiHardFlags() {
+      const flags = Array.isArray(this.aiReviewDlg?.hardFlags) ? this.aiReviewDlg.hardFlags : [];
+      if (!this.aiReviewDlg?.mergeIsNonStandalone) return flags;
+      return flags.filter((fl) => {
+        const s = typeof fl === 'string' ? fl : (fl?.code || '');
+        return !String(s).startsWith('dokumen_non_standar:') && String(s) !== 'item_kosong';
+      });
+    },
+
     formatMergeDocKindLabel(docKind) {
       return formatMergeDocKindLabel(docKind);
     },
@@ -2599,6 +2618,7 @@ export function createReceiptCaptureMethods(deps) {
         this.aiReviewDlg.mergeDocKind = String(res?.doc_kind || '');
         this.aiReviewDlg.mergeIsNonStandalone = Boolean(res?.is_non_standalone);
         this.aiReviewDlg.mergeCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
+        this.aiReviewDlg.mergeShowAllCandidates = false;
       } catch (_) {
         if (this.aiReviewDlg && this.aiReviewDlg.purchaseId === purchaseId) {
           this.aiReviewDlg.mergeCandidates = [];
