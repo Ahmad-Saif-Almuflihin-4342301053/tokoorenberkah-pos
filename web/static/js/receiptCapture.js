@@ -3910,7 +3910,13 @@ export function createReceiptCaptureMethods(deps) {
       const baseHpp = this.getAiRowBaseUnitHpp(row);
       if (!(baseHpp > 0)) return 0;
       const uConv = parseAiNumericInput(u?.conversion ?? u?.conversion_qty ?? 1) || 1;
-      return Math.round(baseHpp * uConv * 10000) / 10000;
+      const buyConv = this.getAiRowBuyConversion(row);
+      const eff = Number(row?.effective_hpp || row?.unit_price || 0);
+      if (eff > 0 && buyConv > 0 && Math.abs(uConv - buyConv) < 0.0001) {
+        return Math.round(eff * 10000) / 10000;
+      }
+      const raw = Math.round(baseHpp * uConv * 10000) / 10000;
+      return Math.abs(raw - Math.round(raw)) < 0.01 ? Math.round(raw) : raw;
     },
 
     getAiRowUnitLiveMargin(row, u) {

@@ -17,7 +17,7 @@ import (
 )
 
 // ExtractPromptVersion identifies the Vision prompt contract stored in purchase_extractions.
-const ExtractPromptVersion = "v2_guarded_r2"
+const ExtractPromptVersion = "v2_guarded_r3"
 
 const (
 	defaultPrimaryTimeout  = 90 * time.Second
@@ -52,6 +52,8 @@ Aturan ketat:
    - "line_subtotal", "subtotal_dpp", "ppn_amount", "discount_total", "rounding", "grand_total": angka Rupiah sesuai nota (buang sen ",00" di akhir jika ada).
    - Jika nilai tidak tercantum di kertas (misalnya tidak ada grand_total tercetak), isi null — JANGAN mengarang 0.
    - Untuk baris barang bonus / gratis, set "is_bonus": true dan "unit_price": 0 atau null sesuai kertas. Jika ada diskon persen tunggal (mis. "6%"), isi "discount_percent" dan jelaskan di "note". Jika ada diskon bertingkat berurutan seperti "2+5" (potong 2% lalu potong 5% dari sisanya = qty*unit_price*(1-0.02)*(1-0.05), BUKAN 7%), isi "discount_percent": "2+5", isi nominal total potongan ke "line_discount", dan pastikan "line_subtotal" adalah angka bersih akhir sesuai kertas.
+   - Bila nota memiliki kolom diskon per-baris ("%1", "%2", "Disc", "Fix Disc") dan kolom "Netto" / "Total Bersih", WAJIB isi "line_subtotal" dari kolom "Netto" (BUKAN qty * harga bruto), dan isi "line_discount" sesuai selisihnya — agar barang lain yang diskonnya 0 tidak ikut terkena diskon proporsional.
+   - Jika menerima LEBIH DARI 1 foto untuk faktur yang sama (mis. "Halaman 1 dari 2" dan "Halaman 2 dari 2" dengan nomor faktur sama), WAJIB ekstrak SEMUA baris barang dari SETIAP halaman ke dalam "items" (isi "source_page" sesuai nomor halaman foto) — JANGAN berhenti hanya di halaman yang memuat kotak "Total Invoice".
    - ABAIKAN baris "Subtotal Halaman" / "Jumlah Dipindahkan" / "Saldo Bawaan" — JANGAN masukkan sebagai item barang.
 4. Pajak / PPN ("tax_mode"):
    - "EXCLUDED": DPP/Subtotal belum termasuk PPN, lalu ada baris PPN/Pajak yang ditambahkan untuk menghasilkan grand_total. Isi "subtotal_dpp", "ppn_amount", dan "ppn_rate" (mis. 11 atau 12 jika terlihat).
