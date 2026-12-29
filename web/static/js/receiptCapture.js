@@ -187,6 +187,25 @@ export function computeDueDateFromTerm(purchaseDate, days) {
   return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
 }
 
+export function parseCompoundDiscountRate(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return { valid: false, rates: [], factor: 1, effectivePct: 0 };
+  const parts = s.split('+').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return { valid: false, rates: [], factor: 1, effectivePct: 0 };
+  const rates = [];
+  let factor = 1;
+  for (const part of parts) {
+    const r = parseAiNumericInput(part);
+    if (!Number.isFinite(r) || r <= 0 || r >= 100) {
+      return { valid: false, rates: [], factor: 1, effectivePct: 0 };
+    }
+    rates.push(r);
+    factor *= (1 - r / 100);
+  }
+  const effectivePct = Math.round((1 - factor) * 10000) / 100;
+  return { valid: true, rates, factor, effectivePct };
+}
+
 export function parseAiNumericInput(raw) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
   let s = String(raw ?? '').trim().replace(/[^\d.,-]/g, '');
@@ -3141,14 +3160,57 @@ export function createReceiptCaptureMethods(deps) {
       const d = this.aiReviewDlg;
       if (!d?.header) return;
       const rateStr = rawRate !== undefined ? rawRate : (d.header.discount_rate_input ?? '');
-      const rate = parseAiNumericInput(rateStr);
+      const parsed = parseCompoundDiscountRate(rateStr);
       const itemsSub = (d.items || []).reduce((sum, it) => sum + computeAiRowLineSubtotal(it), 0);
-      const disc = rate > 0 ? Math.round(itemsSub * (rate / 100)) : 0;
+      const disc = parsed.valid ? Math.round(itemsSub * (1 - parsed.factor)) : 0;
       d.header.tax_user_edited = true;
       d.header.discount_total = disc;
       d.header.discount_total_display = disc > 0 ? formatAiNumericDisplay(disc) : '';
       this.recalcAllAiRowsHpp(true);
       this.markAiReviewDirty();
+      if (parsed.valid && parsed.rates.length > 1 && typeof this.pushToast === 'function') {
+        this.pushToast(`Diskon efektif ${String(parsed.effectivePct).replace('.', ',')}% → Rp ${disc.toLocaleString('id-ID')}`);
+      }
+    },
+
+    onAiDiscountRateInput(val, event) {
+      const clean = String(val ?? '').replace(/[^0-9.,+ ]/g, '');
+      if (this.aiReviewDlg?.header) this.aiReviewDlg.header.discount_rate_input = clean;
+      if (event?.target && event.target.value !== clean) event.target.value = clean;
+    },
+
+    async saveAiReviewAsDraft() {
+      const d = this.aiReviewDlg;
+      if (!d || d.committing || this.isOlahNotaReadOnly) return;
+      d.headerMenuOpen = false;
+      d.error = '';
+      d.committing = true;
+      try {
+        const purchaseId = d.purchaseId || (typeof this._ensureAiReviewPurchaseCreated === 'function' ? await this._ensureAiReviewPurchaseCreated() : '');
+        if (!purchaseId) return;
+        const supId = String(d.header?.supplier_id || '').trim();
+        const total = Math.max(0, Math.round(Number(this.aiReviewDisplayTotal || d.header?.grand_total || 0)));
+        const payload = {
+          invoice_no: String(d.header?.invoice_no || '').trim(),
+          total_amount: total,
+          status: supId ? 'DRAFT' : 'NEEDS_SUPPLIER',
+          affect_stock: String(d.intentMode || 'NEW').toUpperCase() === 'NEW',
+          notes: String(d.notes || ''),
+        };
+        if (supId) payload.supplier_id = supId;
+        const normDate = normalizeIsoDate(d.header?.purchase_date);
+        if (normDate) payload.purchase_date = normDate;
+
+        const updated = await apiClient.updatePurchase(purchaseId, payload);
+        if (updated) this._upsertPurchaseLocal(updated);
+        d.purchaseStatus = updated?.status || payload.status;
+        d.dirty = false;
+        this.pushToast('Draft tersimpan — nota masih muncul di Beranda');
+      } catch (err) {
+        d.error = err?.message || 'Gagal menyimpan draft nota.';
+      } finally {
+        d.committing = false;
+      }
     },
 
     applyAiPpnDiffFromGrandTotal() {
