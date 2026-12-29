@@ -280,6 +280,8 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getPurchase: (purchaseId) =>
+    requestJson(`/api/v1/purchases/${encodeURIComponent(purchaseId)}`),
   createPurchase: (payload) =>
     requestJson('/api/v1/purchases', {
       method: 'POST',
