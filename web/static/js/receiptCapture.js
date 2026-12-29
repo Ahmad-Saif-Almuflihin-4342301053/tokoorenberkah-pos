@@ -816,10 +816,12 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
   if (dueDate) {
     payload.due_date = dueDate;
   }
-  if (d?.header?.tax_user_edited) {
-    const effectiveTotal = computeAiReviewEffectiveTotal(d.header, d.items);
-    if (effectiveTotal > 0) {
-      payload.total_amount = effectiveTotal;
+  const effectiveTotal = d?.header?.tax_user_edited
+    ? computeAiReviewEffectiveTotal(d.header, d.items)
+    : Math.max(0, Math.round(Number(d?.header?.grand_total || 0)));
+  if (effectiveTotal > 0) {
+    payload.total_amount = effectiveTotal;
+    if (d?.header?.tax_user_edited) {
       payload.grand_total = effectiveTotal;
     }
   }
@@ -1106,16 +1108,37 @@ export function createReceiptCaptureMethods(deps) {
       this._rvResizeHandler = null;
     },
 
-    triggerDirectReceiptCamera(mode = 'draft') {
-      this.receiptViewerDlg.pendingAppend = mode === 'append';
+    get receiptViewerSubmitLabel() {
+      const d = this.receiptViewerDlg;
+      if (d?.saving) return d.statusText || 'Menyimpan...';
+      const photos = Array.isArray(d?.photos) ? d.photos : [];
+      const hasNew = photos.some((p) => p && !p.id && Boolean(p._file));
+      if (hasNew && this.dataSource === 'api') {
+        return photos.length > 1 ? `Proses AI (${photos.length} foto)` : 'Simpan & Baca AI';
+      }
+      return 'Simpan';
+    },
+
+    triggerDirectReceiptCamera(mode = 'draft', supplierId = '') {
+      const isAppend = mode === 'append';
+      this.receiptViewerDlg.pendingAppend = isAppend;
+      if (!isAppend) {
+        const cleanSup = String(supplierId || '').trim();
+        this._pendingDraftSupplierId = (cleanSup && !cleanSup.startsWith('__')) ? cleanSup : '';
+      }
       const input = this.$refs?.receiptNativeCameraInput;
       if (!input) return;
       input.value = '';
       input.click();
     },
 
-    triggerDirectReceiptGallery(mode = 'draft') {
-      this.receiptViewerDlg.pendingAppend = mode === 'append';
+    triggerDirectReceiptGallery(mode = 'draft', supplierId = '') {
+      const isAppend = mode === 'append';
+      this.receiptViewerDlg.pendingAppend = isAppend;
+      if (!isAppend) {
+        const cleanSup = String(supplierId || '').trim();
+        this._pendingDraftSupplierId = (cleanSup && !cleanSup.startsWith('__')) ? cleanSup : '';
+      }
       const input = this.$refs?.receiptFilePicker;
       if (!input) return;
       input.value = '';
@@ -1148,13 +1171,17 @@ export function createReceiptCaptureMethods(deps) {
     _openViewerWithDraftPhotos(photos) {
       this._revokeReceiptDraftUrls(this.receiptViewerDlg.photos);
       this._resetReceiptGestureState();
+      const prefillSupplierId = this._pendingDraftSupplierId || '';
+      this._pendingDraftSupplierId = '';
       this.receiptViewerDlg = {
         ...createReceiptViewerState(),
         open: true,
         mode: 'draft',
         photos,
-        expenseCategory: this.receiptStickyExpenseCategory || 'UNSET',
-        affectStock: this.receiptStickyAffectStock !== false,
+        supplierId: prefillSupplierId,
+        expenseCategory: 'UNSET',
+        paymentStatus: 'UNKNOWN',
+        affectStock: true,
         purchaseDate: toLocalDateKey(new Date()),
         dirty: true,
       };
@@ -1641,8 +1668,6 @@ export function createReceiptCaptureMethods(deps) {
       this.receiptViewerDlg.saving = true;
       this.receiptViewerDlg.error = '';
       this.receiptViewerDlg.menuOpen = false;
-      this.receiptStickyExpenseCategory = this.receiptViewerDlg.expenseCategory || 'UNSET';
-      this.receiptStickyAffectStock = this.receiptViewerDlg.affectStock !== false;
 
       try {
         if (this.dataSource !== 'api') {

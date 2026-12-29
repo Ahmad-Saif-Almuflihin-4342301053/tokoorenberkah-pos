@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261228h">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229a">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261228h"></script>
+  <script type="module" src="./static/js/app.js?v=20261229a"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -963,7 +963,8 @@
                     </div>
                   </template>
 
-                  <!-- Gacha Harian: Cicil Rapikan Barang (anti-dup per tenant/sesi) -->
+                  <!-- Gacha Harian: Cicil Rapikan Barang (hidden via feature flag showTidyGachaCard, Issue #137) -->
+                  <template x-if="showTidyGachaCard">
                   <div class="space-y-2">
                     <div class="flex items-center justify-between">
                       <h2 class="text-sm font-bold text-[var(--text-primary)]">Cicil Cek Data Barang</h2>
@@ -999,6 +1000,7 @@
                       </div>
                     </template>
                   </div>
+                  </template>
                 </div>
               </div>
             </section>
@@ -1481,8 +1483,9 @@
                 <h1 id="h-barang" class="text-[28px] leading-tight font-extrabold tracking-tight text-[var(--text-primary)]">Barang</h1>
                 <template x-if="role === 'OWNER'">
                   <div class="flex items-center gap-2">
-                    <button type="button" @click="openStockInDialog()" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870] active:scale-[0.98]">+ Stok</button>
-                    <button type="button" @click="openAddProductDialog()" class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]">+ Barang</button>
+                    <button type="button" x-show="!showLegacyBarangIntake" @click="triggerDirectReceiptCamera('draft')" class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">+ Belanja</button>
+                    <button type="button" x-show="showLegacyBarangIntake" @click="openStockInDialog()" class="min-h-[38px] rounded-full bg-[var(--wise-mint)] px-3.5 text-xs font-bold text-[#163300] dark:text-[#9FE870] active:scale-[0.98]">+ Stok</button>
+                    <button type="button" x-show="showLegacyBarangIntake" @click="openAddProductDialog()" class="min-h-[38px] rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] active:scale-[0.98]">+ Barang</button>
                   </div>
                 </template>
               </div>
@@ -1644,7 +1647,7 @@
                       </div>
                     </div>
                     <div class="flex items-center gap-2">
-                      <template x-if="role === 'OWNER'">
+                      <template x-if="role === 'OWNER' && showLegacyBarangIntake">
                         <button type="button" @click="openStockInDialog(activeProductDetail)" class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:opacity-80">+ Stok Masuk</button>
                       </template>
                       <template x-if="role === 'OWNER'">
@@ -1796,7 +1799,7 @@
                               <span x-text="' · Min Stok: ' + p.min_stock + ' ' + p.base_unit"></span>
                             </div>
                             <div class="flex items-center gap-2">
-                              <template x-if="role === 'OWNER'">
+                              <template x-if="role === 'OWNER' && showLegacyBarangIntake">
                                 <button type="button" @click="openStockInDialog(p)" class="min-h-[34px] rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:opacity-80">+ Stok Masuk</button>
                               </template>
                               <template x-if="role === 'OWNER'">
@@ -3160,7 +3163,7 @@
                     <div class="relative flex shrink-0 items-stretch" x-data="{ notaAddOpen: false }" @click.outside="notaAddOpen = false">
                       <button
                         type="button"
-                        @click="triggerDirectReceiptCamera('draft')"
+                        @click="triggerDirectReceiptCamera('draft', selectedPurchasePartyGroup ? selectedPurchasePartyGroup.key : '')"
                         class="inline-flex min-h-[40px] items-center gap-1.5 rounded-l-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
                         + Foto Nota
                       </button>
@@ -3176,7 +3179,7 @@
                         class="absolute top-full right-0 z-30 mt-1 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
                         <button
                           type="button"
-                          @click="notaAddOpen = false; triggerDirectReceiptGallery('draft')"
+                          @click="notaAddOpen = false; triggerDirectReceiptGallery('draft', selectedPurchasePartyGroup ? selectedPurchasePartyGroup.key : '')"
                           class="flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
                           Upload File / Galeri
                         </button>
@@ -5703,6 +5706,7 @@
                 <button
                   type="button"
                   role="menuitem"
+                  x-show="showLegacyBarangIntake"
                   @click="editSaveMenuOpen = false; closeDialog('editProductDialog'); openStockInDialog(products.find(x => x.id === editProductForm.id))"
                   class="flex w-full items-center px-3.5 py-2.5 text-left text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)]">
                   + Stok Masuk
@@ -6834,9 +6838,6 @@
             x-show="!receiptViewerDlg.readonly || receiptViewerDlg.photos.length > 1"
             class="shrink-0 text-sm font-semibold text-[#f8fafc] tabular-nums"
             x-text="receiptViewerDlg.photos.length ? ((receiptViewerDlg.activeIndex + 1) + ' / ' + receiptViewerDlg.photos.length) : '0 / 0'"></span>
-          <span
-            x-show="!receiptViewerDlg.readonly && !receiptViewerDlg.affectStock"
-            class="shrink-0 text-[11px] font-medium text-white/70">· Arsip</span>
         </div>
 
         <div class="flex items-center gap-1.5">
@@ -6852,100 +6853,6 @@
             class="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 text-xs font-semibold text-[#f8fafc] transition hover:bg-white/10">
             Putar
           </button>
-          <div x-show="!receiptViewerDlg.readonly" class="relative" @click.outside="receiptViewerDlg.menuOpen = false">
-            <button
-              type="button"
-              @click="receiptViewerDlg.menuOpen = !receiptViewerDlg.menuOpen"
-              aria-label="Menu opsi nota"
-              class="flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold text-[#f8fafc] transition hover:bg-white/10">
-              ⋮
-            </button>
-            <div
-              x-show="receiptViewerDlg.menuOpen"
-              x-transition
-              class="absolute right-0 mt-1 w-64 rounded-xl border border-white/15 bg-[#151814] p-2 text-xs text-[#f8fafc] shadow-2xl">
-              <div class="px-2 py-1.5">
-                <label class="mb-1 block text-[11px] font-medium text-white/60">Jenis dokumen</label>
-                <select
-                  aria-label="Jenis dokumen"
-                  :value="activeReceiptPhoto ? activeReceiptPhoto.doc_type : 'AUTO'"
-                  @change="updateActivePhotoMeta({ doc_type: $event.target.value })"
-                  class="w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc]">
-                  <template x-for="opt in receiptDocTypeChoices" :key="opt.value">
-                    <option :value="opt.value" x-text="opt.label"></option>
-                  </template>
-                </select>
-                <template x-if="activeReceiptPhoto && activeReceiptPhoto.doc_type === 'LAINNYA'">
-                  <input
-                    type="text"
-                    data-clarity-mask="true"
-                    placeholder="Sebutkan jenis nota..."
-                    :value="activeReceiptPhoto.doc_type_custom || ''"
-                    @input="if (activeReceiptPhoto) { activeReceiptPhoto.doc_type_custom = $event.target.value; if (activeReceiptPhoto.id) activeReceiptPhoto._dirtyMeta = true; receiptViewerDlg.dirty = true; }"
-                    class="mt-1.5 w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc] placeholder:text-white/40 focus:border-[#9FE870] focus:outline-none"
-                  >
-                </template>
-              </div>
-              <div class="px-2 py-1.5">
-                <label class="mb-1 block text-[11px] font-medium text-white/60">Keperluan</label>
-                <select
-                  :value="receiptViewerDlg.expenseCategory"
-                  @change="updateViewerPurchaseMeta({ expense_category: $event.target.value })"
-                  class="w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc]">
-                  <option value="BARANG">Beli barang</option>
-                  <option value="OPERASIONAL">Operasional</option>
-                  <option value="UNSET">Belum ditentukan</option>
-                </select>
-              </div>
-              <div class="px-2 py-1.5">
-                <label class="mb-1 block text-[11px] font-medium text-white/60">Status bayar</label>
-                <select
-                  :value="receiptViewerDlg.paymentStatus"
-                  @change="updateViewerPurchaseMeta({ payment_status: $event.target.value })"
-                  class="w-full rounded-lg border border-white/15 bg-[#0b0d0a] px-2.5 py-1.5 text-xs text-[#f8fafc]">
-                  <option value="UNKNOWN">Belum final</option>
-                  <option value="UNPAID">Belum lunas</option>
-                  <option value="PARTIAL">Sebagian</option>
-                  <option value="PAID">Lunas</option>
-                </select>
-              </div>
-              <template x-if="receiptViewerDlg.mode === 'existing'">
-                <div>
-                  <div class="my-1 border-t border-white/10"></div>
-                  <button
-                    type="button"
-                    x-show="receiptViewerDlg.photos.length > 1"
-                    @click="splitActiveReceiptPhoto()"
-                    :disabled="receiptViewerDlg.saving"
-                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10 disabled:opacity-50">
-                    Pisahkan ke nota baru
-                  </button>
-                  <button
-                    type="button"
-                    @click="openPurchaseDetailsFromViewer()"
-                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
-                    Rincian &amp; isi barang
-                  </button>
-                  <button
-                    type="button"
-                    x-show="dataSource === 'api'"
-                    @click="receiptViewerDlg.menuOpen = false; triggerPurchaseAiExtract(receiptViewerDlg.purchaseId)"
-                    :disabled="isPurchaseAiBusy(receiptViewerDlg.purchaseId)"
-                    class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left font-semibold text-[#9FE870] hover:bg-white/10 disabled:pointer-events-none disabled:opacity-50">
-                    <span x-show="isPurchaseAiBusy(receiptViewerDlg.purchaseId)" class="h-3 w-3 animate-spin rounded-full border-2 border-[#9FE870] border-t-transparent"></span>
-                    <span x-text="isPurchaseAiBusy(receiptViewerDlg.purchaseId) ? 'Membaca nota...' : 'Baca Nota (AI)'"></span>
-                  </button>
-                  <button
-                    type="button"
-                    x-show="dataSource === 'api' && getPurchaseAiBadge((purchases || []).find((row) => row && row.id === receiptViewerDlg.purchaseId) || { id: receiptViewerDlg.purchaseId })"
-                    @click="receiptViewerDlg.menuOpen = false; openAiReviewForPurchase(receiptViewerDlg.purchaseId)"
-                    class="flex w-full items-center rounded-lg px-2 py-2 text-left font-medium hover:bg-white/10">
-                    Review Nota
-                  </button>
-                </div>
-              </template>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -7044,38 +6951,32 @@
         </button>
       </div>
 
-      <!-- Bottom 2-layer Composer (WhatsApp + CapCut) -->
+      <!-- Bottom 1-row AI-First Capture Bar (Issue #137) -->
       <div x-show="!receiptViewerDlg.readonly" class="relative flex shrink-0 flex-col gap-2 border-t border-white/10 bg-[#0b0d0a] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-        <!-- Layer 1: auto-grow note textarea -->
-        <textarea
-          rows="1"
-          data-clarity-mask="true"
-          placeholder="Catatan foto (opsional)..."
-          :value="activeReceiptPhoto ? (activeReceiptPhoto.note || '') : ''"
-          @focus="receiptViewerDlg.composerFocused = true"
-          @blur="receiptViewerDlg.composerFocused = false"
-          @input="if (activeReceiptPhoto) { activeReceiptPhoto.note = $event.target.value; if (activeReceiptPhoto.id) activeReceiptPhoto._dirtyMeta = true; receiptViewerDlg.dirty = true; } autoGrowReceiptNote($event.target)"
-          class="max-h-[120px] min-h-[38px] w-full resize-none rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs leading-relaxed text-[#f8fafc] placeholder:text-white/45 focus:border-[#9FE870] focus:outline-none"></textarea>
-
-        <!-- Layer 2: PT Picker + Arsip + Simpan -->
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              @click="openViewerSupplierPicker()"
-              class="inline-flex min-h-[38px] max-w-[180px] items-center gap-1 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-[#f8fafc] transition hover:bg-white/10">
-              <span class="truncate" x-text="viewerSupplierName || 'Pilih PT'"></span>
-              <span class="shrink-0 text-[10px] text-white/60">▾</span>
-            </button>
-            <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-white/80">
-              <input
-                type="checkbox"
-                :checked="!receiptViewerDlg.affectStock"
-                @change="updateViewerPurchaseMeta({ affect_stock: !$event.target.checked })"
-                class="h-4 w-4 shrink-0 accent-[#9FE870]"
-              >
-              <span>Arsip</span>
-            </label>
+            <div class="inline-flex min-h-[38px] max-w-[200px] items-center rounded-full border border-white/15 bg-white/5 text-xs font-medium text-[#f8fafc]">
+              <button
+                type="button"
+                @click="openViewerSupplierPicker()"
+                class="inline-flex min-h-[38px] min-w-0 items-center gap-1 rounded-full px-3 transition hover:bg-white/10">
+                <span class="truncate" x-text="viewerSupplierName || 'Pilih PT'"></span>
+                <span x-show="!viewerSupplierName" class="shrink-0 text-[10px] text-white/60">▾</span>
+              </button>
+              <button
+                type="button"
+                x-show="Boolean(viewerSupplierName)"
+                @click="selectViewerSupplier(null)"
+                aria-label="Hapus pilihan PT"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full pr-1 text-white/65 transition hover:text-white">
+                ×
+              </button>
+            </div>
+            <span
+              x-show="!viewerSupplierName"
+              class="hidden truncate text-[11px] text-white/55 sm:inline">
+              Otomatis deteksi PT &amp; pisah nota
+            </span>
           </div>
 
           <button
@@ -7083,7 +6984,7 @@
             @click="saveReceiptViewerChanges()"
             :disabled="receiptViewerDlg.saving"
             class="min-h-[40px] shrink-0 rounded-full bg-[#9FE870] px-5 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50"
-            x-text="receiptViewerDlg.saving ? (receiptViewerDlg.statusText || 'Menyimpan...') : 'Simpan'"></button>
+            x-text="receiptViewerSubmitLabel"></button>
         </div>
 
         <!-- Sheet / Popover Pemilih PT (Searchable + Quick-Create) -->

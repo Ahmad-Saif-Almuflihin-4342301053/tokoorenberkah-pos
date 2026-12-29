@@ -113,6 +113,11 @@ func computeCommitUnitCostPerBase(it preparedCommitItem, conv, fallbackCost floa
 	if it.unitCost > 0 {
 		return RoundCost4(it.unitCost / conv)
 	}
+	// Explicit bonus/free line (qty > 0, unit_cost = 0, subtotal = 0) gets batch unit_cost = 0
+	// without overwriting master products.cost_price (guarded by shouldUpdateExistingHPP).
+	if it.qty > 0 && it.unitCost == 0 && it.subtotal == 0 {
+		return 0
+	}
 	return fallbackCost
 }
 
@@ -640,7 +645,7 @@ func applyCommittedStockAndHPPTx(
 	if shouldMutateStock && it.qty > 0 {
 		batchID, err = createBatchForCommit(
 			ctx, tx, tenantID, actorID, purchaseID, cur.supplierID, prod.locationID,
-			invoiceLabel, it, conv, unitCostPerBase, prod.currentStock,
+			cur.purchaseDate, invoiceLabel, it, conv, unitCostPerBase, prod.currentStock,
 		)
 		if err != nil {
 			return pgtype.UUID{}, err

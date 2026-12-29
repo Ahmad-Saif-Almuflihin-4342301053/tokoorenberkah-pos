@@ -384,4 +384,69 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 			t.Fatalf("expected 1 batch for legacy payload, got %d", res.BatchesCreated)
 		}
 	})
+
+	t.Run("(f) retroactive purchase_date sets batch received_at & free bonus item keeps unit_cost=0 without wiping master HPP", func(t *testing.T) {
+		prod, err := catSvc.CreateProduct(ctx, tenantA, actorA, catalog.SaveProductInput{
+			Name:      "Gula Bonus Retro",
+			CostPrice: 14000,
+			Stock:     10,
+			Units:     []catalog.UnitPayload{{Unit: "KG", Conversion: 1, RetailPrice: 17000}},
+		})
+		if err != nil {
+			t.Fatalf("create product: %v", err)
+		}
+		draft, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:      supA.ID,
+			InvoiceNo:       "INV-RETRO-BONUS",
+			PurchaseDate:    "2026-01-15",
+			PaymentStatus:   purchases.PaymentPaid,
+			ExpenseCategory: purchases.ExpenseBarang,
+		})
+		if err != nil {
+			t.Fatalf("create draft: %v", err)
+		}
+		zeroSub := int64(0)
+		res, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, draft.ID), actorA, purchases.CommitPurchaseInput{
+			Items: []purchases.CommitPurchaseItemInput{
+				{
+					ProductID:   prod.ID,
+					RawItemName: "GULA BONUS 2KG",
+					UnitName:    "KG",
+					Qty:         2,
+					UnitCost:    0,
+					Subtotal:    &zeroSub,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CommitPurchase retro bonus: %v", err)
+		}
+		if res.BatchesCreated != 1 {
+			t.Fatalf("expected 1 bonus batch created, got %d", res.BatchesCreated)
+		}
+		var (
+			batchCostNum pgtype.Numeric
+			receivedAt   time.Time
+			masterCost   pgtype.Numeric
+		)
+		if err := pool.QueryRow(ctx, `
+			SELECT unit_cost, received_at
+			FROM product_batches
+			WHERE purchase_id = $1 AND tenant_id = $2
+		`, mustUUID(t, draft.ID), tenantA).Scan(&batchCostNum, &receivedAt); err != nil {
+			t.Fatalf("query bonus batch: %v", err)
+		}
+		if db.FloatFromNumeric(batchCostNum) != 0 {
+			t.Fatalf("expected bonus batch unit_cost=0, got %v", db.FloatFromNumeric(batchCostNum))
+		}
+		if receivedAt.UTC().Format("2006-01-02") != "2026-01-15" {
+			t.Fatalf("expected batch received_at date 2026-01-15, got %s", receivedAt.UTC().Format("2006-01-02"))
+		}
+		if err := pool.QueryRow(ctx, `SELECT cost_price FROM products WHERE id = $1`, mustUUID(t, prod.ID)).Scan(&masterCost); err != nil {
+			t.Fatalf("query master cost_price: %v", err)
+		}
+		if math.Abs(db.FloatFromNumeric(masterCost)-14000) > 0.001 {
+			t.Fatalf("expected master cost_price preserved at 14000, got %v", db.FloatFromNumeric(masterCost))
+		}
+	})
 }
