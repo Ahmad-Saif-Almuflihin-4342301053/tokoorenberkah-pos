@@ -536,6 +536,14 @@ type commitItemStats struct {
 	productsCreated    int
 }
 
+func inlineProductDedupKey(it preparedCommitItem) string {
+	name := strings.TrimSpace(it.productName)
+	if name == "" {
+		name = strings.TrimSpace(it.rawItemName)
+	}
+	return strings.ToLower(name)
+}
+
 func commitSingleItemTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -545,6 +553,7 @@ func commitSingleItemTx(
 	shouldMutateStock bool,
 	it preparedCommitItem,
 	lockedProducts map[string]*lockedProductRow,
+	createdByName map[string]*lockedProductRow,
 ) (commitItemStats, error) {
 	var (
 		stats          commitItemStats
@@ -554,14 +563,22 @@ func commitSingleItemTx(
 	rawName := it.rawItemName
 
 	if !it.productID.Valid && shouldMutateStock {
-		prod, err := createInlineProductForCommitTx(ctx, tx, tenantID, actorID, it, invoiceLabel)
-		if err != nil {
-			return stats, err
+		dedupKey := inlineProductDedupKey(it)
+		if existing, dup := createdByName[dedupKey]; dedupKey != "" && dup {
+			it.productID = existing.id
+		} else {
+			prod, err := createInlineProductForCommitTx(ctx, tx, tenantID, actorID, it, invoiceLabel)
+			if err != nil {
+				return stats, err
+			}
+			it.productID = prod.id
+			lockedProducts[prod.id.String()] = prod
+			if dedupKey != "" {
+				createdByName[dedupKey] = prod
+			}
+			isNewlyCreated = true
+			stats.productsCreated++
 		}
-		it.productID = prod.id
-		lockedProducts[prod.id.String()] = prod
-		isNewlyCreated = true
-		stats.productsCreated++
 	}
 
 	if it.productID.Valid {

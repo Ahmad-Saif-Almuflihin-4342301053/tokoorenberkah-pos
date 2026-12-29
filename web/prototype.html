@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229a">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229b">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229a"></script>
+  <script type="module" src="./static/js/app.js?v=20261229b"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7128,14 +7128,6 @@
               class="absolute top-full right-0 z-40 mt-1 w-60 rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] p-1 shadow-lg">
               <button
                 type="button"
-                x-show="!isOlahNotaReadOnly && aiReviewDlg.documents.length > 1"
-                @click="aiReviewDlg.headerMenuOpen = false; splitAiReviewDocuments()"
-                :disabled="aiReviewDlg.splitting"
-                class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-bold text-[#163300] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
-                <span x-text="aiReviewDlg.splitting ? 'Memisahkan...' : 'Pisah Jadi ' + aiReviewDlg.documents.length + ' Nota'"></span>
-              </button>
-              <button
-                type="button"
                 @click="aiReviewDlg.headerMenuOpen = false; requestAiReviewExtract()"
                 :disabled="isPurchaseAiBusy(aiReviewDlg.purchaseId)"
                 class="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--canvas-subtle)] disabled:opacity-50">
@@ -7318,6 +7310,20 @@
             class="shrink-0 px-2 py-1 whitespace-nowrap"
             x-text="formatSiblingRelayLabel(sib, si, aiReviewDlg.siblings.length)"></button>
         </template>
+      </div>
+
+      <!-- Peringatan Foto Berubah (Ekstraksi AI Basi / STALE, Issue #140) -->
+      <div
+        x-show="!aiReviewDlg.loading && !isOlahNotaReadOnly && aiReviewDlg.isStale"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-amber-50/80 px-4 py-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-200">
+        <span class="font-medium">Foto berubah sejak bacaan AI terakhir — baca ulang agar hasil sesuai.</span>
+        <button
+          type="button"
+          @click="requestAiReviewExtract()"
+          :disabled="isPurchaseAiBusy(aiReviewDlg.purchaseId)"
+          class="min-h-[32px] shrink-0 rounded-full border border-amber-700/30 px-3 text-[11px] font-bold hover:bg-amber-100/70 disabled:opacity-50">
+          Baca Ulang AI
+        </button>
       </div>
 
       <!-- Pratinjau Multi-Nota Sebelum Dipecah (1 Tombol Utama, rata kiri agar tidak tertutup menu ▾) -->

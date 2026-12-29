@@ -449,4 +449,62 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 			t.Fatalf("expected master cost_price preserved at 14000, got %v", db.FloatFromNumeric(masterCost))
 		}
 	})
+
+	t.Run("(g) two inline new product rows with same name in one commit create only 1 product and 2 batches", func(t *testing.T) {
+		draft, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:      supA.ID,
+			InvoiceNo:       "INV-DEDUP-INLINE",
+			PurchaseDate:    "2026-12-28",
+			PaymentStatus:   purchases.PaymentPaid,
+			ExpenseCategory: purchases.ExpenseBarang,
+		})
+		if err != nil {
+			t.Fatalf("create draft: %v", err)
+		}
+		zeroSub := int64(0)
+		res, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, draft.ID), actorA, purchases.CommitPurchaseInput{
+			Items: []purchases.CommitPurchaseItemInput{
+				{
+					ProductName: "Mika Dedup Baru",
+					RawItemName: "MIKA DEDUP BARU",
+					UnitName:    "PCS",
+					BaseUnit:    "PCS",
+					Qty:         10,
+					UnitCost:    2000,
+					Units:       []purchases.CommitProductUnitInput{{Unit: "PCS", Conversion: 1, RetailPrice: 3000, IsBase: true}},
+				},
+				{
+					ProductName: "  mika dedup baru  ",
+					RawItemName: "MIKA DEDUP BONUS",
+					UnitName:    "PCS",
+					BaseUnit:    "PCS",
+					Qty:         2,
+					UnitCost:    0,
+					Subtotal:    &zeroSub,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CommitPurchase inline dedup: %v", err)
+		}
+		if res.ProductsCreated != 1 || res.BatchesCreated != 2 {
+			t.Fatalf("expected 1 product & 2 batches, got products=%d batches=%d", res.ProductsCreated, res.BatchesCreated)
+		}
+		if res.Purchase.Items[0].ProductID != res.Purchase.Items[1].ProductID {
+			t.Fatalf("expected both lines linked to same product ID, got %s vs %s", res.Purchase.Items[0].ProductID, res.Purchase.Items[1].ProductID)
+		}
+		var (
+			stockNum   pgtype.Numeric
+			masterCost pgtype.Numeric
+		)
+		if err := pool.QueryRow(ctx, `SELECT current_stock, cost_price FROM products WHERE id = $1`, mustUUID(t, res.Purchase.Items[0].ProductID)).Scan(&stockNum, &masterCost); err != nil {
+			t.Fatalf("query dedup product: %v", err)
+		}
+		if math.Abs(db.FloatFromNumeric(stockNum)-12) > 0.001 {
+			t.Fatalf("expected combined stock 12, got %v", db.FloatFromNumeric(stockNum))
+		}
+		if math.Abs(db.FloatFromNumeric(masterCost)-2000) > 0.001 {
+			t.Fatalf("expected master cost_price preserved at 2000 (not wiped by bonus row), got %v", db.FloatFromNumeric(masterCost))
+		}
+	})
 }

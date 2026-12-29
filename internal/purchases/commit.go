@@ -233,10 +233,11 @@ func (s *Service) CommitPurchase(
 		return CommitPurchaseResult{}, fmt.Errorf("replace purchase items on commit: %w", err)
 	}
 
+	createdByName := make(map[string]*lockedProductRow)
 	for _, it := range items {
 		stats, err := commitSingleItemTx(
 			ctx, tx, tenantID, actorID, purchaseID, cur, invoiceLabel,
-			shouldMutateStock, it, lockedProducts,
+			shouldMutateStock, it, lockedProducts, createdByName,
 		)
 		if err != nil {
 			return CommitPurchaseResult{}, err

@@ -460,6 +460,7 @@ export function createAiReviewState() {
     purchaseId: '',
     extractionId: '',
     status: '',
+    isStale: false,
     photos: [],
     activePhotoIndex: 0,
     documents: [],
@@ -2200,6 +2201,7 @@ export function createReceiptCaptureMethods(deps) {
         purchaseId: purchase?.id || '',
         extractionId: ext?.id || '',
         status: ext?.status || 'READY_REVIEW',
+        isStale: Boolean(ext?.is_stale),
         photos,
         activePhotoIndex: 0,
         documents,
@@ -2359,6 +2361,16 @@ export function createReceiptCaptureMethods(deps) {
             p.receipt_photo_url = d.photos[0].photo_url;
           }
         }
+        if (d.extractionId) {
+          d.isStale = true;
+          this.aiExtractionsByPurchaseId = {
+            ...(this.aiExtractionsByPurchaseId || {}),
+            [purchaseId]: {
+              ...(this.aiExtractionsByPurchaseId?.[purchaseId] || {}),
+              is_stale: true,
+            },
+          };
+        }
         this.pushToast('Foto nota ditambahkan');
       } catch (err) {
         d.error = err?.message || 'Gagal mengunggah foto nota.';
@@ -2406,6 +2418,16 @@ export function createReceiptCaptureMethods(deps) {
           p.photos = [...nextPhotos];
           p.photo_count = nextPhotos.length;
           p.receipt_photo_url = nextPhotos[0]?.photo_url || '';
+        }
+        if (d.extractionId) {
+          d.isStale = true;
+          this.aiExtractionsByPurchaseId = {
+            ...(this.aiExtractionsByPurchaseId || {}),
+            [d.purchaseId]: {
+              ...(this.aiExtractionsByPurchaseId?.[d.purchaseId] || {}),
+              is_stale: true,
+            },
+          };
         }
         this.pushToast('Foto nota dihapus');
       } catch (err) {
