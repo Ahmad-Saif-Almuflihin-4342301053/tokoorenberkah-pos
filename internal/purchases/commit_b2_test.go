@@ -507,4 +507,138 @@ func TestCommitPurchaseB2Integration(t *testing.T) {
 			t.Fatalf("expected master cost_price preserved at 2000 (not wiped by bonus row), got %v", db.FloatFromNumeric(masterCost))
 		}
 	})
+
+	t.Run("(i) archive mode (!affect_stock) registers brand-new catalog product with 0 stock, units, HPP & alias, dedups across commits, and blocks OPERASIONAL", func(t *testing.T) {
+		affectFalse := false
+		saveAliasTrue := true
+
+		archDraft1, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:      supA.ID,
+			InvoiceNo:       "INV-101/11/26",
+			PurchaseDate:    "2026-11-11",
+			PaymentStatus:   purchases.PaymentPaid,
+			ExpenseCategory: purchases.ExpenseBarang,
+			AffectStock:     &affectFalse,
+		})
+		if err != nil {
+			t.Fatalf("create archive draft 1: %v", err)
+		}
+
+		rackMinyak := "RAK MINYAK"
+		res1, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, archDraft1.ID), actorA, purchases.CommitPurchaseInput{
+			AffectStock: &affectFalse,
+			Items: []purchases.CommitPurchaseItemInput{
+				{
+					ProductName:  "FRYBEST MINYAK PADAT",
+					RawItemName:  "Frybest Frying Fat 15 Kg",
+					UnitName:     "PCS",
+					BaseUnit:     "KG",
+					Qty:          2,
+					UnitCost:     345000,
+					RackLocation: &rackMinyak,
+					SaveAlias:    &saveAliasTrue,
+					Units: []purchases.CommitProductUnitInput{
+						{Unit: "KG", Conversion: 1, RetailPrice: 0, IsBase: true},
+						{Unit: "PCS", Conversion: 15, RetailPrice: 0},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CommitPurchase archive new product: %v", err)
+		}
+		if res1.ProductsCreated != 1 || res1.BatchesCreated != 0 || res1.AliasesSaved != 1 {
+			t.Fatalf("expected products=1 batches=0 aliases=1, got products=%d batches=%d aliases=%d", res1.ProductsCreated, res1.BatchesCreated, res1.AliasesSaved)
+		}
+		createdProdID := res1.Purchase.Items[0].ProductID
+		if createdProdID == "" {
+			t.Fatalf("expected purchase_items.product_id to be populated on archive commit")
+		}
+
+		var (
+			archStock pgtype.Numeric
+			archCost  pgtype.Numeric
+			archRack  string
+			pcsConv   pgtype.Numeric
+		)
+		if err := pool.QueryRow(ctx, `SELECT current_stock, cost_price, rack_location FROM products WHERE id = $1`, mustUUID(t, createdProdID)).Scan(&archStock, &archCost, &archRack); err != nil {
+			t.Fatalf("query created archive product: %v", err)
+		}
+		if math.Abs(db.FloatFromNumeric(archStock)) > 0.001 {
+			t.Fatalf("expected 0 stock on archive-created product, got %v", db.FloatFromNumeric(archStock))
+		}
+		if math.Abs(db.FloatFromNumeric(archCost)-23000) > 0.5 {
+			t.Fatalf("expected initial HPP 23000/KG, got %v", db.FloatFromNumeric(archCost))
+		}
+		if archRack != "RAK MINYAK" {
+			t.Fatalf("expected rack RAK MINYAK, got %q", archRack)
+		}
+		if err := pool.QueryRow(ctx, `SELECT conversion_qty FROM product_units WHERE product_id = $1 AND unit_name = 'PCS'`, mustUUID(t, createdProdID)).Scan(&pcsConv); err != nil {
+			t.Fatalf("query PCS unit conversion: %v", err)
+		}
+		if math.Abs(db.FloatFromNumeric(pcsConv)-15) > 0.001 {
+			t.Fatalf("expected PCS conversion 15, got %v", db.FloatFromNumeric(pcsConv))
+		}
+
+		archDraft2, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:      supA.ID,
+			InvoiceNo:       "INV-088/10/26",
+			PurchaseDate:    "2026-10-10",
+			PaymentStatus:   purchases.PaymentPaid,
+			ExpenseCategory: purchases.ExpenseBarang,
+			AffectStock:     &affectFalse,
+		})
+		if err != nil {
+			t.Fatalf("create archive draft 2: %v", err)
+		}
+		res2, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, archDraft2.ID), actorA, purchases.CommitPurchaseInput{
+			AffectStock: &affectFalse,
+			Items: []purchases.CommitPurchaseItemInput{
+				{
+					ProductName: "  frybest minyak padat ",
+					RawItemName: "FRYBEST FAT 15KG LAMA",
+					UnitName:    "PCS",
+					Qty:         3,
+					UnitCost:    315000,
+					SaveAlias:   &saveAliasTrue,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CommitPurchase second archive dedup: %v", err)
+		}
+		if res2.ProductsCreated != 0 || res2.BatchesCreated != 0 || res2.Purchase.Items[0].ProductID != createdProdID {
+			t.Fatalf("expected dedup to existing product %s with 0 created, got created=%d pid=%s", createdProdID, res2.ProductsCreated, res2.Purchase.Items[0].ProductID)
+		}
+		if err := pool.QueryRow(ctx, `SELECT cost_price FROM products WHERE id = $1`, mustUUID(t, createdProdID)).Scan(&archCost); err != nil {
+			t.Fatalf("re-query cost_price: %v", err)
+		}
+		if math.Abs(db.FloatFromNumeric(archCost)-23000) > 0.5 {
+			t.Fatalf("expected newer HPP 23000 preserved against older archive receipt, got %v", db.FloatFromNumeric(archCost))
+		}
+
+		opDraft, err := svc.CreatePurchase(ctx, tenantA, actorA, purchases.CreatePurchaseInput{
+			SupplierID:      supA.ID,
+			InvoiceNo:       "OP-LISTRIK-11",
+			PurchaseDate:    "2026-11-15",
+			PaymentStatus:   purchases.PaymentPaid,
+			ExpenseCategory: purchases.ExpenseOperasional,
+			AffectStock:     &affectFalse,
+		})
+		if err != nil {
+			t.Fatalf("create operasional draft: %v", err)
+		}
+		resOp, err := svc.CommitPurchase(ctx, tenantA, mustUUID(t, opDraft.ID), actorA, purchases.CommitPurchaseInput{
+			AffectStock: &affectFalse,
+			Items: []purchases.CommitPurchaseItemInput{
+				{ProductName: "TOKEN LISTRIK PLN", RawItemName: "TOKEN LISTRIK", UnitName: "PCS", Qty: 1, UnitCost: 500000},
+			},
+		})
+		if err != nil {
+			t.Fatalf("commit operasional: %v", err)
+		}
+		if resOp.ProductsCreated != 0 || resOp.Purchase.Items[0].ProductID != "" {
+			t.Fatalf("expected 0 catalog products for OPERASIONAL, got created=%d pid=%q", resOp.ProductsCreated, resOp.Purchase.Items[0].ProductID)
+		}
+	})
 }

@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261229h">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261229i">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261229h"></script>
+  <script type="module" src="./static/js/app.js?v=20261229i"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -282,11 +282,6 @@
                   <svg class="h-5 w-5 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
                   <span class="truncate">Nota Pengeluaran</span>
                 </span>
-                <span
-                  x-show="needsSupplierCount > 0"
-                  x-text="needsSupplierCount"
-                  class="inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full border border-[var(--status-pending)]/30 bg-[var(--canvas-surface)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--status-pending)]"
-                  title="Struk perlu isi supplier"></span>
               </button>
             </template>
 
@@ -512,10 +507,6 @@
                       class="flex min-h-[48px] w-full items-center justify-between gap-3 py-2.5 text-left transition active:opacity-70">
                       <span class="text-sm font-semibold text-[var(--text-primary)]">Nota Pengeluaran</span>
                       <span class="flex shrink-0 items-center gap-2">
-                        <span
-                          x-show="needsSupplierCount > 0"
-                          x-text="needsSupplierCount + ' perlu'"
-                          class="text-[11px] font-bold tabular-nums text-[var(--status-pending)]"></span>
                         <span class="text-sm text-[var(--text-subtle)]" aria-hidden="true">›</span>
                       </span>
                     </button>
@@ -937,7 +928,7 @@
                                 data-clarity-mask="true"
                                 class="h-10 w-10 shrink-0 rounded-lg bg-[var(--canvas-subtle)] object-cover">
                               <div class="min-w-0">
-                                <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="notaQueueTop.supplier_name || 'PT belum diisi'"></div>
+                                <div class="truncate text-sm font-bold text-[var(--text-primary)]" x-text="notaQueueTop.supplier_name || 'Supplier belum diisi'"></div>
                                 <div class="truncate text-[11px] text-[var(--text-muted)]">
                                   <span x-text="notaQueueDateLabel(notaQueueTop)"></span>
                                   <template x-if="Number(notaQueueTop.total_amount || 0) > 0">
@@ -2999,14 +2990,6 @@
                       <button type="button" @click="openMobileDrawer()" class="min-h-[40px] shrink-0 rounded-full bg-[var(--canvas-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] lg:hidden">Menu</button>
                       <button
                         type="button"
-                        x-show="needsSupplierCount > 0"
-                        @click="openSupplierTriage()"
-                        class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--status-pending)]/40 bg-[var(--canvas-surface)] px-3.5 text-xs font-bold text-[var(--status-pending)] transition hover:bg-[var(--canvas-subtle)] active:scale-[0.98]">
-                        <span>Lengkapi Sekarang</span>
-                        <span class="tabular-nums" x-text="'(' + needsSupplierCount + ')'"></span>
-                      </button>
-                      <button
-                        type="button"
                         @click="triggerDirectReceiptCamera('draft')"
                         class="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#9FE870] px-4 text-xs font-bold text-[#163300] transition hover:bg-[#8FE05E] active:scale-[0.98]">
                         + Foto Nota
@@ -3089,6 +3072,7 @@
                       </div>
                     </div>
                   </div>
+                  <p x-show="!purchasesLoading || purchasesLoaded" class="text-xs font-semibold tabular-nums text-[var(--text-muted)]" x-text="filteredPurchases.length + ' nota'"></p>
 
                   <!-- Loading -->
                   <template x-if="purchasesLoading && !purchasesLoaded">
@@ -7055,7 +7039,7 @@
           </button>
           <div class="min-w-0">
             <h2 id="ai-review-dlg-title" class="truncate text-sm font-bold leading-tight text-[var(--text-primary)]" x-text="aiReviewDlg.header.invoice_no || 'Review Nota'"></h2>
-            <p class="truncate text-[11px] leading-tight text-[var(--text-muted)]" data-clarity-mask="true" x-text="aiReviewDlg.header.supplier_query || aiReviewDlg.header.supplier_name || 'PT belum dipilih'"></p>
+            <p class="truncate text-[11px] leading-tight text-[var(--text-muted)]" data-clarity-mask="true" x-text="aiReviewDlg.header.supplier_query || aiReviewDlg.header.supplier_name || 'Supplier belum dipilih'"></p>
           </div>
         </div>
 
@@ -7268,7 +7252,7 @@
         class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#9FE870] bg-[#f1fbe9] px-4 py-2.5 text-xs text-[#163300]">
         <div class="space-y-0.5">
           <p class="font-semibold">Simpan nota ini sekarang?</p>
-          <p x-show="aiReviewNewProductCount > 0" class="text-[11px] text-[#163300]" x-text="'Akan dibuat ' + aiReviewNewProductCount + ' barang baru di katalog.'"></p>
+          <p x-show="aiReviewNewProductCount > 0" class="text-[11px] text-[#163300]" x-text="aiReviewDlg.intentMode === 'ARCHIVE' ? ('Akan dibuat ' + aiReviewNewProductCount + ' barang baru di katalog (stok awal 0 — arsip lama).') : ('Akan dibuat ' + aiReviewNewProductCount + ' barang baru di katalog.')"></p>
           <p x-show="aiReviewDuplicateWarning" class="text-[11px] font-semibold text-amber-800">Perhatian: sudah ada nota dengan supplier, tanggal, dan total yang sama.</p>
         </div>
         <div class="flex items-center gap-2">
@@ -7574,7 +7558,7 @@
                 </template>
 
                 <!-- Saran Gabung Foto ke Nota Utama (Open Canvas Ringkas 1 Baris, Issue #150) -->
-                <template x-if="!isOlahNotaReadOnly && aiReviewDlg.mergeIsNonStandalone && aiReviewDlg.photos.length > 0">
+                <template x-if="!isOlahNotaReadOnly && !isPurchaseAiBusy(aiReviewDlg.purchaseId) && aiReviewDlg.mergeIsNonStandalone && aiReviewDlg.photos.length > 0">
                   <div class="border-l-2 border-amber-500 pl-3 py-1 space-y-2 text-xs" data-clarity-mask="true">
                     <p class="font-semibold text-[var(--text-primary)]">
                       Foto ini terbaca sebagai <span x-text="formatMergeDocKindLabel(aiReviewDlg.mergeDocKind)"></span> (bukan faktur beli).
@@ -7658,6 +7642,21 @@
                 <template x-if="!isOlahNotaReadOnly && aiReviewDlg.items.length > 0 && Math.abs(aiReviewTotalDiff.diff) >= 1">
                   <p class="border-l-2 border-amber-500 pl-2.5 text-xs font-medium text-amber-800 dark:text-amber-300 tabular-nums" data-clarity-mask="true" x-text="'Selisih ' + formatRp(Math.abs(aiReviewTotalDiff.diff)) + ' antara total nota dan jumlah baris (cek diskon, ongkir, atau PPN)'"></p>
                 </template>
+
+                <!-- Baris Status Mode Pencatatan & Switch 1-Klik (Anti-jebakan Arsip Lama vs Belanja Baru) -->
+                <div
+                  x-show="!isOlahNotaReadOnly && aiReviewDlg.intentMode !== 'REFERENCE'"
+                  class="flex flex-wrap items-center justify-between gap-2 border-l-2 border-[var(--border-strong)] pl-2.5 text-xs">
+                  <span class="text-[var(--text-secondary)]">
+                    <strong class="font-semibold text-[var(--text-primary)]" x-text="aiReviewDlg.intentMode === 'ARCHIVE' ? 'Arsip Lama' : 'Belanja Baru'"></strong>
+                    <span x-text="aiReviewDlg.intentMode === 'ARCHIVE' ? ' · stok lama tetap aman, barang baru terdaftar stok 0' : ' · masuk stok &amp; update HPP'"></span>
+                  </span>
+                  <button
+                    type="button"
+                    @click="setAiIntentMode(aiReviewDlg.intentMode === 'ARCHIVE' ? 'NEW' : 'ARCHIVE')"
+                    class="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+                    x-text="aiReviewDlg.intentMode === 'ARCHIVE' ? 'Ubah ke Belanja Baru' : 'Ubah ke Arsip Lama'"></button>
+                </div>
 
                 <!-- Filter Chip + Baca Nota (AI) + Tambah Baris (Draft saja) -->
                 <div x-show="!isOlahNotaReadOnly" class="flex flex-wrap items-center justify-between gap-2">
@@ -7797,9 +7796,9 @@
                           <div class="space-y-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
                             <label class="block space-y-1">
                               <span class="font-semibold text-[var(--text-muted)]">Lokasi Rak</span>
-                              <input type="text" x-model="row.rack_location" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" placeholder="RAK A1" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs uppercase disabled:opacity-60">
+                              <input type="text" x-model="row.rack_location" :disabled="isOlahNotaReadOnly" @input="markAiReviewDirty()" placeholder="RAK MINYAK / GUDANG" class="min-h-[40px] w-full rounded-xl bg-[var(--canvas-subtle)] px-2.5 font-mono text-xs uppercase disabled:opacity-60">
                             </label>
-                            <p x-show="!aiReviewDlg.affectStock" class="text-[11px] text-[var(--text-muted)]">Arsip lama — stok tetap aman.</p>
+                            <p x-show="aiReviewDlg.intentMode === 'ARCHIVE'" class="text-[11px] text-[var(--text-muted)]" x-text="row.product_id ? 'Arsip lama — stok &amp; HPP barang lama tetap aman.' : 'Arsip lama — barang baru terdaftar dengan stok awal 0.'"></p>
                             <p x-show="!row.product_id" class="text-[11px] text-[var(--text-muted)]">Harga jual boleh kosong dulu — masuk Cek Cepat.</p>
                             <div class="flex items-center justify-between pt-1">
                               <span class="font-semibold text-[var(--text-muted)]">Bagi Satuan &amp; Harga Jual</span>
@@ -8146,7 +8145,7 @@
                     </label>
                     <label class="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2" :class="aiReviewDlg.intentMode === 'ARCHIVE' ? 'border-[#163300] bg-[#9FE870]/15' : ''">
                       <input type="radio" name="ai_intent_mode" value="ARCHIVE" :checked="aiReviewDlg.intentMode === 'ARCHIVE'" @change="setAiIntentMode('ARCHIVE')" class="h-4 w-4 accent-[#163300]">
-                      <span class="font-semibold text-[var(--text-primary)]">Catat Arsip Lama <span class="font-normal text-[var(--text-muted)]">(Dokumentasi saja — tidak ubah stok &amp; HPP)</span></span>
+                      <span class="font-semibold text-[var(--text-primary)]">Catat Arsip Lama <span class="font-normal text-[var(--text-muted)]">(Stok &amp; HPP barang lama aman; barang baru terdaftar stok 0)</span></span>
                     </label>
                     <label class="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2" :class="aiReviewDlg.intentMode === 'REFERENCE' ? 'border-[#163300] bg-[#9FE870]/15' : ''">
                       <input type="radio" name="ai_intent_mode" value="REFERENCE" :checked="aiReviewDlg.intentMode === 'REFERENCE'" @change="setAiIntentMode('REFERENCE')" class="h-4 w-4 accent-[#163300]">

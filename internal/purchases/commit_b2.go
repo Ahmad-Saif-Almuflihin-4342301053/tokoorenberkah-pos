@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/Ahmad-Saif-Almuflihin-4342301053/serambi-pos/internal/db"
@@ -544,6 +545,90 @@ func inlineProductDedupKey(it preparedCommitItem) string {
 	return strings.ToLower(name)
 }
 
+func shouldAllowInlineCatalogCreate(cur lockedPurchaseCommitRow) bool {
+	if cur.accountingRole != AccountingRolePrimary {
+		return false
+	}
+	return strings.ToUpper(strings.TrimSpace(cur.expenseCategory)) != ExpenseOperasional
+}
+
+// resolveInlineExistingProductsTx serializes concurrent inline product creations per (tenant, normalized name)
+// in sorted key order and links items to an already-existing active product of the exact same name when compatible.
+func resolveInlineExistingProductsTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID pgtype.UUID,
+	shouldMutateStock bool,
+	items []preparedCommitItem,
+) error {
+	uniqueKeys := make(map[string]struct{})
+	sortedKeys := make([]string, 0)
+	for _, it := range items {
+		if it.productID.Valid {
+			continue
+		}
+		dk := inlineProductDedupKey(it)
+		if dk == "" {
+			continue
+		}
+		if _, seen := uniqueKeys[dk]; !seen {
+			uniqueKeys[dk] = struct{}{}
+			sortedKeys = append(sortedKeys, dk)
+		}
+	}
+	if len(sortedKeys) == 0 {
+		return nil
+	}
+	sort.Strings(sortedKeys)
+
+	tenantKey := tenantID.String()
+	for _, dk := range sortedKeys {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, tenantKey, dk); err != nil {
+			return fmt.Errorf("advisory lock inline product name: %w", err)
+		}
+	}
+
+	for i := range items {
+		if items[i].productID.Valid {
+			continue
+		}
+		dk := inlineProductDedupKey(items[i])
+		if dk == "" {
+			continue
+		}
+		hasInlineConv := !shouldMutateStock || len(items[i].units) > 0 || (items[i].unitConversion != nil && *items[i].unitConversion > 0)
+		var matchedID pgtype.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT p.id
+			FROM products p
+			WHERE p.tenant_id = $1
+			  AND p.is_active = true
+			  AND LOWER(BTRIM(p.name)) = $2
+			  AND (
+			      $4::boolean
+			      OR p.base_unit = $3
+			      OR EXISTS (
+			          SELECT 1
+			          FROM product_units pu
+			          WHERE pu.tenant_id = p.tenant_id
+			            AND pu.product_id = p.id
+			            AND pu.unit_name = $3
+			      )
+			  )
+			ORDER BY p.created_at DESC
+			LIMIT 1
+		`, tenantID, dk, items[i].unitName, hasInlineConv).Scan(&matchedID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return fmt.Errorf("lookup existing inline product by name: %w", err)
+		}
+		items[i].productID = matchedID
+	}
+	return nil
+}
+
 func commitSingleItemTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -562,7 +647,7 @@ func commitSingleItemTx(
 	)
 	rawName := it.rawItemName
 
-	if !it.productID.Valid && shouldMutateStock {
+	if !it.productID.Valid && shouldAllowInlineCatalogCreate(cur) {
 		dedupKey := inlineProductDedupKey(it)
 		if existing, dup := createdByName[dedupKey]; dedupKey != "" && dup {
 			it.productID = existing.id

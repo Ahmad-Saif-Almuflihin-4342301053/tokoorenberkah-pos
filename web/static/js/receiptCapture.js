@@ -169,6 +169,16 @@ export function isOlderThanCurrentMonth(isoDate, nowDate = new Date()) {
   return ym < curYm;
 }
 
+export function isOlderThanDays(isoDate, maxDays = 7, nowDate = new Date()) {
+  const norm = normalizeIsoDate(isoDate);
+  if (!norm) return false;
+  const [y, m, d] = norm.split('-').map(Number);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const nowUtc = Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+  const diffDays = Math.floor((nowUtc - targetUtc) / 86400000);
+  return diffDays > Math.max(0, Math.floor(Number(maxDays || 0)));
+}
+
 export function computeDueDateFromTerm(purchaseDate, days) {
   const norm = normalizeIsoDate(purchaseDate);
   const base = norm ? new Date(`${norm}T00:00:00`) : new Date();
@@ -823,7 +833,9 @@ export function buildAiCommitPayload(d, nowDateKey = '') {
         unit_name: String(it?.unit_name || 'PCS').trim().toUpperCase(),
         qty: Number(it?.qty || 0),
         unit_cost: unitCost4,
-        save_alias: Boolean(it?.product_id && String(it?.raw_name || '').trim()),
+        save_alias: !isReference
+          && Boolean(String(it?.raw_name || '').trim())
+          && Boolean(it?.product_id || String(it?.product_query || it?.raw_name || '').trim()),
       };
       if (!it?.product_id) {
         const inlineName = String(it?.product_query || it?.raw_name || '').trim();
@@ -2248,7 +2260,7 @@ export function createReceiptCaptureMethods(deps) {
       let intentMode = 'NEW';
       if (String(purchase?.accounting_role || '').toUpperCase() === 'REFERENCE_ONLY') {
         intentMode = 'REFERENCE';
-      } else if (purchase?.affect_stock === false || isOlderThanCurrentMonth(purchaseDate)) {
+      } else if (purchase?.affect_stock === false || isOlderThanDays(purchaseDate, 7)) {
         intentMode = 'ARCHIVE';
       }
 
@@ -2313,7 +2325,9 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     get aiReviewNewProductCount() {
-      return countNewCatalogProductsInAiReview(this.aiReviewDlg?.items);
+      const d = this.aiReviewDlg;
+      if (!d || String(d.intentMode || '').toUpperCase() === 'REFERENCE') return 0;
+      return countNewCatalogProductsInAiReview(d.items);
     },
 
     get aiReviewDuplicateWarning() {
