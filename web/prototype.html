@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261230c">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261230d">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261230c"></script>
+  <script type="module" src="./static/js/app.js?v=20261230d"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7498,19 +7498,33 @@
                   class="pointer-events-none hidden lg:block absolute z-20 border border-white/80 bg-white/15 shadow-sm"
                   :style="'left:' + aiReviewDlg.magnifier.reticleLeft + 'px; top:' + aiReviewDlg.magnifier.reticleTop + 'px; width:' + aiReviewDlg.magnifier.lensW + 'px; height:' + aiReviewDlg.magnifier.lensH + 'px;'"></div>
               </template>
-              <!-- Overlay Potong (Crop) Foto Nota -->
+              <!-- Overlay Potong (Crop) Foto Nota ala Galeri / WhatsApp -->
               <template x-if="aiReviewDlg.cropMode && activeAiPhotoVisSize.visW > 0">
                 <div
+                  @pointermove.window="onAiCropPointerMove($event)"
+                  @pointerup.window="onAiCropPointerUp($event)"
+                  @pointercancel.window="onAiCropPointerUp($event)"
                   class="absolute z-20 touch-none select-none"
                   :style="'width:' + activeAiPhotoVisSize.visW + 'px; height:' + activeAiPhotoVisSize.visH + 'px;'">
                   <div
                     @pointerdown="onAiCropPointerDown('move', $event)"
-                    class="absolute cursor-move border-2 border-[#9FE870]"
-                    :style="'left:' + (aiReviewDlg.cropRect.x * 100) + '%; top:' + (aiReviewDlg.cropRect.y * 100) + '%; width:' + (aiReviewDlg.cropRect.w * 100) + '%; height:' + (aiReviewDlg.cropRect.h * 100) + '%; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);'">
-                    <button type="button" aria-label="Geser sudut kiri atas" @pointerdown="onAiCropPointerDown('nw', $event)" class="absolute -top-2 -left-2 h-5 w-5 cursor-nwse-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
-                    <button type="button" aria-label="Geser sudut kanan atas" @pointerdown="onAiCropPointerDown('ne', $event)" class="absolute -top-2 -right-2 h-5 w-5 cursor-nesw-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
-                    <button type="button" aria-label="Geser sudut kiri bawah" @pointerdown="onAiCropPointerDown('sw', $event)" class="absolute -bottom-2 -left-2 h-5 w-5 cursor-nesw-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
-                    <button type="button" aria-label="Geser sudut kanan bawah" @pointerdown="onAiCropPointerDown('se', $event)" class="absolute -bottom-2 -right-2 h-5 w-5 cursor-nwse-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
+                    class="absolute cursor-move border border-white/90"
+                    :style="'left:' + (aiReviewDlg.cropRect.x * 100) + '%; top:' + (aiReviewDlg.cropRect.y * 100) + '%; width:' + (aiReviewDlg.cropRect.w * 100) + '%; height:' + (aiReviewDlg.cropRect.h * 100) + '%; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);'">
+                    <!-- Grid 3x3 -->
+                    <div class="pointer-events-none" style="position:absolute;top:0;bottom:0;left:33.333%;width:1px;background:rgba(255,255,255,0.32);"></div>
+                    <div class="pointer-events-none" style="position:absolute;top:0;bottom:0;left:66.666%;width:1px;background:rgba(255,255,255,0.32);"></div>
+                    <div class="pointer-events-none" style="position:absolute;left:0;right:0;top:33.333%;height:1px;background:rgba(255,255,255,0.32);"></div>
+                    <div class="pointer-events-none" style="position:absolute;left:0;right:0;top:66.666%;height:1px;background:rgba(255,255,255,0.32);"></div>
+                    <!-- 4 Edge Handles (Atas, Bawah, Kiri, Kanan) -->
+                    <button type="button" aria-label="Tarik sisi atas" @pointerdown="onAiCropPointerDown('n', $event)" style="position:absolute;top:-12px;left:50%;transform:translateX(-50%);width:56px;height:24px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;background:transparent;"><span style="width:32px;height:4px;border-radius:9999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></span></button>
+                    <button type="button" aria-label="Tarik sisi bawah" @pointerdown="onAiCropPointerDown('s', $event)" style="position:absolute;bottom:-12px;left:50%;transform:translateX(-50%);width:56px;height:24px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;background:transparent;"><span style="width:32px;height:4px;border-radius:9999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></span></button>
+                    <button type="button" aria-label="Tarik sisi kiri" @pointerdown="onAiCropPointerDown('w', $event)" style="position:absolute;left:-12px;top:50%;transform:translateY(-50%);width:24px;height:56px;display:flex;align-items:center;justify-content:center;cursor:ew-resize;background:transparent;"><span style="width:4px;height:32px;border-radius:9999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></span></button>
+                    <button type="button" aria-label="Tarik sisi kanan" @pointerdown="onAiCropPointerDown('e', $event)" style="position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:24px;height:56px;display:flex;align-items:center;justify-content:center;cursor:ew-resize;background:transparent;"><span style="width:4px;height:32px;border-radius:9999px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></span></button>
+                    <!-- 4 Corner L-Brackets -->
+                    <button type="button" aria-label="Geser sudut kiri atas" @pointerdown="onAiCropPointerDown('nw', $event)" style="position:absolute;top:-6px;left:-6px;width:28px;height:28px;display:flex;align-items:flex-start;justify-content:flex-start;cursor:nwse-resize;background:transparent;"><span style="display:block;width:16px;height:16px;border-top:3px solid #9FE870;border-left:3px solid #9FE870;"></span></button>
+                    <button type="button" aria-label="Geser sudut kanan atas" @pointerdown="onAiCropPointerDown('ne', $event)" style="position:absolute;top:-6px;right:-6px;width:28px;height:28px;display:flex;align-items:flex-start;justify-content:flex-end;cursor:nesw-resize;background:transparent;"><span style="display:block;width:16px;height:16px;border-top:3px solid #9FE870;border-right:3px solid #9FE870;"></span></button>
+                    <button type="button" aria-label="Geser sudut kiri bawah" @pointerdown="onAiCropPointerDown('sw', $event)" style="position:absolute;bottom:-6px;left:-6px;width:28px;height:28px;display:flex;align-items:flex-end;justify-content:flex-start;cursor:nesw-resize;background:transparent;"><span style="display:block;width:16px;height:16px;border-bottom:3px solid #9FE870;border-left:3px solid #9FE870;"></span></button>
+                    <button type="button" aria-label="Geser sudut kanan bawah" @pointerdown="onAiCropPointerDown('se', $event)" style="position:absolute;bottom:-6px;right:-6px;width:28px;height:28px;display:flex;align-items:flex-end;justify-content:flex-end;cursor:nwse-resize;background:transparent;"><span style="display:block;width:16px;height:16px;border-bottom:3px solid #9FE870;border-right:3px solid #9FE870;"></span></button>
                   </div>
                 </div>
               </template>
@@ -7546,9 +7560,23 @@
               <div x-show="aiReviewDlg.cropMode" class="absolute inset-x-2 bottom-2 z-30 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/85 px-3 py-2 text-xs text-white">
                 <label class="flex items-center gap-1.5 text-[11px]">
                   <input type="checkbox" x-model="aiReviewDlg.cropKeepOriginal" class="h-3.5 w-3.5 accent-[#9FE870]">
-                  <span>Simpan terpisah (jangan hapus asli)</span>
+                  <span>Simpan terpisah</span>
                 </label>
-                <div class="flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    @click.stop="rotateAiReviewActivePhoto()"
+                    :disabled="aiReviewDlg.cropSaving"
+                    class="min-h-[34px] rounded-full border border-white/25 px-2.5 text-[11px] font-semibold text-white hover:bg-white/10 disabled:opacity-50">
+                    Putar 90°
+                  </button>
+                  <button
+                    type="button"
+                    @click.stop="resetAiPhotoCrop()"
+                    :disabled="aiReviewDlg.cropSaving"
+                    class="min-h-[34px] rounded-full border border-white/25 px-2.5 text-[11px] font-semibold text-white hover:bg-white/10 disabled:opacity-50">
+                    Reset
+                  </button>
                   <button
                     type="button"
                     @click.stop="cancelAiPhotoCrop()"

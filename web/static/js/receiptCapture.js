@@ -609,15 +609,15 @@ async function copyTextToClipboard(text) {
 }
 
 export function createDefaultCropRect() {
-  return { x: 0.05, y: 0.05, w: 0.9, h: 0.65 };
+  return { x: 0, y: 0, w: 1, h: 1 };
 }
 
 export function updateCropRectDrag(rect = createDefaultCropRect(), handle = 'move', dxNorm = 0, dyNorm = 0, minSize = 0.08) {
   const minS = Math.max(0.02, Math.min(0.5, Number(minSize) || 0.08));
-  const x0 = Math.max(0, Math.min(1 - minS, Number(rect?.x ?? 0.05)));
-  const y0 = Math.max(0, Math.min(1 - minS, Number(rect?.y ?? 0.05)));
-  const w0 = Math.max(minS, Math.min(1 - x0, Number(rect?.w ?? 0.9)));
-  const h0 = Math.max(minS, Math.min(1 - y0, Number(rect?.h ?? 0.65)));
+  const x0 = Math.max(0, Math.min(1 - minS, Number(rect?.x ?? 0)));
+  const y0 = Math.max(0, Math.min(1 - minS, Number(rect?.y ?? 0)));
+  const w0 = Math.max(minS, Math.min(1 - x0, Number(rect?.w ?? 1)));
+  const h0 = Math.max(minS, Math.min(1 - y0, Number(rect?.h ?? 1)));
   const r0 = x0 + w0;
   const b0 = y0 + h0;
   const dx = Number(dxNorm) || 0;
@@ -635,16 +635,16 @@ export function updateCropRectDrag(rect = createDefaultCropRect(), handle = 'mov
   let top = y0;
   let right = r0;
   let bottom = b0;
-  if (handle === 'nw' || handle === 'sw') {
+  if (handle === 'w' || handle === 'nw' || handle === 'sw') {
     left = Math.max(0, Math.min(right - minS, x0 + dx));
   }
-  if (handle === 'ne' || handle === 'se') {
+  if (handle === 'e' || handle === 'ne' || handle === 'se') {
     right = Math.min(1, Math.max(left + minS, r0 + dx));
   }
-  if (handle === 'nw' || handle === 'ne') {
+  if (handle === 'n' || handle === 'nw' || handle === 'ne') {
     top = Math.max(0, Math.min(bottom - minS, y0 + dy));
   }
-  if (handle === 'sw' || handle === 'se') {
+  if (handle === 's' || handle === 'sw' || handle === 'se') {
     bottom = Math.min(1, Math.max(top + minS, b0 + dy));
   }
   return {
@@ -2180,6 +2180,7 @@ export function createReceiptCaptureMethods(deps) {
         const hydrated = this._hydrateAiReviewFromExtraction(fresh, latestExt || {}, { preferExtraction: !isFreshCompleted });
         this.aiReviewDlg = {
           ...hydrated,
+          queueMode: ar.queueMode || '',
           activeTab: ar.activeTab || 'items',
           itemFilter: ar.itemFilter || 'all',
           activeItemKey: ar.activeItemKey || '',
@@ -2971,7 +2972,7 @@ export function createReceiptCaptureMethods(deps) {
               : `Foto digabung ke ${targetLabel}. Draft kosong sudah dihapus.`
           );
         }
-        await this.openAiReviewForPurchase(target.id);
+        await this.openAiReviewForPurchase(target.id, { queueMode: d.queueMode || '' });
         if (res?.should_reextract && typeof this.startAiExtractionForPurchase === 'function') {
           this.startAiExtractionForPurchase(target.id);
         }
@@ -3033,7 +3034,7 @@ export function createReceiptCaptureMethods(deps) {
         this.aiReviewDlg.confirmDiscardOpen = true;
         return false;
       }
-      await this.openAiReviewForPurchase(id);
+      await this.openAiReviewForPurchase(id, { queueMode: this.aiReviewDlg?.queueMode || '' });
       return true;
     },
 
@@ -3245,7 +3246,7 @@ export function createReceiptCaptureMethods(deps) {
           this._productsEtag = '';
           await this.syncApiCatalogAndCustomers();
         }
-        await this.openAiReviewForPurchase(updated || d.purchaseId);
+        await this.openAiReviewForPurchase(updated || d.purchaseId, { queueMode: d.queueMode || '' });
         const msg = rolledBack > 0
           ? `Nota dibuka ulang ke Draft (${rolledBack} batch stok ditarik sementara).`
           : 'Nota dibuka ulang ke Draft.';
@@ -3755,6 +3756,12 @@ export function createReceiptCaptureMethods(deps) {
       this._aiCropDrag = null;
     },
 
+    resetAiPhotoCrop() {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.cropRect = createDefaultCropRect();
+      this._aiCropDrag = null;
+    },
+
     onAiCropPointerDown(handle, event) {
       const d = this.aiReviewDlg;
       if (!d?.cropMode || d.cropSaving) return;
@@ -3905,6 +3912,9 @@ export function createReceiptCaptureMethods(deps) {
       ph.rotation_deg = normalizeRotationDeg((ph.rotation_deg || 0) + 90);
       this.aiReviewDlg.photoPanX = 0;
       this.aiReviewDlg.photoPanY = 0;
+      if (this.aiReviewDlg.cropMode) {
+        this.aiReviewDlg.cropRect = createDefaultCropRect();
+      }
       this.hideAiMagnifier();
       this.measureAiPhotoStage();
     },
