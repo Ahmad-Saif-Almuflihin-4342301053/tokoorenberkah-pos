@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261229m';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261230a';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261229m';
+} from './receiptCapture.js?v=20261230a';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2449,6 +2449,8 @@ export function createPosApp() {
     // Feature flags (Issue #137: AI-first single intake; set true to re-enable legacy UI)
     showTidyGachaCard: false,
     showLegacyBarangIntake: false,
+    // Feature flag (Issue #166): tombol Salin ke WA di halaman Olah Nota
+    showCopyWaOwnerPrompt: true,
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
     receiptViewerDlg: createReceiptViewerState(),
