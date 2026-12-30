@@ -483,6 +483,82 @@ export function formatOlahNotaInfoSummary(header = {}, paymentStatus = 'UNKNOWN'
   return [sup, dt, pay, sales, tax].filter(Boolean).join(' · ');
 }
 
+function formatWaRupiah(amount) {
+  const n = Math.max(0, Math.round(Number(amount) || 0));
+  return n.toLocaleString('id-ID');
+}
+
+/**
+ * Format daftar barang Olah Nota menjadi pesan WhatsApp bersih berbasis HPP final
+ * (sudah dipotong diskon & ditambah pajak) untuk ditanyakan ke owner.
+ */
+export function buildAiReviewWaMessage(header = {}, items = []) {
+  const list = Array.isArray(items) ? items : [];
+  const invoiceNo = String(header?.invoice_no || '').trim() || 'Tanpa Nomor';
+  const supplier = String(header?.supplier_query || header?.supplier_name || '').trim() || 'Supplier';
+  const dateStr = formatIndonesianDateShort(header?.purchase_date);
+  const subHeader = dateStr
+    ? `${supplier} (${dateStr}) · Modal sudah bersih dari diskon / pajak`
+    : `${supplier} · Modal sudah bersih dari diskon / pajak`;
+
+  const itemBlocks = list.map((row, idx) => {
+    const name = String(row?.product_query || '').trim() || String(row?.raw_name || '').trim() || 'Barang tanpa nama';
+    const qty = Number(row?.qty || 0);
+    const qtyDisplay = formatAiNumericDisplay(qty) || '0';
+    const unitUpper = String(row?.unit_name || 'PCS').trim().toUpperCase() || 'PCS';
+    const unitLower = unitUpper.toLowerCase();
+    const unitHpp = row?.effective_hpp != null && row?.effective_hpp !== ''
+      ? Number(row.effective_hpp)
+      : Number(row?.unit_price || 0);
+    const lineTotal = qty * unitHpp;
+    return [
+      `${idx + 1}. ${name}`,
+      `   Beli: ${qtyDisplay} ${unitUpper} · Modal: Rp ${formatWaRupiah(unitHpp)}/${unitLower} (Total Rp ${formatWaRupiah(lineTotal)})`,
+    ].join('\n');
+  });
+
+  const sections = [`*Cek Barang — ${invoiceNo}*\n${subHeader}`];
+  if (itemBlocks.length > 0) {
+    sections.push(itemBlocks.join('\n'));
+  }
+  sections.push(
+    [
+      'Balas per nomor ya:',
+      '• Nama barang di toko',
+      '• Dijual eceran apa aja & isinya? (misal: 1 bal = 200 pak, 1 bendel = 5 pak / 1 pail = 5 kg)',
+      '• Harga jualnya (ecer / bendel / utuh) 🙏',
+    ].join('\n')
+  );
+  return sections.join('\n\n');
+}
+
+async function copyTextToClipboard(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below for non-HTTPS or restricted clipboard contexts.
+    }
+  }
+  if (typeof document === 'undefined' || !document.body) return false;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
+}
+
 export function createAiReviewState() {
   return {
     open: false,
@@ -3323,6 +3399,22 @@ export function createReceiptCaptureMethods(deps) {
       if (f === 'unlinked') return items.filter((r) => !r?.product_id);
       if (f === 'warn') return items.filter((r) => this.aiReviewItemNeedsCheck(r));
       return items;
+    },
+
+    async copyAiReviewForWa() {
+      const items = this.filteredAiReviewItems();
+      if (!items.length) {
+        if (typeof this.pushToast === 'function') {
+          this.pushToast('Tidak ada barang untuk disalin');
+        }
+        return false;
+      }
+      const text = buildAiReviewWaMessage(this.aiReviewDlg?.header, items);
+      const copied = await copyTextToClipboard(text);
+      if (typeof this.pushToast === 'function') {
+        this.pushToast(copied ? `Teks WA disalin (${items.length} barang)` : 'Gagal menyalin teks ke clipboard');
+      }
+      return copied;
     },
 
     toggleAiReviewItem(key) {
