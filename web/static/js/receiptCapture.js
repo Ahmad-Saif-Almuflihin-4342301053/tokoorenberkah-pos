@@ -564,12 +564,75 @@ function formatWaItemLine(row, num) {
   ].join('\n');
 }
 
+function normalizeWaItemKey(row) {
+  const pid = String(row?.product_id || '').trim();
+  if (pid) return `pid:${pid}`;
+  const name = String(row?.product_query || row?.raw_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return name ? `name:${name}` : '';
+}
+
+function productHasRetailPrice(product) {
+  if (!product || product.is_active === false) return false;
+  if (Number(product.retail_price || 0) > 0) return true;
+  if (Array.isArray(product.units)) {
+    return product.units.some((u) => Number(u?.retail_price || 0) > 0);
+  }
+  return false;
+}
+
 /**
- * Gabungkan beberapa nota menjadi 1 pesan WhatsApp dengan nomor urut bersambung (1..M)
- * dan 1 footer tunggal di paling bawah.
+ * Filter baris nota untuk WA: lewati barang yang sudah tertaut ke produk katalog
+ * aktif yang sudah memiliki harga jual (retail_price > 0).
+ */
+export function filterWaItemsNeedingPrice(items = [], products = []) {
+  const list = Array.isArray(items) ? items : [];
+  const catalog = Array.isArray(products) ? products : [];
+  if (!catalog.length) {
+    return { items: list, skippedPriced: 0 };
+  }
+  const pricedById = new Map();
+  for (const p of catalog) {
+    if (p && p.id && productHasRetailPrice(p)) {
+      pricedById.set(String(p.id), true);
+    }
+  }
+  if (pricedById.size === 0) {
+    return { items: list, skippedPriced: 0 };
+  }
+  const kept = [];
+  let skippedPriced = 0;
+  for (const row of list) {
+    const pid = String(row?.product_id || '').trim();
+    if (pid && pricedById.has(pid)) {
+      skippedPriced += 1;
+      continue;
+    }
+    kept.push(row);
+  }
+  return { items: kept, skippedPriced };
+}
+
+/**
+ * Gabungkan beberapa nota menjadi 1 pesan WhatsApp dengan nomor urut bersambung (1..M),
+ * deduplikasi barang yang sama lintas nota, dan 1 footer tunggal di paling bawah.
  */
 export function buildAiReviewWaBatchMessage(entries = []) {
-  const list = Array.isArray(entries) ? entries.filter((e) => Array.isArray(e?.items) && e.items.length > 0) : [];
+  const rawList = Array.isArray(entries) ? entries.filter((e) => Array.isArray(e?.items) && e.items.length > 0) : [];
+  if (rawList.length === 0) return '';
+  const seen = new Set();
+  const list = [];
+  for (const entry of rawList) {
+    const uniqueItems = [];
+    for (const row of entry.items) {
+      const k = normalizeWaItemKey(row);
+      if (k && seen.has(k)) continue;
+      if (k) seen.add(k);
+      uniqueItems.push(row);
+    }
+    if (uniqueItems.length > 0) {
+      list.push({ ...entry, items: uniqueItems });
+    }
+  }
   if (list.length === 0) return '';
   if (list.length === 1) {
     return buildAiReviewWaMessage(list[0].header, list[0].items);
@@ -3571,26 +3634,37 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     async copyAiReviewForWa() {
-      const items = this.filteredAiReviewItems();
+      const rawItems = this.filteredAiReviewItems();
+      const { items, skippedPriced } = filterWaItemsNeedingPrice(rawItems, this.products);
       if (!items.length) {
         if (typeof this.pushToast === 'function') {
-          this.pushToast('Tidak ada barang untuk disalin');
+          this.pushToast(
+            skippedPriced > 0
+              ? `Semua barang (${skippedPriced}) sudah punya harga jual`
+              : 'Tidak ada barang untuk disalin'
+          );
         }
         return false;
       }
       const text = buildAiReviewWaMessage(this.aiReviewDlg?.header, items);
       const copied = await copyTextToClipboard(text);
       if (typeof this.pushToast === 'function') {
-        this.pushToast(copied ? `Teks WA disalin (${items.length} barang)` : 'Gagal menyalin teks ke clipboard');
+        const skipSuffix = skippedPriced > 0 ? `, ${skippedPriced} berharga dilewati` : '';
+        this.pushToast(copied ? `Teks WA disalin (${items.length} barang${skipSuffix})` : 'Gagal menyalin teks ke clipboard');
       }
       return copied;
     },
 
     addAiReviewToWaBatch() {
-      const items = this.filteredAiReviewItems();
+      const rawItems = this.filteredAiReviewItems();
+      const { items, skippedPriced } = filterWaItemsNeedingPrice(rawItems, this.products);
       if (!items.length) {
         if (typeof this.pushToast === 'function') {
-          this.pushToast('Tidak ada barang untuk ditambahkan');
+          this.pushToast(
+            skippedPriced > 0
+              ? `Semua barang (${skippedPriced}) sudah punya harga jual`
+              : 'Tidak ada barang untuk ditambahkan'
+          );
         }
         return false;
       }
@@ -3610,7 +3684,8 @@ export function createReceiptCaptureMethods(deps) {
       }
       this.waBatchQueue = queue;
       if (typeof this.pushToast === 'function') {
-        this.pushToast(`Masuk batch WA (${queue.length} nota)`);
+        const skipSuffix = skippedPriced > 0 ? ` (${skippedPriced} berharga dilewati)` : '';
+        this.pushToast(`Masuk batch WA (${queue.length} nota)${skipSuffix}`);
       }
       return true;
     },

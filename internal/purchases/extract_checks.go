@@ -371,7 +371,18 @@ func lineArithmeticMatches(it ExtractedLineItem, sub float64) bool {
 	}
 	disc, _ := ParseAmount(it.LineDiscount)
 	expected := qty*price - math.Abs(disc)
-	return math.Abs(expected-sub) <= AmountTolerance
+	if math.Abs(expected-sub) <= AmountTolerance {
+		return true
+	}
+	// Kasus 1 kolom qty kemasan besar (mis. 1 ZAK / 2 DUS) × harga per eceran (kg/pcs):
+	// izinkan bila line_subtotal merupakan kelipatan bulat (isi kemasan 2..10000) dari expected.
+	if expected > 0 && sub > expected {
+		rounded := math.Round(sub / expected)
+		if rounded >= 2 && rounded <= 10000 && math.Abs(expected*rounded-sub) <= AmountTolerance {
+			return true
+		}
+	}
+	return false
 }
 
 func reconcileTaxMode(res *CheckResult, sumLines float64, hasLines bool, extraSum float64) []string {

@@ -299,3 +299,44 @@ func TestValidateExtraction_AutoCorrectTaxMode(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateExtraction_PackQtyWithPerUnitPrice(t *testing.T) {
+	t.Run("1 ZAK x 46000 per kg = 1150000 dan 2 DUS x 147 per pcs = 294000 lolos tanpa false positive", func(t *testing.T) {
+		r := ExtractedReceipt{
+			DocType:      "NOTA_BELI",
+			SupplierName: "Toko Sumber Jaya",
+			PurchaseDate: "2026-12-05",
+			TaxMode:      "NONE",
+			GrandTotal:   "1.444.000",
+			Items: []ExtractedLineItem{
+				{RawName: "WIJEN KLAPA 25 KG", Qty: 1, Unit: "ZAK", UnitPrice: "46.000", LineSubtotal: "1.150.000"},
+				{RawName: "CUP 1000 PCS", Qty: 2, Unit: "DUS", UnitPrice: "147", LineSubtotal: "294.000"},
+			},
+		}
+		res := ValidateExtraction(r)
+		if slices.Contains(res.HardFlags, "aritmatika_baris_tidak_cocok") {
+			t.Fatalf("expected pack multiple to pass without aritmatika_baris_tidak_cocok, got %v", res.HardFlags)
+		}
+		if len(res.HardFlags) != 0 {
+			t.Fatalf("expected no hard flags, got %v", res.HardFlags)
+		}
+	})
+
+	t.Run("selisih OCR nyata bukan kelipatan bulat tetap kena aritmatika_baris_tidak_cocok", func(t *testing.T) {
+		r := ExtractedReceipt{
+			DocType:      "NOTA_BELI",
+			SupplierName: "Toko Sumber Jaya",
+			PurchaseDate: "2026-12-05",
+			TaxMode:      "NONE",
+			GrandTotal:   "854.050",
+			Items: []ExtractedLineItem{
+				// 34.250 * 25 = 856.250, bukan 854.050 (selisih 2.200) -> wajib tetap kena flag
+				{RawName: "IJO KPS CMR SE 25 KG", Qty: 1, Unit: "ZAK", UnitPrice: "34.250", LineSubtotal: "854.050"},
+			},
+		}
+		res := ValidateExtraction(r)
+		if !slices.Contains(res.HardFlags, "aritmatika_baris_tidak_cocok") {
+			t.Fatalf("expected aritmatika_baris_tidak_cocok for non-multiple OCR error, got %v", res.HardFlags)
+		}
+	})
+}
