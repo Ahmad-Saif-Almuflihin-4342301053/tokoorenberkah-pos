@@ -370,3 +370,31 @@ func TestTruncateUTF8_NeverSplitsMultiByteRune(t *testing.T) {
 		}
 	}
 }
+
+func TestIssue172_ZeroItemTailWithSupplierAndSignatureDateMerges(t *testing.T) {
+	chunks := []PageExtractionChunk{
+		{StartPage: 1, EndPage: 1, Receipt: ExtractedReceipt{
+			DocType:       "NOTA_BELI",
+			SupplierName:  "CV. Kantja Nusantara",
+			InvoiceNumber: "SI.2026.11.02449",
+			PurchaseDate:  "2026-11-30",
+			Items:         []ExtractedLineItem{{RawName: "CUP VICTORY", Qty: 1, LineSubtotal: 4507500.0}},
+		}},
+		{StartPage: 2, EndPage: 2, Receipt: ExtractedReceipt{
+			DocType:       "NOTA_BELI",
+			SupplierName:  "CV Kantja Nusantara",
+			InvoiceNumber: "SI.2026.11.02449",
+			PurchaseDate:  "2026-12-23",
+			GrandTotal:    4507500.0,
+		}},
+	}
+	primary, docs, _ := stitchExtractedPages(chunks)
+	if len(docs) != 1 {
+		t.Fatalf("expected tail page with matching supplier and stamp date to merge, got %d docs", len(docs))
+	}
+	gt, ok := ParseAmount(primary.GrandTotal)
+	if !ok || gt != 4507500 {
+		t.Fatalf("expected merged grand_total 4507500, got %v", primary.GrandTotal)
+	}
+}
+

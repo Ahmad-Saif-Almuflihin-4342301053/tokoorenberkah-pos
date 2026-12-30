@@ -769,11 +769,51 @@ func (s *Service) finalizeExtractionSuccess(
 	}
 
 	if len(docs) > 1 && purchaseID.Valid {
-		roles := resolveAutoSplitAccountingRoles(docs)
-		if _, err := s.splitPurchaseDocumentsWithRoles(ctx, tenantID, purchaseID, pgtype.UUID{}, roles); err != nil {
-			slog.Warn("auto-split purchase documents failed", "job_id", jobID.String(), "purchase_id", purchaseID.String(), "err", err)
+		hasLanjutan, lErr := s.hasPurchasePhotoDocType(ctx, tenantID, purchaseID, DocTypeLanjutan)
+		if lErr != nil {
+			slog.Warn("check LANJUTAN photo failed", "job_id", jobID.String(), "purchase_id", purchaseID.String(), "err", lErr)
+		}
+		if hasLanjutan {
+			// User manually merged continuation photos onto this purchase; never auto-split them back apart.
+			if gt, ok := ParseAmount(receipt.GrandTotal); !ok || gt <= 0 {
+				for _, d := range docs[1:] {
+					if gtNext, okNext := ParseAmount(d.GrandTotal); okNext && gtNext > 0 && len(d.Items) == 0 {
+						receipt = mergeIntoDocument(receipt, d)
+						mergedBytes, _ := json.Marshal(receipt)
+						mergedChecks := ValidateExtraction(receipt)
+						_, _ = s.pool.Exec(writeCtx, `
+							UPDATE purchase_extractions
+							SET extracted_json = $2,
+							    grand_total = $3,
+							    tax_mode = $4,
+							    ppn_amount = $5,
+							    subtotal_dpp = $6,
+							    discount_total = $7,
+							    rounding = $8
+							WHERE id = $1
+						`, jobID, mergedBytes, mergedChecks.GrandTotal, mergedChecks.TaxMode, mergedChecks.PPNAmount, mergedChecks.SubtotalDPP, mergedChecks.DiscountTotal, mergedChecks.Rounding)
+						break
+					}
+				}
+			}
+		} else {
+			roles := resolveAutoSplitAccountingRoles(docs)
+			if _, err := s.splitPurchaseDocumentsWithRoles(ctx, tenantID, purchaseID, pgtype.UUID{}, roles); err != nil {
+				slog.Warn("auto-split purchase documents failed", "job_id", jobID.String(), "purchase_id", purchaseID.String(), "err", err)
+			}
 		}
 	}
+}
+
+func (s *Service) hasPurchasePhotoDocType(ctx context.Context, tenantID, purchaseID pgtype.UUID, docType string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM purchase_photos
+			WHERE tenant_id = $1 AND purchase_id = $2 AND UPPER(doc_type) = UPPER($3)
+		)
+	`, tenantID, purchaseID, docType).Scan(&exists)
+	return exists, err
 }
 
 func (s *Service) markExtractionFailed(jobID pgtype.UUID, res ExtractResponse, errMsg string) {
@@ -1296,10 +1336,19 @@ func isZeroItemTailPage(d ExtractedReceipt) bool {
 	if len(d.Items) > 0 || !hasFinishedGrandTotal(d) {
 		return false
 	}
-	if normalizeSupplierLookupKey(d.SupplierName) != "" {
-		return false
-	}
 	return !isNonContinuationDocType(d)
+}
+
+func tailSupplierCompatible(bodySup, tailSup string) bool {
+	tKey := normalizeSupplierLookupKey(tailSup)
+	if tKey == "" {
+		return true
+	}
+	bKey := normalizeSupplierLookupKey(bodySup)
+	if bKey == "" {
+		return true
+	}
+	return bKey == tKey || strings.Contains(bKey, tKey) || strings.Contains(tKey, bKey)
 }
 
 func pagesAdjacent(a, b ExtractedReceipt) bool {
@@ -1329,11 +1378,18 @@ func mergeZeroItemTailPages(docs []ExtractedReceipt) []ExtractedReceipt {
 			if len(body.Items) == 0 || hasFinishedGrandTotal(body) || isNonContinuationDocType(body) {
 				continue
 			}
-			if bDate, tDate := strings.TrimSpace(body.PurchaseDate), strings.TrimSpace(tail.PurchaseDate); bDate != "" && tDate != "" && bDate != tDate {
+			if !tailSupplierCompatible(body.SupplierName, tail.SupplierName) {
 				continue
 			}
-			if bInv, tInv := strings.TrimSpace(body.InvoiceNumber), strings.TrimSpace(tail.InvoiceNumber); bInv != "" && tInv != "" && !strings.EqualFold(bInv, tInv) {
+			bInv, tInv := strings.TrimSpace(body.InvoiceNumber), strings.TrimSpace(tail.InvoiceNumber)
+			if bInv != "" && tInv != "" && !strings.EqualFold(bInv, tInv) {
 				continue
+			}
+			// Keep strict date guard unless both pages explicitly share the same invoice number.
+			if bInv == "" || tInv == "" {
+				if bDate, tDate := strings.TrimSpace(body.PurchaseDate), strings.TrimSpace(tail.PurchaseDate); bDate != "" && tDate != "" && bDate != tDate {
+					continue
+				}
 			}
 			if pagesAdjacent(body, tail) {
 				targetIdx = j
