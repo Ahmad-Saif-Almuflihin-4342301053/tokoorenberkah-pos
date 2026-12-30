@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261230b">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261230c">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261230b"></script>
+  <script type="module" src="./static/js/app.js?v=20261230c"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -7498,10 +7498,26 @@
                   class="pointer-events-none hidden lg:block absolute z-20 border border-white/80 bg-white/15 shadow-sm"
                   :style="'left:' + aiReviewDlg.magnifier.reticleLeft + 'px; top:' + aiReviewDlg.magnifier.reticleTop + 'px; width:' + aiReviewDlg.magnifier.lensW + 'px; height:' + aiReviewDlg.magnifier.lensH + 'px;'"></div>
               </template>
+              <!-- Overlay Potong (Crop) Foto Nota -->
+              <template x-if="aiReviewDlg.cropMode && activeAiPhotoVisSize.visW > 0">
+                <div
+                  class="absolute z-20 touch-none select-none"
+                  :style="'width:' + activeAiPhotoVisSize.visW + 'px; height:' + activeAiPhotoVisSize.visH + 'px;'">
+                  <div
+                    @pointerdown="onAiCropPointerDown('move', $event)"
+                    class="absolute cursor-move border-2 border-[#9FE870]"
+                    :style="'left:' + (aiReviewDlg.cropRect.x * 100) + '%; top:' + (aiReviewDlg.cropRect.y * 100) + '%; width:' + (aiReviewDlg.cropRect.w * 100) + '%; height:' + (aiReviewDlg.cropRect.h * 100) + '%; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);'">
+                    <button type="button" aria-label="Geser sudut kiri atas" @pointerdown="onAiCropPointerDown('nw', $event)" class="absolute -top-2 -left-2 h-5 w-5 cursor-nwse-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
+                    <button type="button" aria-label="Geser sudut kanan atas" @pointerdown="onAiCropPointerDown('ne', $event)" class="absolute -top-2 -right-2 h-5 w-5 cursor-nesw-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
+                    <button type="button" aria-label="Geser sudut kiri bawah" @pointerdown="onAiCropPointerDown('sw', $event)" class="absolute -bottom-2 -left-2 h-5 w-5 cursor-nesw-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
+                    <button type="button" aria-label="Geser sudut kanan bawah" @pointerdown="onAiCropPointerDown('se', $event)" class="absolute -bottom-2 -right-2 h-5 w-5 cursor-nwse-resize rounded-full border border-[#163300] bg-[#9FE870]"></button>
+                  </div>
+                </div>
+              </template>
               <template x-if="aiReviewDlg.photos.length === 0">
                 <span class="text-xs text-white/60">Tidak ada foto</span>
               </template>
-              <div x-show="aiReviewDlg.photos.length > 0" class="absolute right-2 bottom-2 z-30 flex flex-wrap items-center justify-end gap-1.5">
+              <div x-show="aiReviewDlg.photos.length > 0 && !aiReviewDlg.cropMode" class="absolute right-2 bottom-2 z-30 flex flex-wrap items-center justify-end gap-1.5">
                 <button
                   type="button"
                   @click.stop="toggleAiPhotoZoom()"
@@ -7515,10 +7531,40 @@
                 </button>
                 <button
                   type="button"
+                  x-show="showCropReceiptPhoto && !isOlahNotaReadOnly"
+                  @click.stop="startAiPhotoCrop()"
+                  class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-[#9FE870] hover:bg-black">
+                  Potong
+                </button>
+                <button
+                  type="button"
                   @click.stop="openAiReviewPhotoFullscreen()"
                   class="min-h-[36px] rounded-full bg-black/75 px-3 text-[11px] font-semibold text-white hover:bg-black">
                   Perbesar
                 </button>
+              </div>
+              <div x-show="aiReviewDlg.cropMode" class="absolute inset-x-2 bottom-2 z-30 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/85 px-3 py-2 text-xs text-white">
+                <label class="flex items-center gap-1.5 text-[11px]">
+                  <input type="checkbox" x-model="aiReviewDlg.cropKeepOriginal" class="h-3.5 w-3.5 accent-[#9FE870]">
+                  <span>Simpan terpisah (jangan hapus asli)</span>
+                </label>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    @click.stop="cancelAiPhotoCrop()"
+                    :disabled="aiReviewDlg.cropSaving"
+                    class="min-h-[34px] rounded-full border border-white/25 px-3 text-[11px] font-semibold text-white hover:bg-white/10 disabled:opacity-50">
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    @click.stop="applyAiPhotoCrop()"
+                    :disabled="aiReviewDlg.cropSaving"
+                    class="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#9FE870] px-3 text-[11px] font-bold text-[#163300] hover:bg-[#8FE05E] disabled:pointer-events-none disabled:opacity-50">
+                    <span x-show="aiReviewDlg.cropSaving" class="h-3 w-3 animate-spin rounded-full border-2 border-[#163300] border-t-transparent"></span>
+                    <span x-text="aiReviewDlg.cropSaving ? 'Memotong...' : 'Simpan Potongan'"></span>
+                  </button>
+                </div>
               </div>
             </div>
             <!-- Kotak preview kaca pembesar samping (Desktop hover saja, di kanan kolom foto) -->
@@ -8310,6 +8356,22 @@
                       <span class="font-semibold text-[var(--text-primary)]">Lampiran / Nota Kembar <span class="font-normal text-[var(--text-muted)]">(Referensi saja)</span></span>
                     </label>
                   </div>
+                </div>
+
+                <!-- Total Nota Manual (Koreksi jika AI salah baca nota tumpuk) -->
+                <div class="space-y-1.5 border-b border-[var(--border-subtle)] pb-4">
+                  <span class="font-semibold text-[var(--text-muted)]">Total Nota (Rp)</span>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    data-clarity-mask="true"
+                    :value="aiReviewDlg.header.grand_total_display"
+                    @input="onAiGrandTotalInput($event.target.value, $event)"
+                    placeholder="0"
+                    class="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--canvas-surface)] px-3 text-base tabular-nums text-[var(--text-primary)] sm:text-xs">
+                  <p class="text-[11px] text-[var(--text-muted)]">
+                    Koreksi manual jika hasil baca AI mengambil total dari nota lain yang bertumpuk.
+                  </p>
                 </div>
 
                 <!-- Pajak / PPN (Sederhana, Tarif Bebas) -->

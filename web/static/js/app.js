@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261230b';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261230c';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261230b';
+} from './receiptCapture.js?v=20261230c';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2452,6 +2452,8 @@ export function createPosApp() {
     // Feature flag (Issue #166): tombol Salin ke WA di halaman Olah Nota
     showCopyWaOwnerPrompt: true,
     waBatchQueue: [],
+    // Feature flag (Issue #170): tombol Potong (Crop) foto nota di Olah Nota
+    showCropReceiptPhoto: true,
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
     receiptViewerDlg: createReceiptViewerState(),
