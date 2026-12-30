@@ -502,12 +502,14 @@ export function buildAiReviewWaMessage(header = {}, items = []) {
     : `${supplier} · Modal sudah bersih dari diskon / pajak`;
 
   const itemBlocks = list.map((row, idx) => {
-    const name = String(row?.product_query || row?.raw_name || 'Barang tanpa nama').trim();
+    const name = String(row?.product_query || '').trim() || String(row?.raw_name || '').trim() || 'Barang tanpa nama';
     const qty = Number(row?.qty || 0);
     const qtyDisplay = formatAiNumericDisplay(qty) || '0';
     const unitUpper = String(row?.unit_name || 'PCS').trim().toUpperCase() || 'PCS';
     const unitLower = unitUpper.toLowerCase();
-    const unitHpp = Number(row?.effective_hpp || row?.unit_price || 0);
+    const unitHpp = row?.effective_hpp != null && row?.effective_hpp !== ''
+      ? Number(row.effective_hpp)
+      : Number(row?.unit_price || 0);
     const lineTotal = qty * unitHpp;
     return [
       `${idx + 1}. ${name}`,

@@ -5514,10 +5514,14 @@ test('Issue #166: buildAiReviewWaMessage memformat modal bersih & total baris se
   assert.match(msg, /2\. PLASTIK XX\n   Beli: 15 KG · Modal: Rp 28\.000\/kg \(Total Rp 420\.000\)/);
   assert.match(msg, /Dijual eceran apa aja & isinya\?/);
 
-  const fallbackMsg = buildAiReviewWaMessage({}, [{ raw_name: 'GULA', qty: 2, unit_name: 'KG', unit_price: 15000 }]);
+  const fallbackMsg = buildAiReviewWaMessage({}, [
+    { product_query: '   ', raw_name: 'GULA', qty: 2, unit_name: 'KG', unit_price: 15000 },
+    { raw_name: 'BONUS PLASTIK', qty: 1, unit_name: 'PCS', unit_price: 10000, effective_hpp: 0 },
+  ]);
   assert.match(fallbackMsg, /^\*Cek Barang — Tanpa Nomor\*/);
   assert.match(fallbackMsg, /Supplier · Modal sudah bersih dari diskon \/ pajak/);
-  assert.match(fallbackMsg, /Total Rp 30\.000/);
+  assert.match(fallbackMsg, /1\. GULA\n   Beli: 2 KG · Modal: Rp 15\.000\/kg \(Total Rp 30\.000\)/);
+  assert.match(fallbackMsg, /2\. BONUS PLASTIK\n   Beli: 1 PCS · Modal: Rp 0\/pcs \(Total Rp 0\)/);
 });
 
 test('Issue #166: copyAiReviewForWa menyalin hasil filter aktif ke clipboard dan memicu toast', async () => {
@@ -5526,6 +5530,7 @@ test('Issue #166: copyAiReviewForWa menyalin hasil filter aktif ke clipboard dan
   const toasts = [];
   let copiedText = '';
   const prevNav = globalThis.navigator;
+  const prevDoc = globalThis.document;
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: {
@@ -5559,11 +5564,56 @@ test('Issue #166: copyAiReviewForWa menyalin hasil filter aktif ke clipboard dan
     assert.doesNotMatch(copiedText, /\d+\.\s+TERTAUT/);
     assert.deepEqual(toasts, ['Teks WA disalin (1 barang)']);
     assert.equal(createPosApp().showCopyWaOwnerPrompt, true);
+
+    // Empty filtered list guard
+    ctx.aiReviewDlg.items = [];
+    const emptyOk = await ctx.copyAiReviewForWa();
+    assert.equal(emptyOk, false);
+    assert.equal(toasts[1], 'Tidak ada barang untuk disalin');
+
+    // Fallback to document.execCommand('copy') when navigator.clipboard is unavailable
+    ctx.aiReviewDlg.items = [{ _key: 'c', product_id: '', raw_name: 'FALLBACK', qty: 1, unit_name: 'PCS', effective_hpp: 5000 }];
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
+    let fallbackVal = '';
+    let selected = false;
+    let removed = false;
+    const fakeTa = {
+      value: '',
+      style: {},
+      setAttribute() {},
+      select() {
+        selected = true;
+        fallbackVal = this.value;
+      },
+    };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        createElement: () => fakeTa,
+        body: {
+          appendChild() {},
+          removeChild() {
+            removed = true;
+          },
+        },
+        execCommand: (cmd) => cmd === 'copy' && selected,
+      },
+    });
+    const fallbackOk = await ctx.copyAiReviewForWa();
+    assert.equal(fallbackOk, true);
+    assert.equal(removed, true);
+    assert.match(fallbackVal, /1\. FALLBACK/);
+    assert.equal(toasts[2], 'Teks WA disalin (1 barang)');
   } finally {
     if (prevNav === undefined) {
       delete globalThis.navigator;
     } else {
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
+    }
+    if (prevDoc === undefined) {
+      delete globalThis.document;
+    } else {
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDoc });
     }
   }
 });
