@@ -333,6 +333,22 @@ export function deriveAiTaxMode(sumLines, grandTotal, ppnAmount, includedOverrid
   return 'EXCLUDED';
 }
 
+export function formatAiRowDiscountSummary(row, fmtCost = formatAiNumericDisplay) {
+  if (!row) return '';
+  const qty = Number(row.qty || 0);
+  const price = Number(row.unit_price || 0);
+  const gross = Math.round(Math.max(0, qty * price));
+  const net = computeAiRowLineSubtotal(row);
+  const diffDisc = gross > net ? gross - net : 0;
+  const rawDisc = Math.abs(Number(row.line_discount || 0));
+  const disc = Math.max(rawDisc, diffDisc);
+  const pct = String(row.discount_percent || '').trim();
+  if (!pct && disc < 5) return '';
+  const fmt = (v) => fmtCost(v) || formatAiNumericDisplay(v) || '0';
+  const pctPart = pct ? `${pct}% · ` : '';
+  return `Diskon baris: −Rp ${fmt(disc)} (${pctPart}dari Rp ${fmt(gross)} → Rp ${fmt(net)})`;
+}
+
 export function formatAiRowTaxHppNotice(item, header = {}, fmtCost = formatAiNumericDisplay) {
   const taxMode = normalizeTaxModeChoice(header?.tax_mode);
   const ppn = Math.max(0, Number(header?.ppn_amount || 0));
@@ -2442,7 +2458,13 @@ export function createReceiptCaptureMethods(deps) {
         const unitPrice = Number(it?.unit_price ?? it?.unit_cost ?? 0);
         const lineDisc = Math.abs(Number(it?.line_discount || 0));
         const rawLineSub = Number(it?.line_subtotal ?? it?.subtotal ?? it?.line_total ?? 0);
-        const lineTotal = rawLineSub > 0 ? Math.round(rawLineSub) : Math.round(Math.max(0, qty * unitPrice - lineDisc));
+        const grossLine = Math.round(Math.max(0, qty * unitPrice));
+        const computedFromDisc = Math.round(Math.max(0, qty * unitPrice - lineDisc));
+        const lineTotal = rawLineSub > 0 ? Math.round(rawLineSub) : computedFromDisc;
+        const hasNetDiff = rawLineSub > 0 && Math.abs(lineTotal - computedFromDisc) >= 1;
+        const useLineTotal = Boolean(it?.use_line_total_for_hpp) || hasNetDiff;
+        const effectiveLineDisc = useLineTotal ? Math.max(lineDisc, Math.max(0, grossLine - lineTotal)) : lineDisc;
+        const discountPercent = String(it?.discount_percent || '').trim();
         const resolvedRawName = String(
           it?.raw_name || it?.raw_item_name || it?.name || it?.item_name || it?.product_name || ''
         ).trim();
@@ -2470,8 +2492,9 @@ export function createReceiptCaptureMethods(deps) {
           line_subtotal: lineTotal,
           line_total: lineTotal,
           line_total_display: lineTotal > 0 ? formatAiNumericDisplay(lineTotal) : '',
-          use_line_total_for_hpp: Boolean(it?.use_line_total_for_hpp),
-          line_discount: lineDisc,
+          use_line_total_for_hpp: useLineTotal,
+          line_discount: effectiveLineDisc,
+          discount_percent: discountPercent,
           effective_unit_hpp_backend: beEff != null ? Number(beEff) : null,
           effective_hpp: 0,
           save_alias: Boolean(matchedProd?.id || it?.product_id),
@@ -4431,6 +4454,11 @@ export function createReceiptCaptureMethods(deps) {
       if (prod?.base_unit) return String(prod.base_unit).trim().toUpperCase();
       if (row?.unit_options?.[0]?.unit_name) return String(row.unit_options[0].unit_name).trim().toUpperCase();
       return 'PCS';
+    },
+
+    formatAiRowDiscountSummary(row) {
+      const fmt = (v) => (typeof this.formatCostInput === 'function' ? this.formatCostInput(v) : formatAiNumericDisplay(v));
+      return formatAiRowDiscountSummary(row, fmt);
     },
 
     getAiRowTaxHppNotice(row) {

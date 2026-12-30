@@ -24,10 +24,10 @@
       })(window, document, 'clarity', 'script', 'ztd0shw1or');
     }
   </script>
-  <link rel="stylesheet" href="./static/css/app.css?v=20261230d">
+  <link rel="stylesheet" href="./static/css/app.css?v=20261230e">
   <script defer src="./static/js/vendor/qrcode.js"></script>
   <script defer src="./static/js/vendor/jsqr.js"></script>
-  <script type="module" src="./static/js/app.js?v=20261230d"></script>
+  <script type="module" src="./static/js/app.js?v=20261230e"></script>
   <script defer src="./static/js/vendor/alpine.min.js"></script>
 </head>
 <body class="min-h-dvh antialiased">
@@ -8185,6 +8185,11 @@
                                 Hapus baris
                               </button>
                             </div>
+                            <p
+                              x-show="formatAiRowDiscountSummary(row)"
+                              class="text-xs font-medium text-[var(--status-paid)] tabular-nums"
+                              data-clarity-mask="true"
+                              x-text="formatAiRowDiscountSummary(row)"></p>
                             <p
                               x-show="getAiRowTaxHppNotice(row)"
                               class="text-xs tabular-nums"
