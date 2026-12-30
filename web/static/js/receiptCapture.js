@@ -608,6 +608,67 @@ async function copyTextToClipboard(text) {
   return ok;
 }
 
+export function createDefaultCropRect() {
+  return { x: 0.05, y: 0.05, w: 0.9, h: 0.65 };
+}
+
+export function updateCropRectDrag(rect = createDefaultCropRect(), handle = 'move', dxNorm = 0, dyNorm = 0, minSize = 0.08) {
+  const minS = Math.max(0.02, Math.min(0.5, Number(minSize) || 0.08));
+  const x0 = Math.max(0, Math.min(1 - minS, Number(rect?.x ?? 0.05)));
+  const y0 = Math.max(0, Math.min(1 - minS, Number(rect?.y ?? 0.05)));
+  const w0 = Math.max(minS, Math.min(1 - x0, Number(rect?.w ?? 0.9)));
+  const h0 = Math.max(minS, Math.min(1 - y0, Number(rect?.h ?? 0.65)));
+  const r0 = x0 + w0;
+  const b0 = y0 + h0;
+  const dx = Number(dxNorm) || 0;
+  const dy = Number(dyNorm) || 0;
+
+  if (handle === 'move') {
+    return {
+      x: Math.max(0, Math.min(1 - w0, x0 + dx)),
+      y: Math.max(0, Math.min(1 - h0, y0 + dy)),
+      w: w0,
+      h: h0,
+    };
+  }
+  let left = x0;
+  let top = y0;
+  let right = r0;
+  let bottom = b0;
+  if (handle === 'nw' || handle === 'sw') {
+    left = Math.max(0, Math.min(right - minS, x0 + dx));
+  }
+  if (handle === 'ne' || handle === 'se') {
+    right = Math.min(1, Math.max(left + minS, r0 + dx));
+  }
+  if (handle === 'nw' || handle === 'ne') {
+    top = Math.max(0, Math.min(bottom - minS, y0 + dy));
+  }
+  if (handle === 'sw' || handle === 'se') {
+    bottom = Math.min(1, Math.max(top + minS, b0 + dy));
+  }
+  return {
+    x: left,
+    y: top,
+    w: right - left,
+    h: bottom - top,
+  };
+}
+
+export function computeCropPixelBounds(rect, width, height) {
+  const natW = Math.max(1, Math.round(Number(width) || 0));
+  const natH = Math.max(1, Math.round(Number(height) || 0));
+  const x = Math.max(0, Math.min(1, Number(rect?.x ?? 0)));
+  const y = Math.max(0, Math.min(1, Number(rect?.y ?? 0)));
+  const w = Math.max(0.01, Math.min(1 - x, Number(rect?.w ?? 1)));
+  const h = Math.max(0.01, Math.min(1 - y, Number(rect?.h ?? 1)));
+  const sx = Math.max(0, Math.min(natW - 1, Math.round(x * natW)));
+  const sy = Math.max(0, Math.min(natH - 1, Math.round(y * natH)));
+  const sw = Math.max(1, Math.min(natW - sx, Math.round(w * natW)));
+  const sh = Math.max(1, Math.min(natH - sy, Math.round(h * natH)));
+  return { sx, sy, sw, sh };
+}
+
 export function createAiReviewState() {
   return {
     open: false,
@@ -665,6 +726,10 @@ export function createAiReviewState() {
     photoNatW: 0,
     photoNatH: 0,
     magnifier: createDefaultMagnifierState(),
+    cropMode: false,
+    cropRect: createDefaultCropRect(),
+    cropKeepOriginal: false,
+    cropSaving: false,
     purchaseId: '',
     extractionId: '',
     status: '',
@@ -709,6 +774,7 @@ export function createAiReviewState() {
       discount_rate_input: '',
       rounding: 0,
       grand_total: 0,
+      grand_total_display: '',
       subtotal_ref: 0,
     },
     items: [],
@@ -1248,6 +1314,17 @@ export function createReceiptCaptureMethods(deps) {
         ? `width:${fit.fitW}px; height:${fit.fitH}px; max-width:none; max-height:none;`
         : 'max-width:100%; max-height:100%; object-fit:contain;';
       return `${sizeCss} transform-origin: center center; transform: translate3d(${clamped.panX}px, ${clamped.panY}px, 0) scale(${zoom}) rotate(${deg}deg);`;
+    },
+
+    get activeAiPhotoVisSize() {
+      const d = this.aiReviewDlg;
+      const p = d?.photos?.[d.activePhotoIndex];
+      if (!d || !p) return { visW: 0, visH: 0 };
+      const deg = normalizeRotationDeg(p.rotation_deg || 0);
+      const stageW = Math.max(0, (d.photoStageW || 0) - 16);
+      const stageH = Math.max(0, (d.photoStageH || 0) - 16);
+      const fit = computeFittedPhotoDimensions(stageW, stageH, d.photoNatW, d.photoNatH, deg);
+      return { visW: fit.visW || 0, visH: fit.visH || 0 };
     },
 
     get receiptDocTypeChoices() {
@@ -2330,6 +2407,7 @@ export function createReceiptCaptureMethods(deps) {
         discount_rate_input: '',
         rounding,
         grand_total: grandTotal,
+        grand_total_display: grandTotal > 0 ? formatAiNumericDisplay(grandTotal) : '',
         subtotal_ref: subtotalRef,
       };
 
@@ -3265,6 +3343,24 @@ export function createReceiptCaptureMethods(deps) {
       this.applyAiPpnByRate(11);
     },
 
+    onAiGrandTotalInput(val, event) {
+      if (!this.aiReviewDlg?.header) return;
+      this.aiReviewDlg.header.grand_total_display = String(val ?? '');
+      if (typeof this.formatMoneyInput === 'function') {
+        this.formatMoneyInput(this.aiReviewDlg.header, 'grand_total_display', event);
+      } else {
+        const digits = String(val ?? '').replace(/[^0-9]/g, '');
+        const clean = digits ? Number(digits).toLocaleString('id-ID') : '';
+        this.aiReviewDlg.header.grand_total_display = clean;
+        if (event?.target && event.target.value !== clean) event.target.value = clean;
+      }
+      const num = Math.max(0, Math.round(parseAiNumericInput(this.aiReviewDlg.header.grand_total_display)));
+      this.aiReviewDlg.header.grand_total = num;
+      this.aiReviewDlg.header.paper_grand_total = num;
+      this.aiReviewDlg.header.tax_user_edited = false;
+      this.markAiReviewDirty();
+    },
+
     onAiDiscountAmountInput(val, event) {
       if (!this.aiReviewDlg?.header) return;
       this.aiReviewDlg.header.discount_total_display = String(val ?? '');
@@ -3635,7 +3731,166 @@ export function createReceiptCaptureMethods(deps) {
       this.aiReviewDlg.photoZoom = 1;
       this.aiReviewDlg.photoPanX = 0;
       this.aiReviewDlg.photoPanY = 0;
+      this.aiReviewDlg.cropMode = false;
       this.hideAiMagnifier();
+    },
+
+    startAiPhotoCrop() {
+      const d = this.aiReviewDlg;
+      if (!d || this.isOlahNotaReadOnly || !d.photos?.[d.activePhotoIndex]) return;
+      d.photoZoom = 1;
+      d.photoPanX = 0;
+      d.photoPanY = 0;
+      d.cropRect = createDefaultCropRect();
+      d.cropKeepOriginal = false;
+      d.cropMode = true;
+      this.hideAiMagnifier();
+      this.measureAiPhotoStage();
+    },
+
+    cancelAiPhotoCrop() {
+      if (!this.aiReviewDlg) return;
+      this.aiReviewDlg.cropMode = false;
+      this.aiReviewDlg.cropSaving = false;
+      this._aiCropDrag = null;
+    },
+
+    onAiCropPointerDown(handle, event) {
+      const d = this.aiReviewDlg;
+      if (!d?.cropMode || d.cropSaving) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this._aiCropDrag = {
+        handle: handle || 'move',
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startRect: { ...d.cropRect },
+      };
+      if (typeof event.currentTarget?.setPointerCapture === 'function') {
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+      }
+    },
+
+    onAiCropPointerMove(event) {
+      const d = this.aiReviewDlg;
+      const drag = this._aiCropDrag;
+      if (!d?.cropMode || !drag || drag.pointerId !== event.pointerId) return;
+      const vis = this.activeAiPhotoVisSize;
+      if (!(vis.visW > 0) || !(vis.visH > 0)) return;
+      const dxNorm = (event.clientX - drag.startX) / vis.visW;
+      const dyNorm = (event.clientY - drag.startY) / vis.visH;
+      d.cropRect = updateCropRectDrag(drag.startRect, drag.handle, dxNorm, dyNorm);
+    },
+
+    onAiCropPointerUp(event) {
+      if (this._aiCropDrag && this._aiCropDrag.pointerId === event.pointerId) {
+        this._aiCropDrag = null;
+      }
+    },
+
+    async applyAiPhotoCrop() {
+      const d = this.aiReviewDlg;
+      const idx = Math.max(0, Number(d?.activePhotoIndex) || 0);
+      const oldPhoto = d?.photos?.[idx];
+      if (!d || this.isOlahNotaReadOnly || !oldPhoto?.photo_url || d.cropSaving) return;
+      d.cropSaving = true;
+      d.error = '';
+      let objectUrl = '';
+      try {
+        const res = await fetch(oldPhoto.photo_url);
+        if (!res.ok) throw new Error('Gagal mengunduh foto untuk dipotong.');
+        const srcBlob = await res.blob();
+        objectUrl = URL.createObjectURL(srcBlob);
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Gagal memuat gambar nota.'));
+          el.src = objectUrl;
+        });
+
+        const deg = normalizeRotationDeg(oldPhoto.rotation_deg || 0);
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const rotCanvas = document.createElement('canvas');
+        const isQuarter = deg === 90 || deg === 270;
+        rotCanvas.width = isQuarter ? natH : natW;
+        rotCanvas.height = isQuarter ? natW : natH;
+        const rctx = rotCanvas.getContext('2d');
+        rctx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+        rctx.rotate((deg * Math.PI) / 180);
+        rctx.drawImage(img, -natW / 2, -natH / 2);
+
+        const { sx, sy, sw, sh } = computeCropPixelBounds(d.cropRect, rotCanvas.width, rotCanvas.height);
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = sw;
+        outCanvas.height = sh;
+        outCanvas.getContext('2d').drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        const rawBlob = await new Promise((resolve, reject) => {
+          outCanvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error('Gagal memproses potongan foto.'))),
+            'image/webp',
+            0.88
+          );
+        });
+        const fileObj = new File([rawBlob], 'nota-crop.webp', { type: 'image/webp' });
+        const { blob, filename } = await this._prepareReceiptUploadBlob(fileObj);
+
+        const purchaseId = d.purchaseId || (typeof this._ensureAiReviewPurchaseCreated === 'function' ? await this._ensureAiReviewPurchaseCreated() : '');
+        if (!purchaseId) throw new Error('Draft nota belum siap.');
+
+        if (this.dataSource === 'api' && typeof apiClient.addPurchasePhoto === 'function') {
+          const fd = new FormData();
+          fd.append('file', blob, filename);
+          if (oldPhoto.doc_type) fd.append('doc_type', oldPhoto.doc_type);
+          if (oldPhoto.doc_type_custom) fd.append('doc_type_custom', oldPhoto.doc_type_custom);
+          if (oldPhoto.note) fd.append('note', oldPhoto.note);
+          fd.append('rotation_deg', '0');
+
+          const uploadRes = await apiClient.addPurchasePhoto(purchaseId, fd);
+          const newPhoto = uploadRes?.photo || uploadRes;
+          if (!newPhoto?.photo_url) throw new Error('Server tidak mengembalikan foto potongan.');
+
+          let nextPhotos = [...(d.photos || [])];
+          if (!d.cropKeepOriginal && oldPhoto.id && typeof apiClient.deletePurchasePhoto === 'function') {
+            await apiClient.deletePurchasePhoto(purchaseId, oldPhoto.id);
+            nextPhotos.splice(idx, 1, newPhoto);
+            d.activePhotoIndex = idx;
+          } else {
+            nextPhotos.push(newPhoto);
+            d.activePhotoIndex = nextPhotos.length - 1;
+          }
+          d.photos = nextPhotos;
+          const p = (this.purchases || []).find((row) => row && row.id === purchaseId);
+          if (p) {
+            p.photos = [...nextPhotos];
+            p.photo_count = nextPhotos.length;
+            if (nextPhotos[0]?.photo_url) p.receipt_photo_url = nextPhotos[0].photo_url;
+          }
+        }
+        if (d.extractionId) {
+          d.isStale = true;
+          this.aiExtractionsByPurchaseId = {
+            ...(this.aiExtractionsByPurchaseId || {}),
+            [purchaseId]: {
+              ...(this.aiExtractionsByPurchaseId?.[purchaseId] || {}),
+              is_stale: true,
+            },
+          };
+        }
+        d.cropMode = false;
+        d.photoZoom = 1;
+        d.photoPanX = 0;
+        d.photoPanY = 0;
+        this.pushToast('Foto dipotong — klik Baca Nota (AI) untuk baca ulang');
+      } catch (err) {
+        d.error = err?.message || 'Gagal memotong foto nota.';
+      } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        d.cropSaving = false;
+        this._aiCropDrag = null;
+      }
     },
 
     hideAiMagnifier() {
@@ -3665,6 +3920,7 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     onAiPhotoClick() {
+      if (this.aiReviewDlg?.cropMode) return;
       if (this._aiPhotoDidDrag) {
         this._aiPhotoDidDrag = false;
         return;
@@ -3674,7 +3930,7 @@ export function createReceiptCaptureMethods(deps) {
 
     onAiPhotoPointerDown(event) {
       const d = this.aiReviewDlg;
-      if (!d || (d.photoZoom || 1) <= 1) return;
+      if (!d || d.cropMode || (d.photoZoom || 1) <= 1) return;
       if (event.target?.closest?.('button')) return;
       this.measureAiPhotoStage();
       this._aiDragActive = true;
@@ -3692,6 +3948,10 @@ export function createReceiptCaptureMethods(deps) {
     onAiPhotoPointerMove(event) {
       const d = this.aiReviewDlg;
       if (!d) return;
+      if (d.cropMode) {
+        this.onAiCropPointerMove(event);
+        return;
+      }
       if (this._aiDragActive && this._aiDragPointerId === event.pointerId && (d.photoZoom || 1) > 1) {
         const dx = event.clientX - this._aiDragStartX;
         const dy = event.clientY - this._aiDragStartY;
@@ -3760,6 +4020,9 @@ export function createReceiptCaptureMethods(deps) {
     },
 
     onAiPhotoPointerUp(event) {
+      if (this.aiReviewDlg?.cropMode) {
+        this.onAiCropPointerUp(event);
+      }
       if (this._aiDragPointerId === event.pointerId) {
         this._aiDragActive = false;
         this._aiDragPointerId = null;
