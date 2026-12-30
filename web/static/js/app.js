@@ -18,13 +18,13 @@ import {
   decodeQrFromImageData,
   decodeQrisFromImageFile,
 } from './qrisEmvco.js';
-import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261230a';
+import { apiClient, LAST_TENANT_SLUG_KEY } from './api.js?v=20261230b';
 import {
   compressReceiptImageToWebp,
   createReceiptViewerState,
   createAiReviewState,
   createReceiptCaptureMethods,
-} from './receiptCapture.js?v=20261230a';
+} from './receiptCapture.js?v=20261230b';
 export { compressReceiptImageToWebp };
 import {
   PRINTER_PREFS_KEY,
@@ -2451,6 +2451,7 @@ export function createPosApp() {
     showLegacyBarangIntake: false,
     // Feature flag (Issue #166): tombol Salin ke WA di halaman Olah Nota
     showCopyWaOwnerPrompt: true,
+    waBatchQueue: [],
     receiptStickyExpenseCategory: 'UNSET',
     receiptStickyAffectStock: true,
     receiptViewerDlg: createReceiptViewerState(),

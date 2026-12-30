@@ -532,6 +532,55 @@ export function buildAiReviewWaMessage(header = {}, items = []) {
   return sections.join('\n\n');
 }
 
+function formatWaItemLine(row, num) {
+  const name = String(row?.product_query || '').trim() || String(row?.raw_name || '').trim() || 'Barang tanpa nama';
+  const qty = Number(row?.qty || 0);
+  const qtyDisplay = formatAiNumericDisplay(qty) || '0';
+  const unitUpper = String(row?.unit_name || 'PCS').trim().toUpperCase() || 'PCS';
+  const unitLower = unitUpper.toLowerCase();
+  const unitHpp = row?.effective_hpp != null && row?.effective_hpp !== ''
+    ? Number(row.effective_hpp)
+    : Number(row?.unit_price || 0);
+  const lineTotal = qty * unitHpp;
+  return [
+    `${num}. ${name}`,
+    `   Beli: ${qtyDisplay} ${unitUpper} · Modal: Rp ${formatWaRupiah(unitHpp)}/${unitLower} (Total Rp ${formatWaRupiah(lineTotal)})`,
+  ].join('\n');
+}
+
+/**
+ * Gabungkan beberapa nota menjadi 1 pesan WhatsApp dengan nomor urut bersambung (1..M)
+ * dan 1 footer tunggal di paling bawah.
+ */
+export function buildAiReviewWaBatchMessage(entries = []) {
+  const list = Array.isArray(entries) ? entries.filter((e) => Array.isArray(e?.items) && e.items.length > 0) : [];
+  if (list.length === 0) return '';
+  if (list.length === 1) {
+    return buildAiReviewWaMessage(list[0].header, list[0].items);
+  }
+  let globalIdx = 1;
+  const blocks = list.map((entry, idx) => {
+    const header = entry?.header || {};
+    const invoiceNo = String(header?.invoice_no || '').trim() || 'Tanpa Nomor';
+    const supplier = String(header?.supplier_query || header?.supplier_name || '').trim() || 'Supplier';
+    const dateStr = formatIndonesianDateShort(header?.purchase_date);
+    const subTitle = `*[${idx + 1}] ${invoiceNo} · ${supplier}${dateStr ? ` (${dateStr})` : ''}*`;
+    const lines = entry.items.map((row) => formatWaItemLine(row, globalIdx++));
+    return [subTitle, ...lines].join('\n');
+  });
+  const totalItems = globalIdx - 1;
+  return [
+    `*Cek Barang — ${list.length} Nota*\nModal sudah bersih dari diskon / pajak`,
+    ...blocks,
+    [
+      `Balas per nomor (1–${totalItems}) ya:`,
+      '• Nama barang di toko',
+      '• Dijual eceran apa aja & isinya? (misal: 1 bal = 200 pak, 1 bendel = 5 pak / 1 pail = 5 kg)',
+      '• Harga jualnya (ecer / bendel / utuh) 🙏',
+    ].join('\n'),
+  ].join('\n\n');
+}
+
 async function copyTextToClipboard(text) {
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     try {
@@ -3415,6 +3464,64 @@ export function createReceiptCaptureMethods(deps) {
         this.pushToast(copied ? `Teks WA disalin (${items.length} barang)` : 'Gagal menyalin teks ke clipboard');
       }
       return copied;
+    },
+
+    addAiReviewToWaBatch() {
+      const items = this.filteredAiReviewItems();
+      if (!items.length) {
+        if (typeof this.pushToast === 'function') {
+          this.pushToast('Tidak ada barang untuk ditambahkan');
+        }
+        return false;
+      }
+      const header = { ...(this.aiReviewDlg?.header || {}) };
+      const key = String(this.aiReviewDlg?.purchaseId || header.invoice_no || `nota-${Date.now()}`);
+      const queue = Array.isArray(this.waBatchQueue) ? [...this.waBatchQueue] : [];
+      const entry = {
+        key,
+        header,
+        items: items.map((r) => ({ ...r })),
+      };
+      const existingIdx = queue.findIndex((q) => q.key === key);
+      if (existingIdx >= 0) {
+        queue[existingIdx] = entry;
+      } else {
+        queue.push(entry);
+      }
+      this.waBatchQueue = queue;
+      if (typeof this.pushToast === 'function') {
+        this.pushToast(`Masuk batch WA (${queue.length} nota)`);
+      }
+      return true;
+    },
+
+    async copyAiReviewWaBatch() {
+      const queue = Array.isArray(this.waBatchQueue) ? this.waBatchQueue : [];
+      if (!queue.length) {
+        if (typeof this.pushToast === 'function') {
+          this.pushToast('Batch WA masih kosong');
+        }
+        return false;
+      }
+      const text = buildAiReviewWaBatchMessage(queue);
+      const copied = await copyTextToClipboard(text);
+      if (copied) {
+        const count = queue.length;
+        this.waBatchQueue = [];
+        if (typeof this.pushToast === 'function') {
+          this.pushToast(`Batch WA disalin (${count} nota)`);
+        }
+      } else if (typeof this.pushToast === 'function') {
+        this.pushToast('Gagal menyalin batch ke clipboard');
+      }
+      return copied;
+    },
+
+    clearAiReviewWaBatch() {
+      this.waBatchQueue = [];
+      if (typeof this.pushToast === 'function') {
+        this.pushToast('Batch WA dikosongkan');
+      }
     },
 
     toggleAiReviewItem(key) {
